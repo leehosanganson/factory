@@ -121,7 +121,7 @@ func TestPostgresNoteSourcesAdmission(t *testing.T) {
 
 // A ticket with documents waits in the queue while its notes move, and then goes to a Worker that is able.
 func TestPostgresNoteSourcesAfterMove(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	s.report("moved")
 	job, _, err := s.store.AdmitSessionThreadAs("moving", "admin", restjobs.Request{Repository: "moved", Task: "Write", Sources: []string{"a.txt"}, WebResearch: true})
 	s.check(err)

@@ -276,7 +276,7 @@ func TestPageCommentsSurviveRestartAndClosedPages(t *testing.T) {
 	}
 	drop := func(x *delegationHarness, client string) {
 		t.Helper()
-		live := x.handler.live.lookup("plan", "pages/welcome.md")
+		live := x.handler.live.lookup("plan", welcomeKey)
 		if live == nil {
 			t.Fatal("no session")
 		}
@@ -284,7 +284,7 @@ func TestPageCommentsSurviveRestartAndClosedPages(t *testing.T) {
 		// The first call saves a page that took a change from disk; the second then closes it.
 		x.handler.dropLiveIfIdle(live)
 		x.handler.dropLiveIfIdle(live)
-		if x.handler.live.lookup("plan", "pages/welcome.md") != nil {
+		if x.handler.live.lookup("plan", welcomeKey) != nil {
 			t.Fatal("the session is still open")
 		}
 	}
@@ -302,10 +302,10 @@ func TestPageCommentsSurviveRestartAndClosedPages(t *testing.T) {
 		t.Fatalf("delete %d %s", status, data)
 	}
 	drop(second, reopened.You.ClientID)
-	if _, found, err := store.LoadLivePage("plan", "pages/welcome.md"); err != nil || found {
+	if _, found, err := store.LoadLivePage("plan", welcomeKey); err != nil || found {
 		t.Fatalf("kept state %t %v", found, err)
 	}
-	if rows, err := store.ListLivePageComments("plan", "pages/welcome.md"); err != nil || len(rows) != 0 {
+	if rows, err := store.ListLivePageComments("plan", welcomeKey); err != nil || len(rows) != 0 {
 		t.Fatalf("rows %s %v", rows, err)
 	}
 }

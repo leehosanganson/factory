@@ -22,7 +22,6 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -157,8 +156,9 @@ type leakWorld struct {
 	targets, holdings []leakTarget
 	// attempt is the one run at work, in the limited project.
 	attempt restjobs.AttemptHandle
-	// notes is what the limited notebook holds, and worker the calls that reached the Worker. See addLimitedNotebook.
-	notes  []leakTarget
+	// notes is what the limited notebook holds. See addLimitedNotebook.
+	notes []leakTarget
+	// worker has the calls that reached the Worker, for a world with inFolders.
 	worker *leakWorker
 	// agent, when set, makes every request that of the caller's connected agent.
 	agent *ActingAgent
@@ -277,11 +277,18 @@ func newLeakWorldWithStore(t *testing.T, store leakDatabase) *leakWorld {
 	var err error
 	w.handler.downloads, err = newJobDownloads(filepath.Join(t.TempDir(), "downloads"))
 	w.check(err)
-	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, NotebookSources: true,
-		Projects: []FolderProject{
-			{Name: limitedNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: leakMarker},
-			{Name: openNotebook, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: "Open notes"},
-		}})
+	notes, ok := store.(restjobs.NoteStore)
+	if !ok {
+		memory := newMemoryNotes(nil)
+		delete(memory.titles, "plan")
+		memory.limit = func(ctx context.Context, change restjobs.ProjectAccessChange) (restjobs.ProjectAccess, error) {
+			return w.handler.manager.(restjobs.ProjectAccessStore).SetProjectAccess(ctx, change)
+		}
+		notes = memory
+	}
+	w.check(notes.CreateNotebook(t.Context(), limitedNotebook, leakMarker))
+	w.check(notes.CreateNotebook(t.Context(), openNotebook, "Open notes"))
+	w.handler.keepNotebooksIn(notes)
 	return w
 }
 
@@ -358,6 +365,10 @@ func (w *leakWorld) run(person, project, text string) (thread, job string) {
 func (w *leakWorld) finish(status restjobs.Status, text string) restjobs.AttemptHandle {
 	claim, err := w.store.ClaimNextAttempt()
 	w.check(err)
+	return w.end(claim, status, text)
+}
+
+func (w *leakWorld) end(claim restjobs.AttemptClaim, status restjobs.Status, text string) restjobs.AttemptHandle {
 	w.check(w.store.RecordProviderOutcomeForAttempt(claim.Attempt, restjobs.ProviderOutcome{
 		Provider: "github", Repository: "example/" + text, Number: 21, URL: "https://github.com/example/" + text + "/pull/21", Branch: "factory/" + text, Commit: "abc123", State: "open",
 	}))
@@ -630,7 +641,7 @@ var leakReaders = map[string]func(*testing.T){
 	"GET /v1/calendar":                          TestCalendarOfLimitedProjects,
 	"GET /v1/users/{kind}/{id}/work":            TestUserWorkOfLimitedProjects,
 	"GET /v1/folder/notebooks":                  TestListsOfLimitedNotebooks,
-	"POST /v1/folder/notebooks":                 TestANewNotebookIsItsMakers,
+	"POST /v1/folder/notebooks":                 TestANewDatabaseNotebookIsItsMakers,
 	"GET /v1/folder/notebooks/search":           TestSearchOfLimitedNotebooks,
 	"GET /v1/folder/notebooks/working":          TestListsOfLimitedNotebooks,
 }
@@ -1061,7 +1072,7 @@ const (
 	openPage    = openNotes + "/pages/open.md"
 )
 
-var leakVersion = strings.Repeat("a", 40)
+var leakVersion = noteVersionID(1)
 
 // eachLeakCall runs check for every example. A route that has none and is read by no other test fails.
 func eachLeakCall(t *testing.T, check func(route route, method string, call leakCall)) {
@@ -1113,6 +1124,12 @@ func (w *leakWorld) both(caller leakCaller, method string, call leakCall, target
 }
 
 func TestLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
+	testLimitedProjectsAnswerLikeMissingOnes(t)
+}
+func TestPostgresLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
+	testLimitedProjectsAnswerLikeMissingOnes(t)
+}
+func testLimitedProjectsAnswerLikeMissingOnes(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
 	w.pushWorld()
@@ -1234,7 +1251,9 @@ func TestPostgresLimitedProjects(t *testing.T) {
 }
 
 // Someone who may open the project gets another answer from every route, so the examples do reach what it holds.
-func TestLeakExamplesReachTheProject(t *testing.T) {
+func TestLeakExamplesReachTheProject(t *testing.T)         { testLeakExamplesReachTheProject(t) }
+func TestPostgresLeakExamplesReachTheProject(t *testing.T) { testLeakExamplesReachTheProject(t) }
+func testLeakExamplesReachTheProject(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
 	w.addLimitedNotebook()
@@ -1736,7 +1755,9 @@ func TestStreamsStopWhenAccessIsLost(t *testing.T) {
 
 // Without the project access no route for a ticket, a run or what a project holds answers a submitter, not even that it
 // does not exist.
-func TestUnreadProjectAccessRefuses(t *testing.T) {
+func TestUnreadProjectAccessRefuses(t *testing.T)         { testUnreadProjectAccessRefuses(t) }
+func TestPostgresUnreadProjectAccessRefuses(t *testing.T) { testUnreadProjectAccessRefuses(t) }
+func testUnreadProjectAccessRefuses(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
 	w.addLimitedNotebook()
@@ -1851,6 +1872,8 @@ func TestProjectAccessIsReadOncePerRequest(t *testing.T) {
 			want := int32(1)
 			if caller.id == "admin" && !names {
 				want = 0
+			} else if strings.Contains(call.path, "/results/") {
+				want = 2 // A database result is checked again after its slow read.
 			}
 			if got := w.store.reads.Load(); got != want {
 				t.Errorf("%s: %s %s read the access %d times, want %d", caller, call.method, call.path, got, want)

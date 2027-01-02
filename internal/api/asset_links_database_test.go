@@ -11,13 +11,11 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// newLinkWorld has the open notebook of bob's project in the database, and no Worker to ask.
+// newLinkWorld has the open notebook in a project of bob's.
 func newLinkWorld(t *testing.T) (*leakWorld, func(name, text string) restjobs.Note) {
 	w := newLeakWorld(t)
 	notes := w.store.leakDatabase.(restjobs.NoteStore)
 	w.group(bobHere, "Garden", "widget", openNotebook)
-	w.check(notes.CreateNotebook(t.Context(), openNotebook, "Garden"))
-	w.handler.keepNotebooksIn(notes)
 	return w, func(name, text string) restjobs.Note {
 		t.Helper()
 		note, err := notes.CreateNote(t.Context(), openNotebook, "pages/"+name, text, restjobs.NoteChange{Actor: projectsfolder.ActorYou})

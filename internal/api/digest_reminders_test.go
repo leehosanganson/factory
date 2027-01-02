@@ -1,10 +1,13 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,67 +16,70 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// serveNotebookWorker answers the notebook calls that answer returns data for, as a Worker does. A call
-// that answer does not handle is left unanswered, as a silent Worker leaves it. stop ends the answering.
-func serveNotebookWorker(handler *Handler, answer func(op notebookOpDeliver) (any, bool)) (stop func()) {
-	return serveNamedNotebookWorker(handler, "worker-one", answer)
-}
-
-func serveNamedNotebookWorker(handler *Handler, id string, answer func(op notebookOpDeliver) (any, bool)) (stop func()) {
-	done := make(chan struct{})
-	var once sync.Once
-	// The first sync runs before the caller asks, so the Controller already has a Worker when the request starts.
-	handler.syncNotebooks(notebookSyncRequest{WorkerID: id, BootID: "boot-one"})
-	go func() {
-		var results []notebookResultDTO
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			response := handler.syncNotebooks(notebookSyncRequest{WorkerID: id, BootID: "boot-one", Results: results})
-			results = nil
-			for _, op := range response.Ops {
-				data, ok := answer(op)
-				if !ok {
-					continue
-				}
-				raw, err := json.Marshal(data)
-				if err != nil {
-					continue
-				}
-				results = append(results, notebookResultDTO{ID: op.ID, OK: true, Message: "Done.", Data: raw})
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}()
-	return func() { once.Do(func() { close(done) }) }
-}
-
-// reminderNotebooks is an operator handler whose folder holds the named ready notebooks, each titled "<name> notes".
-func reminderNotebooks(t *testing.T, names ...string) *Handler {
+// reminderNotebooks is an operator handler with the named notebooks, each titled "<name> notes".
+func reminderNotebooks(t *testing.T, names ...string) (*Handler, *memoryNotes) {
 	t.Helper()
 	clock := time.Now().UTC()
-	handler := notebookTestHandler(t, &clock)
-	projects := []FolderProject{}
+	handler, notes := noteTestHandler(t, &clock, nil)
+	clear(notes.titles)
 	for _, name := range names {
-		projects = append(projects, FolderProject{Name: name, State: "ready", Versioned: true, Kind: "notebook", Title: name + " notes"})
+		notes.titles[name] = name + " notes"
 	}
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: projects})
-	return handler
+	return handler, notes
 }
 
-// reminderLine is one dated line as a Worker answers it.
-func reminderLine(page string, line int, text, date string) map[string]any {
-	return map[string]any{"page": page, "page_title": strings.TrimSuffix(page, ".md") + " page", "line": line, "text": text, "date": date}
+// datedLine is a line of a page with a date, and a time when clock is set.
+type datedLine struct {
+	page              string
+	line              int
+	text, date, clock string
 }
 
-// reminderLineAt is a dated line with a time, as "@2026-12-18 14:30" gives.
-func reminderLineAt(page string, line int, text, date, clock string) map[string]any {
-	answer := reminderLine(page, line, text, date)
-	answer["time"] = clock
-	return answer
+func reminderLine(page string, line int, text, date string) datedLine {
+	return datedLine{page, line, text, date, ""}
+}
+
+func reminderLineAt(page string, line int, text, date, clock string) datedLine {
+	return datedLine{page, line, text, date, clock}
+}
+
+// setDated makes the lines all that the notebook holds.
+func (m *memoryNotes) setDated(notebook string, lines ...datedLine) {
+	pages := map[string][]string{}
+	for _, line := range lines {
+		page := pages[line.page]
+		for len(page) < line.line {
+			page = append(page, "")
+		}
+		page[line.line-1] = strings.TrimSpace("- [ ] " + line.text + " @" + line.date + " " + line.clock)
+		pages[line.page] = page
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.DeleteFunc(m.pages, func(key, _ string) bool { return strings.HasPrefix(key, notebook+"/") })
+	for page, text := range pages {
+		m.pages[notebook+"/pages/"+page] = strings.Join(text, "\n") + "\n"
+	}
+}
+
+// askedNotes lets answer run before each scan and each list of waiting work, and tells which were asked for, once each.
+func askedNotes(notes *memoryNotes, answer func(ctx context.Context, call, notebook string) error) func() []string {
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	notes.before = func(ctx context.Context, call, notebook string) error {
+		mu.Lock()
+		asked[call+" "+notebook] = true
+		mu.Unlock()
+		if answer == nil {
+			return nil
+		}
+		return answer(ctx, call, notebook)
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Sorted(maps.Keys(asked))
+	}
 }
 
 // digestReminderRows decodes the digest's reminders as "notebook page line date overdue text" rows.
@@ -104,20 +110,14 @@ func TestDigestShowsRemindersOfTheViewedWeekAndOverdueOnlyOnTheCurrentWeek(t *te
 			}
 			monday := mondayIn(loc)
 			day := func(offset int) string { return monday.AddDate(0, 0, offset).Format(digestDateLayout) }
-			handler := reminderNotebooks(t, "plan")
-			stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-				if op.Kind != "reminders" {
-					return nil, false
-				}
-				return map[string]any{"reminders": []map[string]any{
-					reminderLine("bath.md", 1, "Old bill", day(-8)),
-					reminderLine("bath.md", 2, "Pay deposit", day(-1)),
-					reminderLine("bath.md", 3, "Tiler starts", day(0)),
-					reminderLine("bath.md", 4, "Sunday check", day(6)),
-					reminderLine("bath.md", 5, "Next Monday", day(7)),
-				}, "truncated": false}, true
-			})
-			defer stop()
+			handler, notes := reminderNotebooks(t, "plan")
+			notes.setDated("plan",
+				reminderLine("bath.md", 1, "Old bill", day(-8)),
+				reminderLine("bath.md", 2, "Pay deposit", day(-1)),
+				reminderLine("bath.md", 3, "Tiler starts", day(0)),
+				reminderLine("bath.md", 4, "Sunday check", day(6)),
+				reminderLine("bath.md", 5, "Next Monday", day(7)),
+			)
 
 			current := operatorRequest(handler, http.MethodGet, "/v1/digest?tz="+zone+"&week_start="+monday.Format(digestDateLayout), "")
 			if current.Code != http.StatusOK {
@@ -151,21 +151,12 @@ func TestDigestRemindersAreSortedAndCapped(t *testing.T) {
 	loc := time.UTC
 	monday := mondayIn(loc)
 	today := monday.Format(digestDateLayout)
-	handler := reminderNotebooks(t, "alpha", "beta")
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind != "reminders" {
-			return nil, false
-		}
-		var lines []map[string]any
-		for line := 1; line <= 30; line++ {
-			lines = append(lines, reminderLine("a.md", line, "Alpha", today))
-		}
-		if op.Notebook == "beta" {
-			return map[string]any{"reminders": []map[string]any{}, "truncated": false}, true
-		}
-		return map[string]any{"reminders": lines, "truncated": false}, true
-	})
-	defer stop()
+	handler, notes := reminderNotebooks(t, "alpha", "beta")
+	var lines []datedLine
+	for line := 1; line <= 30; line++ {
+		lines = append(lines, reminderLine("a.md", line, "Alpha", today))
+	}
+	notes.setDated("alpha", lines...)
 	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
 	rows, digest := digestReminderRows(t, response.Body.Bytes())
 	if len(rows) != 30 || digest.RemindersTruncated {
@@ -183,38 +174,30 @@ func TestDigestRemindersCapAt50AndTwentyNotebooks(t *testing.T) {
 	for i := 0; i < 21; i++ {
 		names = append(names, fmt.Sprintf("n%02d", i))
 	}
-	handler := reminderNotebooks(t, names...)
-	asked := map[string]bool{}
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind != "reminders" {
-			return nil, false
-		}
-		asked[op.Notebook] = true
-		var lines []map[string]any
+	handler, notes := reminderNotebooks(t, names...)
+	for _, name := range names {
+		var lines []datedLine
 		for line := 1; line <= 4; line++ {
 			lines = append(lines, reminderLine("p.md", line, "Item", today))
 		}
-		return map[string]any{"reminders": lines, "truncated": false}, true
-	})
-	defer stop()
+		notes.setDated(name, lines...)
+	}
+	asked := askedNotes(notes, nil)
 	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
 	rows, digest := digestReminderRows(t, response.Body.Bytes())
-	if len(asked) != 20 {
-		t.Fatalf("asked %d notebooks, want 20", len(asked))
+	if got := asked(); len(got) != 20 {
+		t.Fatalf("asked %q, want 20 notebooks", got)
 	}
 	if len(rows) != 50 || !digest.RemindersTruncated {
 		t.Fatalf("reminders = %d truncated = %v, want 50 and true", len(rows), digest.RemindersTruncated)
 	}
 }
 
-func TestDigestRemindersAreForEveryoneWhoCanOpenNotebooksAndSilentWorkersAreIgnored(t *testing.T) {
+func TestDigestRemindersAreForEveryoneWhoCanOpenNotebooksAndSilentNotebooksAreIgnored(t *testing.T) {
 	monday := mondayIn(time.UTC)
 	today := monday.Format(digestDateLayout)
-	handler := reminderNotebooks(t, "plan")
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		return map[string]any{"reminders": []map[string]any{reminderLine("p.md", 1, "Pay", today)}, "truncated": false}, op.Kind == "reminders"
-	})
-	defer stop()
+	handler, notes := reminderNotebooks(t, "plan")
+	notes.setDated("plan", reminderLine("p.md", 1, "Pay", today))
 
 	get := func() *http.Request {
 		return httptest.NewRequest(http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, nil)
@@ -240,33 +223,23 @@ func TestDigestRemindersAreForEveryoneWhoCanOpenNotebooksAndSilentWorkersAreIgno
 		t.Fatalf("signed-out digest status=%d body=%s, want 401", signedOut.Code, signedOut.Body.String())
 	}
 
-	stop()
-	// The Worker has synced but never answers, so the call times out rather than finding no Worker.
-	notebookWorkerSync(handler)
+	notes.before = neverAnswer
 	saved := notebookWaitTimeout
 	notebookWaitTimeout = 20 * time.Millisecond
 	defer func() { notebookWaitTimeout = saved }()
 	silent := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
 	if silent.Code != http.StatusOK || strings.Contains(silent.Body.String(), `"reminders"`) {
-		t.Fatalf("silent Worker digest status=%d body=%s, want 200 with no reminders", silent.Code, silent.Body.String())
+		t.Fatalf("silent notebook digest status=%d body=%s, want 200 with no reminders", silent.Code, silent.Body.String())
 	}
 }
 
-// A silent Worker with several notebooks costs one wait, because all of them are asked together.
-func TestDigestWaitsOnceForASilentWorker(t *testing.T) {
+// Several silent notebooks cost one wait, because all of them are asked together.
+func TestDigestWaitsOnceForSilentNotebooks(t *testing.T) {
 	today := mondayIn(time.UTC).Format(digestDateLayout)
-	handler := reminderNotebooks(t, "a", "b", "c", "d", "e")
+	handler, notes := reminderNotebooks(t, "a", "b", "c", "d", "e")
 	finishedHandOff(t, handler, "a")
 	finishedHandOff(t, handler, "b")
-	var mu sync.Mutex
-	asked := map[string]bool{}
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		asked[op.Kind+" "+op.Notebook] = true
-		return nil, false
-	})
-	defer stop()
+	asked := askedNotes(notes, neverAnswer)
 	saved := notebookWaitTimeout
 	notebookWaitTimeout = 300 * time.Millisecond
 	defer func() { notebookWaitTimeout = saved }()
@@ -275,24 +248,21 @@ func TestDigestWaitsOnceForASilentWorker(t *testing.T) {
 	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
 	elapsed := time.Since(started)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"reminders"`) {
-		t.Fatalf("silent Worker digest status=%d body=%s, want 200 with no reminders", response.Code, response.Body.String())
+		t.Fatalf("silent notebook digest status=%d body=%s, want 200 with no reminders", response.Code, response.Body.String())
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(asked) != 7 {
-		t.Fatalf("asked %v, want the dated lines of five notebooks and the waiting results of two", asked)
+	if got := asked(); len(got) != 7 {
+		t.Fatalf("asked %v, want the dated lines of five notebooks and the waiting results of two", got)
 	}
 	if elapsed >= 3*notebookWaitTimeout {
-		t.Fatalf("digest took %v with a silent Worker, want about one %v wait", elapsed, notebookWaitTimeout)
+		t.Fatalf("digest took %v with silent notebooks, want about one %v wait", elapsed, notebookWaitTimeout)
 	}
 }
 
-// Everything a digest asks its notebooks shares one budget, so a Worker that answers too slowly cannot hold the page for a full wait.
+// Everything a digest asks its notebooks shares one budget, so notebooks that answer too slowly cannot hold the page for a full wait.
 func TestDigestNotebooksShareOneBudget(t *testing.T) {
 	today := mondayIn(time.UTC).Format(digestDateLayout)
-	handler := reminderNotebooks(t, "a")
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) { return nil, false })
-	defer stop()
+	handler, notes := reminderNotebooks(t, "a")
+	notes.before = neverAnswer
 	saved := digestNotebooksBudget
 	digestNotebooksBudget = 150 * time.Millisecond
 	defer func() { digestNotebooksBudget = saved }()
@@ -309,29 +279,23 @@ func TestDigestNotebooksShareOneBudget(t *testing.T) {
 }
 
 // TestDigestRemindersCarryTheirTimeAndSortByIt lists a day's lines without a time first, then by time. A time
-// that is not HH:MM is dropped, so the line shows as one without a time.
+// that is not HH:MM stays in the text, so the line shows as one without a time.
 func TestDigestRemindersCarryTheirTimeAndSortByIt(t *testing.T) {
 	today := mondayIn(time.UTC).Format(digestDateLayout)
-	handler := reminderNotebooks(t, "house")
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind != "reminders" {
-			return nil, false
-		}
-		return map[string]any{"reminders": []map[string]any{
-			reminderLineAt("plan.md", 1, "Call the lender", today, "14:30"),
-			reminderLineAt("plan.md", 2, "Surveyor", today, "09:15"),
-			reminderLine("plan.md", 3, "Bin day", today),
-			reminderLineAt("plan.md", 4, "Odd time", today, "25:00"),
-		}, "truncated": false}, true
-	})
-	defer stop()
+	handler, notes := reminderNotebooks(t, "house")
+	notes.setDated("house",
+		reminderLineAt("plan.md", 1, "Call the lender", today, "14:30"),
+		reminderLineAt("plan.md", 2, "Surveyor", today, "09:15"),
+		reminderLine("plan.md", 3, "Bin day", today),
+		reminderLineAt("plan.md", 4, "Odd time", today, "25:00"),
+	)
 	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
 	_, digest := digestReminderRows(t, response.Body.Bytes())
 	var got []string
 	for _, item := range digest.Reminders {
 		got = append(got, fmt.Sprintf("[%s] %s", item.Time, item.Text))
 	}
-	want := []string{"[] Bin day", "[] Odd time", "[09:15] Surveyor", "[14:30] Call the lender"}
+	want := []string{"[] Bin day", "[] Odd time 25:00", "[09:15] Surveyor", "[14:30] Call the lender"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("reminders =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

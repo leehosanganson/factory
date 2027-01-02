@@ -3,7 +3,6 @@ package restapi
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -407,31 +406,10 @@ func TestDocxDispositionNamesTheFileSafely(t *testing.T) {
 	}
 }
 
-// answerPageDocx sends a Word download request, lets the Worker answer its read call with result, and returns the
-// browser's response.
-func answerPageDocx(t *testing.T, handler *Handler, result notebookResultDTO) *httptest.ResponseRecorder {
-	t.Helper()
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/house/download/plan.docx", "")
-	}()
-	call := awaitNotebookCall(t, handler)
-	var args map[string]string
-	if err := json.Unmarshal(call.Args, &args); err != nil || call.Kind != "read_page" || call.Notebook != "house" || args["path"] != "pages/plan.md" {
-		t.Fatalf("delivered call = %+v, want a read of pages/plan.md in house", call)
-	}
-	result.ID = call.ID
-	notebookWorkerSync(handler, result)
-	return <-answered
-}
-
 func TestNotebookPageDocxDownloadSendsTheSavedPage(t *testing.T) {
 	clock := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
-	data, _ := json.Marshal(map[string]any{"page": map[string]string{"file": "plan.md", "title": "Renovation plan"}, "content": docxSamplePage})
-	response := answerPageDocx(t, handler, notebookResultDTO{OK: true, Message: "Read.", Data: data})
+	handler, _ := noteTestHandler(t, &clock, map[string]string{"plan/pages/plan.md": docxSamplePage})
+	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/download/plan.docx", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -452,54 +430,43 @@ func TestNotebookPageDocxDownloadSendsTheSavedPage(t *testing.T) {
 	}
 }
 
-func TestNotebookPageDocxDownloadRefusals(t *testing.T) {
+func TestNotebookPageDocxDownloadRefusesAMissingAndATooLargePage(t *testing.T) {
 	clock := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
-	huge := "|" + strings.Repeat(" h |", docxMaxTableColumns) + "\n|" + strings.Repeat(" --- |", docxMaxTableColumns) + "\n" + strings.Repeat("|\n", 120000)
-	hugeData, _ := json.Marshal(map[string]any{"page": map[string]string{"file": "plan.md", "title": "Plan"}, "content": huge})
-	cases := []struct {
-		name   string
-		result notebookResultDTO
+	table := "|" + strings.Repeat(" h |", docxMaxTableColumns) + "\n|" + strings.Repeat(" --- |", docxMaxTableColumns) + "\n" + strings.Repeat("|\n", 120000)
+	handler, _ := noteTestHandler(t, &clock, map[string]string{"plan/pages/table.md": table})
+	for _, tc := range []struct {
+		page   string
 		status int
 		code   string
-	}{
-		{"missing page", notebookResultDTO{OK: false, Code: "not_found", Message: "This page no longer exists. Reload the notebook."}, http.StatusNotFound, "not_found"},
-		{"page over the read limit", notebookResultDTO{OK: false, Code: "page_too_large", Message: "This page is too large to open."}, http.StatusRequestEntityTooLarge, "page_too_large"},
-		{"page that makes too large a file", notebookResultDTO{OK: true, Data: hugeData}, http.StatusRequestEntityTooLarge, "page_too_large"},
-		{"another page from the Worker", notebookResultDTO{OK: true, Data: json.RawMessage(`{"page":{"file":"other.md","title":"Other"},"content":"x"}`)}, http.StatusInternalServerError, "notebook_failed"},
-		{"an answer that is not a page", notebookResultDTO{OK: true, Data: json.RawMessage(`[]`)}, http.StatusInternalServerError, "notebook_failed"},
-	}
-	for _, tc := range cases {
-		response := answerPageDocx(t, handler, tc.result)
+	}{{"gone", http.StatusNotFound, "not_found"}, {"table", http.StatusRequestEntityTooLarge, "page_too_large"}} {
+		response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/download/"+tc.page+".docx", "")
 		if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.code) {
-			t.Fatalf("%s: status=%d body=%s, want %d %s", tc.name, response.Code, response.Body.String(), tc.status, tc.code)
+			t.Errorf("%s: status=%d body=%s, want %d %s", tc.page, response.Code, response.Body, tc.status, tc.code)
 		}
 		if strings.Contains(response.Header().Get("Content-Type"), "word") || response.Header().Get("Content-Disposition") != "" {
-			t.Fatalf("%s: a Word file was sent with the error", tc.name)
+			t.Errorf("%s: a Word file was sent with the error", tc.page)
 		}
 	}
 }
 
-func TestNotebookPageDocxRejectsBadRoutesBeforeAnyCall(t *testing.T) {
+func TestNotebookPageDocxRejectsBadRoutes(t *testing.T) {
 	clock := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
+	// The page is there, so each refusal is of the route and not of a missing page.
+	handler, _ := noteTestHandler(t, &clock, map[string]string{"plan/pages/plan.md": "# Plan\n"})
 	cases := []struct {
 		method, path string
 		status       int
 	}{
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/plan.docx", http.StatusOK},
 		{http.MethodGet, "/v1/folder/notebooks/Bad_Name/download/plan.docx", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/.docx", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/plan.md", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/plan.docx/extra", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/-plan.docx", http.StatusBadRequest},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/id_rsa.docx", http.StatusBadRequest},
-		{http.MethodGet, "/v1/folder/notebooks/house/download/plan.docx?x=1", http.StatusBadRequest},
-		{http.MethodPost, "/v1/folder/notebooks/house/download/plan.docx", http.StatusNotFound},
-		{http.MethodPut, "/v1/folder/notebooks/house/download/plan.docx", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/.docx", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/plan.md", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/plan.docx/extra", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/-plan.docx", http.StatusBadRequest},
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/id_rsa.docx", http.StatusBadRequest},
+		{http.MethodGet, "/v1/folder/notebooks/plan/download/plan.docx?x=1", http.StatusBadRequest},
+		{http.MethodPost, "/v1/folder/notebooks/plan/download/plan.docx", http.StatusNotFound},
+		{http.MethodPut, "/v1/folder/notebooks/plan/download/plan.docx", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		response := operatorRequest(handler, tc.method, tc.path, "")
@@ -507,27 +474,19 @@ func TestNotebookPageDocxRejectsBadRoutesBeforeAnyCall(t *testing.T) {
 			t.Fatalf("%s %s: status=%d body=%s, want %d", tc.method, tc.path, response.Code, response.Body.String(), tc.status)
 		}
 	}
-	if pending := len(handler.notebooks.ops); pending != 0 {
-		t.Fatalf("refused requests queued %d calls", pending)
-	}
 }
 
 // The Word download has the same access rules as the notebook's zip: a dashboard session is required.
 func TestNotebookPageDocxHasTheZipsAccessRules(t *testing.T) {
 	clock := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
-	for _, path := range []string{"/v1/folder/notebooks/house/download", "/v1/folder/notebooks/house/download/plan.docx"} {
+	handler, _ := noteTestHandler(t, &clock, nil)
+	for _, path := range []string{"/v1/folder/notebooks/plan/download", "/v1/folder/notebooks/plan/download/plan.docx"} {
 
 		anonymous := httptest.NewRecorder()
 		handler.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, path, nil))
 		if anonymous.Code != http.StatusUnauthorized {
 			t.Errorf("signed-out GET %s = %d, want 401", path, anonymous.Code)
 		}
-	}
-	if pending := len(handler.notebooks.ops); pending != 0 {
-		t.Fatalf("refused requests queued %d calls", pending)
 	}
 }
 

@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
@@ -34,6 +36,23 @@ func sourcesTestHandlerAt(t *testing.T, takesSources bool) (*Handler, *time.Time
 	return handler, &clock
 }
 
+// noteSourcesHandler has the notebook plan in the database with the documents named, and the code project site in a
+// folder report.
+func noteSourcesHandler(t *testing.T, documents ...string) *Handler {
+	t.Helper()
+	clock := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	handler, notes := noteTestHandler(t, &clock, nil)
+	handler.config.FileStore = filestore.NewFolder(t.TempDir())
+	for _, name := range documents {
+		file := restjobs.NoteFile{Key: "key-" + name, Notebook: "plan", Kind: restjobs.NoteSource, Name: name}
+		if err := errors.Join(notes.BeginNoteFile(t.Context(), file), notes.PublishNoteFile(t.Context(), file.Key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}})
+	return handler
+}
+
 func postHandOff(handler *Handler, body, key string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -44,7 +63,7 @@ func postHandOff(handler *Handler, body, key string) *httptest.ResponseRecorder 
 }
 
 func TestHandOffWithSourcesStoresThemOnTheJob(t *testing.T) {
-	handler := sourcesTestHandler(t)
+	handler := noteSourcesHandler(t, "paper.pdf", "Prices 2026.csv", "Notes.docx")
 	response := postHandOff(handler, `{"repository":"plan","task":"Summarise","sources":["paper.pdf","Prices 2026.csv","Notes.docx"]}`, "sources-ok")
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
@@ -71,30 +90,32 @@ func TestHandOffWithSourcesStoresThemOnTheJob(t *testing.T) {
 }
 
 func TestHandOffRefusesBadSources(t *testing.T) {
-	handler := sourcesTestHandler(t)
+	handler := noteSourcesHandler(t, "a.pdf")
 	tooMany := make([]string, 11)
 	for i := range tooMany {
 		tooMany[i] = `"f` + strings.Repeat("x", i) + `.txt"`
 	}
-	cases := map[string]string{
-		"traversal":    `{"repository":"plan","task":"x","sources":["../secret.pdf"]}`,
-		"folder":       `{"repository":"plan","task":"x","sources":["a/b.pdf"]}`,
-		"hidden":       `{"repository":"plan","task":"x","sources":[".env.txt"]}`,
-		"type":         `{"repository":"plan","task":"x","sources":["run.sh"]}`,
-		"duplicate":    `{"repository":"plan","task":"x","sources":["a.pdf","a.pdf"]}`,
-		"too many":     `{"repository":"plan","task":"x","sources":[` + strings.Join(tooMany, ",") + `]}`,
-		"not notebook": `{"repository":"site","task":"x","sources":["a.pdf"]}`,
-		"not a list":   `{"repository":"plan","task":"x","sources":"a.pdf"}`,
+	name, many, there := "cannot be used", "at most 10", "no longer there"
+	cases := map[string][2]string{
+		"traversal":    {`{"repository":"plan","task":"x","sources":["../secret.pdf"]}`, name},
+		"folder":       {`{"repository":"plan","task":"x","sources":["a/b.pdf"]}`, name},
+		"hidden":       {`{"repository":"plan","task":"x","sources":[".env.txt"]}`, name},
+		"type":         {`{"repository":"plan","task":"x","sources":["run.sh"]}`, name},
+		"duplicate":    {`{"repository":"plan","task":"x","sources":["a.pdf","a.pdf"]}`, name},
+		"too many":     {`{"repository":"plan","task":"x","sources":[` + strings.Join(tooMany, ",") + `]}`, many},
+		"not notebook": {`{"repository":"site","task":"x","sources":["a.pdf"]}`, "only be given to a hand-off on a notebook"},
+		"not a list":   {`{"repository":"plan","task":"x","sources":"a.pdf"}`, "Request is invalid."},
+		"not there":    {`{"repository":"plan","task":"x","sources":["b.pdf"]}`, there},
 	}
-	for name, body := range cases {
-		if response := postHandOff(handler, body, "bad-"+name); response.Code != http.StatusBadRequest {
-			t.Errorf("%s: status = %d body = %s, want 400", name, response.Code, response.Body.String())
+	for label, tc := range cases {
+		if response := postHandOff(handler, tc[0], "bad-"+label); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), tc[1]) {
+			t.Errorf("%s: status = %d body = %s, want 400 saying %q", label, response.Code, response.Body.String(), tc[1])
 		}
 	}
 }
 
 func TestFollowUpRefusesSources(t *testing.T) {
-	handler := sourcesTestHandler(t)
+	handler := noteSourcesHandler(t, "a.pdf")
 	manager := handler.manager.(*restjobs.LocalManager)
 	_, threadID := completeThreadJob(t, manager, "sources-first", "", "plan", nil)
 	if response := postFollowup(handler, threadID, `{"repository":"plan","task":"more","sources":["a.pdf"]}`, "sources-more"); response.Code != http.StatusBadRequest {

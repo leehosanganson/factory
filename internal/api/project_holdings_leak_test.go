@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -83,40 +82,34 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addOpenWork()
 	const openNotebook = "zz-plan"
-	notebooks := []FolderProject{}
+	notes := newMemoryNotes(nil)
+	w.handler.keepNotebooksIn(notes)
+	hold := func(notebooks ...string) {
+		clear(notes.titles)
+		for _, name := range notebooks {
+			notes.titles[name] = name
+		}
+	}
+	notes.setDated(openNotebook, reminderLine("plan.md", 1, "Pay deposit", leakDay(0)), reminderLine("plan.md", 2, "Order tiles", leakDay(0)))
+	var notebooks []string
 	for i := range digestMaxReminderNotebooks + 5 {
-		notebooks = append(notebooks, FolderProject{Name: fmt.Sprintf("%s-%02d", leakMarker, i), Title: leakMarker})
+		notebooks = append(notebooks, fmt.Sprintf("%s-%02d", leakMarker, i))
+		var lines []datedLine
+		for line := range digestMaxReminders {
+			lines = append(lines, reminderLine(leakMarker+".md", line+1, leakMarker, leakDay(0)))
+		}
+		notes.setDated(notebooks[i], lines...)
 	}
-	hold := func(notebooks ...FolderProject) {
-		for i := range notebooks {
-			notebooks[i].State, notebooks[i].Versioned, notebooks[i].Kind = "ready", true, projectsfolder.NotebookKind
-		}
-		w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: notebooks})
-	}
-	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind != "reminders" {
-			return nil, false
-		}
-		lines := []map[string]any{reminderLine("plan.md", 1, "Pay deposit", leakDay(0)), reminderLine("plan.md", 2, "Order tiles", leakDay(0))}
-		if op.Notebook != openNotebook {
-			lines = nil
-			for i := range digestMaxReminders {
-				lines = append(lines, reminderLine(leakMarker+".md", i+1, leakMarker, leakDay(0)))
-			}
-		}
-		return map[string]any{"reminders": lines, "truncated": op.Notebook != openNotebook}, true
-	}))
 	digest := func(leakCaller) []string { return []string{"/v1/digest?tz=UTC", "/v1/digest?tz=UTC&notebooks=skip"} }
 
 	hold()
 	withoutNotebooks := w.read(outsiders, digest)
-	plan := FolderProject{Name: openNotebook, Title: "Plan"}
-	hold(plan)
+	hold(openNotebook)
 	before := w.read(outsiders, digest)
 	if body := before["dana by dashboard /v1/digest?tz=UTC"]; !strings.Contains(body, "Pay deposit") || !strings.Contains(body, "Open goal") || !strings.Contains(body, "Open work") {
 		t.Fatalf("the digest shows no open work, so this test shows nothing: %s", body)
 	}
-	hold(append(notebooks, plan)...)
+	hold(append(notebooks, openNotebook)...)
 	w.addMixedTicket()
 	w.addLimitedWork()
 	member := leakCaller{"alice", true}
@@ -133,7 +126,7 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 		state, err := w.store.leakDatabase.ProjectAccess(t.Context())
 		w.check(err)
 		_, err = w.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{
-			Alias: notebook.Name, Limited: true, Members: []string{"alice"}, Revision: state.Projects[notebook.Name].Revision, KnownAliases: []string{notebook.Name}, ChangedBy: "admin",
+			Alias: notebook, Limited: true, Members: []string{"alice"}, Revision: state.Projects[notebook].Revision, KnownAliases: []string{notebook}, ChangedBy: "admin",
 		})
 		w.check(err)
 	}
@@ -144,7 +137,7 @@ func TestDigestOfLimitedProjects(t *testing.T) {
 	if body := w.must(member, "GET", "/v1/digest?tz=UTC&notebooks=skip", "").Body.String(); !strings.Contains(body, `"notebooks_skipped":true`) {
 		t.Errorf("a member is not told of the limited notebooks, so this test shows nothing: %s", body)
 	}
-	hold(append(notebooks, plan)...)
+	hold(append(notebooks, openNotebook)...)
 	for _, caller := range []leakCaller{member, {"admin", true}} {
 		if body := w.must(caller, "GET", "/v1/digest?tz=UTC", "").Body.String(); !strings.Contains(body, `"notebook":"`+leakMarker) {
 			t.Errorf("%s: the digest shows no line of the limited notebooks: %s", caller, body)
@@ -356,19 +349,19 @@ func TestProjectNamesOfLimitedProjects(t *testing.T) {
 	if closed["dana"] != "[]" {
 		t.Errorf("before any limit the limited names are %s", closed["dana"])
 	}
-	for _, name := range []string{"widget", "site", limitedProject, leakMarker + "-site"} {
+	for _, name := range []string{"widget", "site", limitedProject, leakMarker + "-site", openNotebook, limitedNotebook} {
 		if !strings.Contains(everything, name) {
 			t.Fatalf("names = %s, want %s", everything, name)
 		}
 	}
 	_, err := w.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{
-		Alias: limitedProject, Limited: true, Members: []string{"alice"}, KnownAliases: []string{"widget", "site", limitedProject}, ChangedBy: "admin",
+		Alias: limitedProject, Limited: true, Members: []string{"alice"}, KnownAliases: []string{"widget", "site", limitedProject, openNotebook}, ChangedBy: "admin",
 	})
 	w.check(err)
-	_, err = w.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{
-		Alias: leakMarker + "-site", Limited: true, Members: []string{"alice"}, ChangedBy: "admin",
-	})
-	w.check(err)
+	for _, alias := range []string{limitedNotebook, leakMarker + "-site"} {
+		_, err = w.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: alias, Limited: true, Members: []string{"alice"}, ChangedBy: "admin"})
+		w.check(err)
+	}
 	for _, id := range []string{"dana", "bob"} {
 		if got := names(id, "submitter"); strings.Contains(got, leakMarker) || !strings.Contains(got, "widget") || strings.Count(got, "site") != 2 {
 			t.Errorf("%s reads %s", id, got)
@@ -383,7 +376,7 @@ func TestProjectNamesOfLimitedProjects(t *testing.T) {
 	if got := names("admin", "operator"); got != everything {
 		t.Errorf("the admin reads %s, want %s", got, everything)
 	}
-	if want := fmt.Sprint([]string{limitedProject, leakMarker + "-site"}); closed["alice"] != want || closed["admin"] != want {
+	if want := fmt.Sprint([]string{limitedProject, limitedNotebook, leakMarker + "-site"}); closed["alice"] != want || closed["admin"] != want {
 		t.Errorf("a member reads the limited names %s and the admin %s, want %s", closed["alice"], closed["admin"], want)
 	}
 	w.store.fail.Store(true)

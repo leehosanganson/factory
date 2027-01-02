@@ -1,104 +1,24 @@
 package restapi
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/livepage"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// leakWorker answers every notebook call as a Worker would, with the marker in what the limited notebook holds.
-type leakWorker struct {
-	// old is a Worker that knows nothing of the names a search is asked to look in.
-	old bool
-
-	mu    sync.Mutex
-	calls []notebookOpDeliver
-	// waiting are the short IDs of the results that wait for a review.
-	waiting []string
-	// pages are the texts on disk, by notebook.
-	pages map[string]string
-}
-
-// leakPages is a search result per notebook, newest first. The limited notebook alone fills the Worker's limit.
-var leakPages = projectsfolder.PageSearch{Truncated: true, Results: []projectsfolder.SearchResult{
-	{Notebook: limitedNotebook, NotebookTitle: leakMarker, PageMatch: projectsfolder.PageMatch{File: leakMarker + ".md", Title: leakMarker, Snippet: leakMarker + " paint"}},
-	{Notebook: openNotebook, NotebookTitle: "Open notes", PageMatch: projectsfolder.PageMatch{File: "open.md", Title: "Open", Snippet: "Open paint"}},
-	{Notebook: limitedNotebook, NotebookTitle: leakMarker, PageMatch: projectsfolder.PageMatch{File: "a.md", Title: leakMarker, Snippet: leakMarker + " paint"}},
-}}
-
-func (f *leakWorker) answer(op notebookOpDeliver) (any, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, op)
-	var args struct {
-		Content   string
-		Notebooks *[]string
-	}
-	_ = json.Unmarshal(op.Args, &args)
-	switch op.Kind {
-	case "read_page", "save_page":
-		if op.Kind == "save_page" {
-			f.pages[op.Notebook] = args.Content
-		}
-		text := f.pages[op.Notebook]
-		return map[string]any{"page": map[string]string{"title": text, "hash": textHash(text)}, "content": text}, true
-	case "read_picture":
-		var piece struct {
-			File          string
-			Offset, Limit int
-		}
-		_ = json.Unmarshal(op.Args, &piece)
-		picture := []byte(pngHead + op.Notebook + piece.File)
-		sum := sha256.Sum256(picture)
-		return map[string]any{"size": len(picture), "hash": hex.EncodeToString(sum[:]), "data": picture[min(piece.Offset, len(picture)):min(piece.Offset+piece.Limit, len(picture))]}, true
-	case "working":
-		return map[string]any{"short_ids": f.waiting}, true
-	case "search_pages":
-		if f.old {
-			return projectsfolder.PageSearch{Results: leakPages.Results}, true
-		}
-		if args.Notebooks == nil {
-			return leakPages, true
-		}
-		found := projectsfolder.PageSearch{Limited: true, Results: []projectsfolder.SearchResult{}}
-		for _, page := range leakPages.Results {
-			if slices.Contains(*args.Notebooks, page.Notebook) {
-				found.Results = append(found.Results, page)
-				found.Truncated = found.Truncated || page.Notebook == limitedNotebook
-			}
-		}
-		return found, true
-	default:
-		return map[string]string{"kind": op.Kind, "notebook": op.Notebook}, true
-	}
-}
-
-// asked are the calls that reached the Worker for a notebook, by kind.
-func (f *leakWorker) asked(notebook string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	kinds := []string{}
-	for _, call := range f.calls {
-		if call.Notebook == notebook {
-			kinds = append(kinds, call.Kind+" "+string(call.Args))
-		}
-	}
-	return kinds
-}
-
 const (
-	leakText     = "# " + leakMarker + "\n\nSee [" + leakMarker + "](" + leakMarker + ".md).\n"
+	leakText     = "# " + leakMarker + "\n\nSee [" + leakMarker + "](" + leakMarker + ".md) and paint.\n"
 	leakLivePage = "/v1/folder/notebooks/" + limitedNotebook + "/pages/" + leakMarker + ".md/live"
 )
 
@@ -107,22 +27,90 @@ func passageWork(page, parent string) string {
 	return fmt.Sprintf(`{"page":%q,"target":{"kind":"section","heading_path":[%q]},"agent":"automatic","instruction":"%s","result":"suggestions","parent_id":%q}`, page, leakMarker, leakMarker, parent)
 }
 
+func (w *leakWorld) writeNote(notebook, file, text string) restjobs.Note {
+	w.t.Helper()
+	note, err := w.handler.notes.CreateNote(w.t.Context(), notebook, "pages/"+file, text, restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	w.check(err)
+	return note
+}
+
+func (w *leakWorld) addPicture(notebook, name string, data []byte) {
+	w.t.Helper()
+	if w.handler.config.FileStore == nil {
+		w.handler.config.FileStore = filestore.NewFolder(w.t.TempDir())
+	}
+	sum := sha256.Sum256(data)
+	file := restjobs.NoteFile{Key: filestore.NewKey(), Notebook: notebook, Kind: "picture", Name: name, MediaType: "image/png", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
+	w.check(w.handler.notes.BeginNoteFile(w.t.Context(), file))
+	w.check(w.handler.config.FileStore.Put(w.t.Context(), file.Key, bytes.NewReader(data), file.Size, file.SHA256))
+	w.check(w.handler.notes.PublishNoteFile(w.t.Context(), file.Key))
+}
+
+// noteRun asks for work in a notebook.
+func (w *leakWorld) noteRun(person, notebook, text string) (thread, job string) {
+	w.t.Helper()
+	store, ok := w.store.leakDatabase.(*restjobs.PostgresStore)
+	if !ok {
+		return w.run(person, notebook, text)
+	}
+	created, _, err := store.AdmitSessionThreadAs(w.key(), person, restjobs.Request{Repository: notebook, Task: text})
+	w.check(err)
+	return created.Thread.ID, created.Jobs[0].ID
+}
+
+// claimNote takes the one queued run, which is of the notebook.
+func (w *leakWorld) claimNote(notebook string) (claim restjobs.AttemptClaim) {
+	w.t.Helper()
+	var err error
+	if store, ok := w.store.leakDatabase.(*restjobs.PostgresStore); ok {
+		claim, err = store.ClaimRemoteAttemptWithFolders(w.t.Context(), w.key(), "worker-one", "boot-one", []string{notebook}, restjobs.FolderEligibility{WorkingNotes: true, Sandboxed: true}, true, []string{"codex", "claude"}, []restjobs.HarnessSelection{{}, {Agent: "codex"}, {Agent: "claude"}})
+	} else {
+		claim, err = w.store.ClaimNextAttempt()
+	}
+	w.check(err)
+	return claim
+}
+
+// handInNote has the run propose another text for the page.
+func (w *leakWorld) handInNote(claim restjobs.AttemptClaim, page restjobs.Note, text string) {
+	w.t.Helper()
+	store, ok := w.store.leakDatabase.(*restjobs.PostgresStore)
+	if !ok {
+		w.handler.notes.(*memoryNotes).waitForReview(page.Notebook, claim.Job.ID)
+		return
+	}
+	_, _, more, err := store.WorkingCopy(w.t.Context(), claim.Attempt, "")
+	w.check(err)
+	if more {
+		w.t.Fatal("the run got only some of the notes")
+	}
+	changes, files := 1, 0
+	w.check(store.SubmitNotes(w.t.Context(), claim.Attempt, restjobs.NoteResult{Change: &restjobs.ProposedNote{ID: page.ID, Operation: "edit", Text: []byte(text)}}))
+	w.check(store.SubmitNotes(w.t.Context(), claim.Attempt, restjobs.NoteResult{Changes: &changes, Files: &files}))
+}
+
 // addLimitedNotebook has bob work in the limited notebook while everyone may still open it: he has its page open, typed,
 // wrote comments, holds a hand-off that waits for his review, and asked an agent to work on a passage twice. The first
 // time it suggested a change; the second it is still working. No other run may be queued.
 func (w *leakWorld) addLimitedNotebook() {
 	w.t.Helper()
 	bob, alice := leakCaller{"bob", true}, leakCaller{"alice", true}
-	w.worker = &leakWorker{pages: map[string]string{limitedNotebook: leakText, openNotebook: "# Open\n"}}
-	w.t.Cleanup(serveNotebookWorker(w.handler, w.worker.answer))
-	results := &fakeResults{}
-	w.handler.results = results
+	note := w.writeNote(limitedNotebook, leakMarker+".md", leakText)
+	w.writeNote(openNotebook, "open.md", "# Open\n\nOpen paint")
+	w.addPicture(limitedNotebook, leakMarker+".png", []byte(pngHead+leakMarker))
+	suggested := strings.Replace(leakText, "See", leakMarker+" suggests", 1)
+	if _, ok := w.handler.notes.(*memoryNotes); ok {
+		results := &fakeResults{}
+		results.set(leakText, suggested)
+		w.handler.results = results
+	}
 	clock := &manualLiveClock{now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
 	w.handler.live.clock, w.handler.live.delegationPoll, w.handler.live.access.reuse = clock, time.Millisecond, 0
 
-	thread, job := w.run("bob", limitedNotebook, leakMarker)
-	w.finish(restjobs.StatusSucceeded, leakMarker)
-	w.worker.waiting = []string{job[:8]}
+	thread, job := w.noteRun("bob", limitedNotebook, leakMarker)
+	claim := w.claimNote(limitedNotebook)
+	w.handInNote(claim, note, leakText+leakMarker+" result\n")
+	w.end(claim, restjobs.StatusSucceeded, leakMarker)
 	target := leakTarget{name: "what bob did in the notebook", thread: thread, job: job}
 
 	open := func(caller leakCaller, path string) (page livepage.Snapshot) {
@@ -142,16 +130,14 @@ func (w *leakWorld) addLimitedNotebook() {
 	decodeStrict(w.t, w.must(bob, "POST", leakLivePage+"/comments/"+comment.ID+"/replies", `{"body":"`+leakMarker+`"}`).Body.Bytes(), &comment)
 	target.comment, target.commentReply = comment.ID, comment.Messages[1].ID
 
-	work := func() (work livepage.Delegation, attempt restjobs.AttemptHandle) {
+	work := func() (work livepage.Delegation, claim restjobs.AttemptClaim) {
 		response := w.must(bob, "POST", "/v1/folder/notebooks/"+limitedNotebook+"/delegations", passageWork(leakMarker+".md", ""))
 		decodeStrict(w.t, response.Body.Bytes(), &work)
-		claim, err := w.store.ClaimNextAttempt()
-		w.check(err)
-		return work, claim.Attempt
+		return work, w.claimNote(limitedNotebook)
 	}
-	first, attempt := work()
-	results.set(leakText, strings.Replace(leakText, "See", leakMarker+" suggests", 1))
-	w.check(w.store.FinishAttempt(attempt, restjobs.StatusSucceeded))
+	first, claim := work()
+	w.handInNote(claim, note, suggested)
+	w.check(w.store.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded))
 	for deadline := time.Now().Add(5 * time.Second); target.suggestion == ""; time.Sleep(time.Millisecond) {
 		decodeStrict(w.t, w.must(bob, "GET", "/v1/folder/notebooks/"+limitedNotebook+"/delegations/"+first.ID, "").Body.Bytes(), &first)
 		if first.Outcome != nil && len(first.Outcome.SuggestionIDs) > 0 {
@@ -161,6 +147,13 @@ func (w *leakWorld) addLimitedNotebook() {
 		}
 	}
 	second, _ := work()
+	// The claim shows on the work a moment later; every read after this must see it the same.
+	for deadline := time.Now().Add(5 * time.Second); second.Status != "working"; time.Sleep(time.Millisecond) {
+		decodeStrict(w.t, w.must(bob, "GET", "/v1/folder/notebooks/"+limitedNotebook+"/delegations/"+second.ID, "").Body.Bytes(), &second)
+		if time.Now().After(deadline) {
+			w.t.Fatalf("the agent's work did not start: %+v", second)
+		}
+	}
 	target.work = first.ID
 	underWay := target
 	underWay.name, underWay.work = "the agent's work under way", second.ID
@@ -169,10 +162,23 @@ func (w *leakWorld) addLimitedNotebook() {
 
 // storedNotes is everything about the notebooks that a refused call could have changed.
 func (w *leakWorld) storedNotes() []any {
-	if w.worker == nil {
-		return nil
+	homes, err := w.handler.notes.NotebookHomes(w.t.Context())
+	w.check(err)
+	all := []any{homes}
+	for _, notebook := range []string{limitedNotebook, openNotebook} {
+		waiting, err := w.handler.notes.WaitingNotes(w.t.Context(), notebook)
+		w.check(err)
+		notes, err := w.handler.notes.ListNotes(w.t.Context(), notebook)
+		w.check(err)
+		files, err := w.handler.notes.ReadyNoteFiles(w.t.Context(), notebook)
+		w.check(err)
+		all = append(all, waiting, notes, files)
+		for _, note := range notes {
+			versions, _, err := w.handler.notes.NoteHistory(w.t.Context(), note.NoteRef)
+			w.check(err)
+			all = append(all, versions)
+		}
 	}
-	all := []any{w.worker.asked(limitedNotebook), w.worker.asked(openNotebook), w.worker.asked(unknownProject), w.worker.asked("")}
 	live := w.handler.live
 	live.mu.Lock()
 	defer live.mu.Unlock()
@@ -193,7 +199,9 @@ func (w *leakWorld) notebooks(caller leakCaller, path string) string {
 	return w.must(caller, "GET", "/v1/folder/notebooks"+path, "").Body.String()
 }
 
-func TestListsOfLimitedNotebooks(t *testing.T) {
+func TestListsOfLimitedNotebooks(t *testing.T)         { testListsOfLimitedNotebooks(t) }
+func TestPostgresListsOfLimitedNotebooks(t *testing.T) { testListsOfLimitedNotebooks(t) }
+func testListsOfLimitedNotebooks(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addLimitedNotebook()
 	bob, dana, alice, admin := leakCaller{"bob", true}, leakCaller{"dana", true}, leakCaller{"alice", true}, leakCaller{"admin", true}
@@ -227,55 +235,41 @@ func TestListsOfLimitedNotebooks(t *testing.T) {
 	}
 }
 
-func TestSearchOfLimitedNotebooks(t *testing.T) {
+func TestSearchOfLimitedNotebooks(t *testing.T)         { testSearchOfLimitedNotebooks(t) }
+func TestPostgresSearchOfLimitedNotebooks(t *testing.T) { testSearchOfLimitedNotebooks(t) }
+func testSearchOfLimitedNotebooks(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addLimitedNotebook()
-	all, err := json.Marshal(leakPages)
-	w.check(err)
-	search := func(caller leakCaller) (body, args string) {
-		body = withoutAssetIDs(t, w.notebooks(caller, "/search?q=paint"))
-		calls := w.worker.asked("")
-		return body, calls[len(calls)-1]
-	}
 	bob, dana, alice, admin := leakCaller{"bob", true}, leakCaller{"dana", true}, leakCaller{"alice", true}, leakCaller{"admin", true}
-	sameAsToday := func(callers ...leakCaller) {
+	search := func(caller leakCaller) string { return w.notebooks(caller, "/search?q=paint") }
+	all := search(admin)
+	if !strings.Contains(all, leakMarker) || !strings.Contains(all, "Open paint") {
+		t.Fatalf("the search finds %s, so this test shows nothing", all)
+	}
+	everything := func(callers ...leakCaller) {
 		t.Helper()
 		for _, caller := range callers {
-			if body, args := search(caller); body != withoutAssetIDs(t, string(all)) || args != `search_pages {"q":"paint"}` {
-				t.Errorf("%s: %s = %s, want everything", caller, args, body)
+			if body := search(caller); body != all {
+				t.Errorf("%s finds %s, want everything", caller, body)
 			}
 		}
 	}
-	sameAsToday(bob, dana, alice, admin)
+	everything(bob, dana, alice)
 	w.limit("alice")
-	const open = `{"results":[{"file":"open.md","title":"Open","snippet":"Open paint","notebook":"open-notes","notebook_title":"Open notes"}],"truncated":`
 	for _, caller := range []leakCaller{bob, dana} {
-		if body, args := search(caller); body != withoutAssetIDs(t, open+"false}") || args != `search_pages {"notebooks":["open-notes","widget"],"q":"paint"}` {
-			t.Errorf("%s: %s = %s", caller, args, body)
+		if body := search(caller); strings.Contains(body, leakMarker) || !strings.Contains(body, "Open paint") || !strings.Contains(body, `"truncated":false`) {
+			t.Errorf("%s finds %s, want the open page and no word of another", caller, body)
 		}
 	}
-	if body, _ := search(alice); body != withoutAssetIDs(t, string(all)) {
-		t.Errorf("a member finds %s, want everything", body)
-	}
-	sameAsToday(admin)
-	// An old Worker searches everything. What it left out may be of any notebook, so its answer reads as cut to everyone
-	// but the admin. This one left out nothing.
-	w.worker.old = true
-	for _, caller := range []leakCaller{bob, dana} {
-		if body, _ := search(caller); body != withoutAssetIDs(t, open+"true}") {
-			t.Errorf("%s: with an old Worker = %s", caller, body)
-		}
-	}
-	if body, _ := search(alice); body != withoutAssetIDs(t, string(all)) {
-		t.Errorf("a member finds %s with an old Worker, want every page, cut", body)
-	}
-	all, err = json.Marshal(projectsfolder.PageSearch{Results: leakPages.Results})
-	w.check(err)
-	sameAsToday(admin)
+	everything(alice, admin)
 }
 
 // Members work together in a limited notebook as everyone does in an open one. The admin needs no invitation.
-func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) {
+func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) { testMembersAndAdminUseLimitedNotebooks(t) }
+func TestPostgresMembersAndAdminUseLimitedNotebooks(t *testing.T) {
+	testMembersAndAdminUseLimitedNotebooks(t)
+}
+func testMembersAndAdminUseLimitedNotebooks(t *testing.T) {
 	w := newLeakWorld(t)
 	w.addLimitedNotebook()
 	notes := "/v1/folder/notebooks/" + limitedNotebook
@@ -295,10 +289,8 @@ func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) {
 		t.Errorf("dana's picture before = %q", body)
 	}
 	w.limit("alice", "bob")
-	// The picture is still in memory, and dana lost her access.
-	asked := len(w.worker.asked(limitedNotebook))
 	missing := w.ask(dana, "GET", "/v1/folder/notebooks/"+unknownProject+"/pictures/"+leakMarker+".png", "")
-	if response := w.ask(dana, "GET", picture, ""); response.Code != http.StatusNotFound || response.Body.String() != missing.Body.String() || len(w.worker.asked(limitedNotebook)) != asked {
+	if response := w.ask(dana, "GET", picture, ""); response.Code != http.StatusNotFound || response.Body.String() != missing.Body.String() {
 		t.Errorf("dana's picture after = %d %q", response.Code, response.Body)
 	}
 	for _, caller := range callers {
@@ -315,12 +307,33 @@ func TestMembersAndAdminUseLimitedNotebooks(t *testing.T) {
 	}
 	alice, bob, admin := callers[0], callers[1], callers[2]
 	result := notes + "/results/" + w.notes[0].job
-	w.must(bob, "GET", result, "")
+	var review struct {
+		Pages []struct {
+			testPick
+			Choice bool
+		}
+	}
+	w.check(json.Unmarshal(w.must(bob, "GET", result, "").Body.Bytes(), &review))
 	w.must(admin, "GET", result, "")
-	w.must(bob, "POST", result+"/discard", "")
+	reviewed := result + "/pictures/after/" + leakMarker + ".png"
+	if body := w.must(bob, "GET", reviewed, "").Body.String(); !strings.Contains(body, leakMarker) {
+		t.Fatalf("bob's review picture = %q", body)
+	}
+	assertError(t, w.ask(alice, "GET", reviewed, ""), http.StatusNotFound, "not_found")
+	none := []testPick{}
+	for _, page := range review.Pages {
+		page.Pick = "drop"
+		if page.Choice {
+			page.Pick = "mine"
+		}
+		none = append(none, page.testPick)
+	}
+	picks, err := json.Marshal(map[string]any{"decisions": none})
+	w.check(err)
+	w.must(bob, "POST", result+"/decide", string(picks))
 	// The review stays with the person who asked for the work, also among members.
 	assertError(t, w.ask(alice, "GET", result, ""), http.StatusNotFound, "not_found")
-	assertError(t, w.ask(alice, "GET", result+"/pictures/after/"+leakMarker+".png", ""), http.StatusNotFound, "not_found")
+	assertError(t, w.ask(alice, "GET", reviewed, ""), http.StatusNotFound, "not_found")
 	// Members may stop each other's work on a passage.
 	w.must(alice, "POST", notes+"/delegations/"+w.notes[1].work+"/cancel", "")
 }

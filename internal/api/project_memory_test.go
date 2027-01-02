@@ -41,13 +41,8 @@ func testProjectMemoryAccess(t *testing.T) {
 	w.finish(restjobs.StatusSucceeded, "open")
 	w.must(leakCaller{"bob", false}, "POST", "/v1/threads/"+done+"/complete", "")
 	w.todo("bob", "widget", "Unfinished paint")
-	worker := &leakWorker{old: true, pages: map[string]string{openNotebook: "Open paint", limitedNotebook: leakMarker}}
-	stop := serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind == "list_pages" {
-			return map[string]any{"pages": []map[string]string{{"file": "open.md", "title": worker.pages[op.Notebook], "type": "decision", "updated_at": "2026-12-01T00:00:00Z"}}}, true
-		}
-		return worker.answer(op)
-	})
+	w.writeNote(openNotebook, "open.md", projectsfolder.PageHead("decision")+"# Open paint\n")
+	w.writeNote(limitedNotebook, "open.md", projectsfolder.PageHead("decision")+"# "+leakMarker+" paint\n")
 	w.limit("alice")
 	read := func(person string, a MemoryRequest) string {
 		text, err := w.handler.AgentMemory(t.Context(), restserver.Principal{ID: person, Role: "submitter"}, ActingAgent{MemoryOnly: true, ReadOnly: true}, a)
@@ -70,7 +65,7 @@ func testProjectMemoryAccess(t *testing.T) {
 	}
 	wg.Wait()
 	search := read("bob", MemoryRequest{Project: group, Query: "paint"})
-	if !strings.Contains(search, "Open paint") || !strings.Contains(search, "Buy paint") || strings.Contains(search, leakMarker) || !strings.Contains(search, memoryWarning) {
+	if !strings.Contains(search, "Open paint") || !strings.Contains(search, "Buy paint") || strings.Contains(search, leakMarker) || strings.Contains(search, memoryWarning) {
 		t.Error(search)
 	}
 	if text := read("bob", MemoryRequest{ID: hidden}); text != memoryMissing {
@@ -83,8 +78,7 @@ func testProjectMemoryAccess(t *testing.T) {
 	if private != read("bob", MemoryRequest{Repository: "git@github.com:team/missing"}) || strings.Contains(private, "Private") || !strings.Contains(private, "Garden") || !strings.Contains(private, "No project with this address") {
 		t.Error(private)
 	}
-	stop()
-	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one"})
+	w.watchNotes().down = true
 	if text := read("bob", req); !strings.Contains(text, memoryWarning) || !strings.Contains(text, "Buy paint") {
 		t.Error(text)
 	}
@@ -107,8 +101,7 @@ func testProjectMemoryStandalone(t *testing.T) {
 	done, _ := w.run("bob", "widget", "Buy paint")
 	w.finish(restjobs.StatusSucceeded, "open")
 	w.must(bobHere, "POST", "/v1/threads/"+done+"/complete", "")
-	worker := &pageWorker{pages: map[string]string{openNotebook + "/a.md": projectsfolder.PageHead("decision") + "# Paint it blue\n\nCalm.\n"}}
-	worker.serve(t, w.handler)
+	w.writeNote(openNotebook, "a.md", projectsfolder.PageHead("decision")+"# Paint it blue\n\nCalm.\n")
 	w.limit("alice")
 	bob, limited := memoryAgent(t, w.handler, "", "bob"), memoryAgent(t, w.handler, garden, "bob")
 	address := func(name string) string { return "git@github.com:team/" + name + ".git" }
@@ -221,21 +214,25 @@ func testProjectMemoryLimit(t *testing.T) {
 	group := w.group(bobHere, "Garden", openNotebook, limitedNotebook)
 	w.limit("alice")
 	old := w.assetID(restjobs.AssetPage, openNotebook+"/old.md")
-	pages := []map[string]string{{"file": "old.md", "title": "Old choice", "type": "decision", "updated_at": "2025-01-01T00:00:00Z"}, {"file": "new.md", "title": "New choice (replaces " + old + ")", "type": "decision", "updated_at": "2025-02-01T00:00:00Z"}}
-	for i := range 498 {
-		pages = append(pages, map[string]string{"file": fmt.Sprintf("page%d.md", i), "title": strings.Repeat("木", 160), "type": "research", "updated_at": time.Date(2026, 1, i+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)})
+	w.writeNote(openNotebook, "old.md", projectsfolder.PageHead("decision")+"# Old choice\n")
+	w.writeNote(openNotebook, "new.md", projectsfolder.PageHead("decision")+"# New choice (replaces "+old+")\n")
+	// The decisions are the oldest notes, as in the database, so they come first by their type and not by their date.
+	if memory, ok := w.handler.notes.(*memoryNotes); ok {
+		memory.changed[openNotebook+"/pages/old.md"], memory.changed[openNotebook+"/pages/new.md"] = memoryNotesChanged.Add(-time.Hour), memoryNotesChanged.Add(-time.Hour)
 	}
-	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) { return map[string]any{"pages": pages}, true }))
+	for i := range 198 {
+		w.writeNote(openNotebook, fmt.Sprintf("page%d.md", i), projectsfolder.PageHead("research")+"# "+strings.Repeat("木", 160)+"\n")
+	}
 	answer, err := w.handler.AgentMemory(t.Context(), restserver.Principal{ID: "bob", Role: "submitter"}, ActingAgent{Project: group}, MemoryRequest{})
 	n := strings.Count(answer, " research ")
-	if err != nil || n < 10 || len(answer) > memoryBytes || !utf8.ValidString(answer) || !strings.Contains(answer, fmt.Sprintf("%d more.", 498-n)) || strings.Contains(answer, "Old choice") || !strings.Contains(answer, "decision New choice") || strings.Index(answer, "decision New choice") > strings.Index(answer, "research") {
+	if err != nil || n < 10 || len(answer) > memoryBytes || !utf8.ValidString(answer) || !strings.Contains(answer, fmt.Sprintf("%d more.", 198-n)) || strings.Contains(answer, "Old choice") || !strings.Contains(answer, "decision New choice") || strings.Index(answer, "decision New choice") > strings.Index(answer, "research") {
 		t.Fatalf("%v %s", err, answer)
 	}
-	t.Logf("500 notes, one replaced, %d shown, %d omitted, %d UTF-8 bytes", n+1, 498-n, len(answer))
+	t.Logf("200 notes, one replaced, %d shown, %d omitted, %d UTF-8 bytes", n+1, 198-n, len(answer))
 }
 
 func TestPostgresProjectMemoryHomes(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
 	s.report("plan", openNotebook)
 	t.Cleanup(serveNotebookWorker(s.handler, func(op notebookOpDeliver) (any, bool) {

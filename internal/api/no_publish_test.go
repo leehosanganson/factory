@@ -86,9 +86,12 @@ func TestNoPublishDraftAndNotebook(t *testing.T) {
 	if r.Code != 400 || !strings.Contains(r.Body.String(), "no_publish") {
 		t.Fatal(r.Code, r.Body)
 	}
-	h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{{Name: "plan", Title: "Plan", State: "ready", Kind: "notebook", Versioned: true}}})
+	h.keepNotebooksIn(newMemoryNotes(nil))
 	if !h.noPublishUnavailable(httptest.NewRequest("POST", "/", nil), "plan") {
 		t.Fatal("allowed on notes")
+	}
+	if h.noPublishUnavailable(httptest.NewRequest("POST", "/", nil), "widget") {
+		t.Fatal("refused on code")
 	}
 }
 

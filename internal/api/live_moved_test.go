@@ -51,7 +51,7 @@ func (s *noteServer) wantNoSession(x *liveHarness, page string) {
 
 // A move keeps everything that people wrote on the open page, and the tab opens it again at the same place.
 func TestPostgresLiveMovedOpenTab(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	x, note := s.folder("abc")
 	a := x.open("alice")
 	stream := x.streamFor("alice", a)
@@ -83,7 +83,7 @@ func TestPostgresLiveMovedOpenTab(t *testing.T) {
 
 // Nobody has the page open, so only its own timers can bring the last words along.
 func TestPostgresLiveMovedNobodyThere(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	x, _ := s.folder("abc")
 	a := x.open("alice")
 	x.mustStep("alice", a, 0, "first", `[3,[0,"!"]]`)
@@ -119,7 +119,7 @@ func (s *noteServer) untouched(want string) {
 
 // The server stopped with words not saved yet, and the notebook moved before anyone opened the page again.
 func TestPostgresLiveMovedRestart(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	x, note := s.folder("abc")
 	a := x.open("alice")
 	x.mustStep("alice", a, 0, "first", `[3,[0,"!"]]`)
@@ -138,7 +138,7 @@ func TestPostgresLiveMovedRestart(t *testing.T) {
 
 // The note is gone when the move is noticed. The words stay in the store, and nothing tries to save for ever.
 func TestPostgresLiveMovedNoteRemoved(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	x, note := s.folder("abc")
 	a := x.open("alice")
 	stream := x.streamFor("alice", a)
@@ -161,7 +161,7 @@ func TestPostgresLiveMovedNameTaken(t *testing.T) {
 		removed, nobody, newName bool
 	}{{name: "the old name is opened first"}, {name: "the new name is opened first", newName: true}, {name: "nobody opens them", nobody: true}, {name: "the note was removed", removed: true}} {
 		t.Run(test.name, func(t *testing.T) {
-			s := newNoteServer(t)
+			s := newMixedNoteServer(t)
 			x, note := s.folder("abc")
 			a := x.open("alice")
 			x.mustStep("alice", a, 0, "first", `[3,[0,"!"]]`)
@@ -207,7 +207,7 @@ func TestPostgresLiveMovedNameTaken(t *testing.T) {
 // Once its notebook is in the database, the store keeps nothing more under the folder's name, whoever asks: it would be
 // answered with success and never be seen again. A write that meets the switch waits for it.
 func TestPostgresLiveMovedRetiredKey(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	x, _ := s.folder("abc")
 	a := x.open("alice")
 	comment := x.postComment("alice", commentsPath, "c1", commentBody(a.Epoch, 0, 0, 3, "Why?"), http.StatusCreated)
@@ -251,7 +251,7 @@ func TestPostgresLiveMovedRetiredKey(t *testing.T) {
 
 // A tab that only reads hears of a new name, or that the note is gone, without typing.
 func TestPostgresLiveNoteRenamedAndRemoved(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	note := s.welcome("abc")
 	x := s.editor()
 	x.handler.live.ping = 20 * time.Millisecond
@@ -290,7 +290,7 @@ func (f *failingHomes) NotebookHomes(ctx context.Context, only ...string) ([]res
 
 // While the database cannot say where the note is, the page stays open.
 func TestPostgresLiveMovedUnknown(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	s.welcome("abc")
 	x := s.editor()
 	x.handler.live.ping = 20 * time.Millisecond

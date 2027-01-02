@@ -320,7 +320,6 @@ func TestAgentCannotCloseATicketWhoseWorkJustStarted(t *testing.T) {
 // The main folder decides who sees a project, so an agent can neither choose it nor move it away.
 func TestAgentCannotChangeWhoSeesAProject(t *testing.T) {
 	w := newLeakWorld(t)
-	w.addNotebooks()
 	assertError(t, w.asAgent(aliceHere, "POST", groupsPath, `{"name":"Plan","folder":"widget"}`), http.StatusForbidden, "agent_not_allowed")
 	w.wantSees(aliceHere)
 	id := w.group(aliceHere, "Plan", "widget", openNotebook)
@@ -478,7 +477,7 @@ func pageBody(content, base string) string {
 
 func TestAgentPageChangeWaitsForAPerson(t *testing.T) {
 	const before, after = "# Shed\n\nBuy nails.\n\nPaint it.\n", "# Shed\n\nBuy screws.\n\nPaint it.\n"
-	x := newLiveHarness(t, before)
+	x := newFolderLiveHarness(t, before)
 	status, data := x.sendAgent("PUT", agentPagePath, pageBody(after, textHash(before)))
 	if status != http.StatusOK || string(data) != "{\"suggested\":1}\n" {
 		t.Fatalf("propose %d %s", status, data)
@@ -507,7 +506,7 @@ func TestAgentPageChangeWaitsForAPerson(t *testing.T) {
 
 // The history refuses a name with @, < or >, and would then lose who made the change.
 func TestAgentPageCreditKeepsAPersonsUnusualName(t *testing.T) {
-	x := newLiveHarness(t, "One\n")
+	x := newFolderLiveHarness(t, "One\n")
 	x.handler.config.People = []Person{{ID: "admin", Name: "Mira <the> @boss"}}
 	if status, data := x.sendAgent("PUT", agentPagePath, pageBody("Two\n", textHash("One\n"))); status != http.StatusOK {
 		t.Fatalf("propose %d %s", status, data)
@@ -523,7 +522,7 @@ func TestAgentPageCreditKeepsAPersonsUnusualName(t *testing.T) {
 
 func TestAgentPageChangeNeedsTheNewestText(t *testing.T) {
 	const before = "One\n"
-	x := newLiveHarness(t, before)
+	x := newFolderLiveHarness(t, before)
 	status, data := x.sendAgent("PUT", agentPagePath, pageBody("Two\n", textHash("Older\n")))
 	if status != http.StatusConflict || !strings.Contains(string(data), "page_changed") {
 		t.Fatalf("old text %d %s", status, data)

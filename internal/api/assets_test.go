@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -19,18 +20,8 @@ const (
 // newAssetWorld is a server with a ticket and a schedule of bob's, and a notebook with a page and a picture.
 func newAssetWorld(t *testing.T) (w *leakWorld, thread string, schedule string) {
 	w = newLeakWorld(t)
-	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
-		page := map[string]any{"file": assetPageFile, "title": "Plan <b>", "hash": strings.Repeat("a", 64)}
-		switch op.Kind {
-		case "list_pages":
-			return map[string]any{"pages": []any{page}, "pictures": []any{map[string]any{"file": "map.png", "size": 3}}, "truncated": false, "skipped": []any{}}, true
-		case "read_page", "save_page":
-			return map[string]any{"page": page, "content": "# Plan <b>\n"}, true
-		case "search_pages":
-			return map[string]any{"results": []any{map[string]any{"file": assetPageFile, "title": "Plan <b>", "snippet": "", "updated_at": "2026-02-17T12:35:42Z", "notebook": openNotebook, "notebook_title": "Open notes"}}, "truncated": false, "limited": true}, true
-		}
-		return nil, false
-	}))
+	w.writeNote(openNotebook, assetPageFile, "# Plan <b>\n")
+	w.addPicture(openNotebook, "map.png", []byte(pngHead))
 	thread, _ = w.run("bob", "widget", "Paint the shed")
 	schedule = w.created(leakCaller{"bob", false}, "/v1/schedules", `{"repository":"widget","task":"Water the plants\nEvery week","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`)
 	return w, thread, schedule
@@ -57,6 +48,7 @@ func (w *leakWorld) asset(caller leakCaller, id string) assetResponse {
 
 func TestFilteredSearchKeepsPageTime(t *testing.T) {
 	w, _, _ := newAssetWorld(t)
+	w.handler.notes.(*memoryNotes).changed[openNotebook+"/pages/"+assetPageFile] = time.Date(2026, 2, 17, 12, 35, 42, 0, time.UTC)
 	w.limit("alice")
 	body := w.notebooks(leakCaller{"bob", true}, "/search?q=plan")
 	if !strings.Contains(body, `"updated_at":"2026-02-17T12:35:42Z"`) {
@@ -100,7 +92,7 @@ func TestEveryAnswerNamesAnAssetTheSame(t *testing.T) {
 		get(bob, assetPagesPath+"/"+assetPageFile), get(bob, "/v1/folder/notebooks/search?q=plan"), get(admin, "/v1/folder/notebooks/search?q=plan"),
 		get(bob, assetPagesPath+"/"+assetPageFile+"/live"),
 		func() string {
-			return w.must(bob, "PUT", assetPagesPath+"/"+assetPageFile, `{"content":"# Plan\n","base_hash":""}`).Body.String()
+			return w.must(bob, "PUT", assetPagesPath+"/"+assetPageFile, saveBody("# Plan <i>\n", textHash("# Plan <b>\n"))).Body.String()
 		})
 
 	var list struct {
@@ -111,7 +103,7 @@ func TestEveryAnswerNamesAnAssetTheSame(t *testing.T) {
 		}
 	}
 	w.check(json.Unmarshal(w.must(bob, "GET", assetPagesPath, "").Body.Bytes(), &list))
-	if page := w.asset(bob, list.Pages[0].AssetID); page.File != assetPageFile || list.Pages[0].Title != "Plan <b>" {
+	if page := w.asset(bob, list.Pages[0].AssetID); page.File != assetPageFile || list.Pages[0].Title != "Plan <i>" {
 		t.Errorf("listed page = %+v, asset %+v", list.Pages[0], page)
 	}
 	if got, want := w.asset(bob, list.Pictures[0].AssetID), (assetResponse{AssetID: list.Pictures[0].AssetID, Kind: restjobs.AssetPicture, Project: openNotebook, File: "map.png"}); got != want {

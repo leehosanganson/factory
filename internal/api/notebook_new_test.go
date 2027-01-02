@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -16,82 +17,74 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// newNotes is a database that keeps new notebooks, without PostgreSQL. Anything a test does not expect stops it.
+// newNotes are the notes of the world. made are the names of the notebooks this test made.
 type newNotes struct {
 	restjobs.NoteStore
-	mu    sync.Mutex
-	homes []restjobs.NotebookHome
-	pages map[string][]projectsfolder.NotebookTemplatePage
-	// making runs before a notebook is made. An error is the answer instead.
-	making func(name string) error
-	// limit stores who may open a notebook, as the database does together with the notebook.
-	limit func(context.Context, restjobs.ProjectAccessChange) (restjobs.ProjectAccess, error)
+	mu   sync.Mutex
+	made []string
+	// making runs before a notebook is made, and limited says whether who may open it is stored with it. An error is the
+	// answer instead.
+	making func(name string, limited bool) error
 }
 
-func (s *newNotes) CreateLimitedNotebook(ctx context.Context, title string, access restjobs.ProjectAccessChange, pages ...projectsfolder.NotebookTemplatePage) error {
-	if _, err := s.limit(ctx, access); err != nil {
-		return err
-	}
-	return s.CreateNotebook(ctx, access.Alias, title, pages...)
-}
-
-func (s *newNotes) CreateNotebook(_ context.Context, name, title string, pages ...projectsfolder.NotebookTemplatePage) error {
+func (s *newNotes) make(name string, limited bool, create func() error) error {
 	if s.making != nil {
-		if err := s.making(name); err != nil {
+		if err := s.making(name, limited); err != nil {
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.homes = append(s.homes, restjobs.NotebookHome{Notebook: name, Title: title})
-	s.pages[name] = pages
-	return nil
-}
-
-func (s *newNotes) NotebookHomes(_ context.Context, only ...string) (homes []restjobs.NotebookHome, _ error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, home := range s.homes {
-		if len(only) == 0 || home.Notebook == only[0] {
-			homes = append(homes, home)
-		}
+	err := create()
+	if err == nil {
+		s.mu.Lock()
+		s.made = append(s.made, name)
+		s.mu.Unlock()
 	}
-	return homes, nil
+	return err
 }
 
-func (s *newNotes) ListNotes(_ context.Context, name string) (notes []restjobs.Note, _ error) {
-	for _, page := range s.pages[name] {
-		notes = append(notes, restjobs.Note{NoteRef: restjobs.NoteRef{Notebook: name, ID: "n1"}, Version: 1, Page: projectsfolder.Page{Path: page.Path, Title: "Welcome"}})
-	}
-	return notes, nil
+func (s *newNotes) CreateLimitedNotebook(ctx context.Context, title string, access restjobs.ProjectAccessChange, pages ...projectsfolder.NotebookTemplatePage) error {
+	return s.make(access.Alias, true, func() error { return s.NoteStore.CreateLimitedNotebook(ctx, title, access, pages...) })
 }
 
-func (s *newNotes) ReadNote(ctx context.Context, name, path string) (restjobs.Note, string, error) {
-	notes, _ := s.ListNotes(ctx, name)
-	for i, note := range notes {
-		if note.Path == path {
-			return note, s.pages[name][i].Content, nil
-		}
-	}
-	return restjobs.Note{}, "", projectsfolder.ErrPageNotFound
+func (s *newNotes) CreateNotebook(ctx context.Context, name, title string, pages ...projectsfolder.NotebookTemplatePage) error {
+	return s.make(name, false, func() error { return s.NoteStore.CreateNotebook(ctx, name, title, pages...) })
 }
 
-func (s *newNotes) ReadyNoteFiles(context.Context, string) ([]restjobs.NoteFile, error) {
-	return nil, nil
-}
-
-// newNotesWorld is a server with such a database. Its Worker has reported two folders and then went away.
 func newNotesWorld(t *testing.T) (*leakWorld, *newNotes) {
-	w, notes := newLeakWorld(t), &newNotes{pages: map[string][]projectsfolder.NotebookTemplatePage{}}
-	notes.limit = func(ctx context.Context, change restjobs.ProjectAccessChange) (restjobs.ProjectAccess, error) {
-		return w.handler.manager.(restjobs.ProjectAccessStore).SetProjectAccess(ctx, change)
-	}
+	w := newLeakWorld(t)
+	notes := &newNotes{NoteStore: w.handler.notes}
 	w.handler.keepNotebooksIn(notes)
-	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
-		t.Errorf("the Worker was asked to %s", op.Kind)
-		return nil, false
-	}))
 	return w, notes
+}
+
+// made asks for a notebook and returns its folder name. The answer holds nothing but the name and the title.
+func (w *leakWorld) made(caller leakCaller, title string) string {
+	w.t.Helper()
+	var notebook notebookSummary
+	body := w.must(caller, "POST", "/v1/folder/notebooks", `{"title":"`+title+`"}`).Body.String()
+	w.check(json.Unmarshal([]byte(body), &notebook))
+	if want := fmt.Sprintf(`{"name":%q,"title":%q}`, notebook.Name, strings.TrimSpace(title)); strings.TrimSpace(body) != want {
+		w.t.Errorf("a new notebook answers %s, want %s", body, want)
+	}
+	return notebook.Name
+}
+
+// opensOnlyFor checks who sees a notebook in the list and opens it.
+func (w *leakWorld) opensOnlyFor(name string, people ...string) {
+	w.t.Helper()
+	for _, person := range []string{"alice", "bob", "dana", "admin"} {
+		want := http.StatusNotFound
+		if strings.Contains(" "+strings.Join(people, " ")+" ", " "+person+" ") {
+			want = http.StatusOK
+		}
+		caller := leakCaller{person, true}
+		if got := w.ask(caller, "GET", "/v1/folder/notebooks/"+name+"/pages", "").Code; got != want {
+			w.t.Errorf("%s opens %s = %d, want %d", person, name, got, want)
+		}
+		if listed := strings.Contains(w.notebooks(caller, ""), `"`+name+`"`); listed != (want == http.StatusOK) {
+			w.t.Errorf("%s sees %s = %t", person, name, listed)
+		}
+	}
 }
 
 var (
@@ -124,14 +117,15 @@ func TestNewNotebooksStartInTheDatabase(t *testing.T) {
 	var house notebookSummary
 	w.check(json.Unmarshal([]byte(body), &house))
 	want, err := projectsfolder.NotebookTemplatePages("house-renovation")
-	if err != nil || len(notes.pages[house.Name]) != len(want) {
-		t.Errorf("template pages = %d of %d, %v", len(notes.pages[house.Name]), len(want), err)
+	w.check(err)
+	if pages, err := notes.ListNotes(t.Context(), house.Name); err != nil || len(pages) != len(want) {
+		t.Errorf("template pages = %d of %d, %v", len(pages), len(want), err)
 	}
-	made := len(notes.homes)
+	made := len(notes.made)
 	for _, body := range []string{`{"title":" "}`, `{"title":"` + strings.Repeat("a", 81) + `"}`, `{"title":"A\nb"}`, `{"title":"A","template":"none"}`} {
 		assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", body), http.StatusBadRequest, "invalid_request")
 	}
-	if len(notes.homes) != made {
+	if len(notes.made) != made {
 		t.Error("a refused title made a notebook")
 	}
 }
@@ -140,13 +134,13 @@ func TestNewNotebooksStartInTheDatabase(t *testing.T) {
 func TestANewNotebookTakesAFreeName(t *testing.T) {
 	w, notes := newNotesWorld(t)
 	tries := 0
-	notes.making = func(string) error {
+	notes.making = func(string, bool) error {
 		if tries++; tries < 3 {
 			return restjobs.ErrNotebookExists
 		}
 		return nil
 	}
-	if name := w.made(bobAsks, "Garden"); tries != 3 || notes.homes[0].Notebook != name {
+	if name := w.made(bobAsks, "Garden"); tries != 3 || notes.made[0] != name {
 		t.Errorf("%q after %d tries", name, tries)
 	}
 	notes.making = nil
@@ -156,8 +150,8 @@ func TestANewNotebookTakesAFreeName(t *testing.T) {
 	}
 	all.Wait()
 	names := map[string]bool{}
-	for _, home := range notes.homes {
-		names[home.Notebook] = true
+	for _, name := range notes.made {
+		names[name] = true
 	}
 	if len(names) != 9 {
 		t.Errorf("names = %v", names)
@@ -171,20 +165,26 @@ func TestANewDatabaseNotebookIsItsMakers(t *testing.T) {
 		t.Errorf("in a project: %s", body)
 	}
 	// Another process of the server limits the first project while this notebook is made.
-	notes.making = func(string) error { w.limit("alice"); return nil }
+	notes.making = func(string, bool) error { w.limit("alice"); return nil }
 	w.opensOnlyFor(w.made(bobAsks, "First"), "bob", "admin")
-	notes.making = func(name string) error {
-		if access, err := w.store.ProjectAccess(t.Context()); err != nil || !access.Limited(name) {
-			t.Errorf("%s was made before its access: %v", name, err)
+	notes.making = func(name string, limited bool) error {
+		if !limited {
+			t.Errorf("%s was made before its access", name)
 		}
 		return nil
 	}
 	w.opensOnlyFor(w.made(bobAsks, limitedNotebook), "bob", "admin")
-	w.opensOnlyFor(w.made(adminAsks, "Accounts"), "admin")
+	accounts := w.made(adminAsks, "Accounts")
+	w.opensOnlyFor(accounts, "admin")
+	access, err := w.store.ProjectAccess(t.Context())
+	w.check(err)
+	if project := access.Projects[accounts]; len(project.Members) != 0 || project.ChangedBy != "admin" {
+		t.Errorf("the admin's notebook = %+v", project)
+	}
 	notes.making = nil
 	w.limitedTo(ActingAgent{}, func() { w.opensOnlyFor(w.made(bobAsks, "By an agent"), "bob", "admin") })
 
-	made := len(notes.homes)
+	made := len(notes.made)
 	assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"Lost","project":"`+unknownID+`"}`), http.StatusNotFound, "not_found")
 	for _, agent := range []ActingAgent{{ReadOnly: true}, {Project: group}} {
 		w.limitedTo(agent, func() {
@@ -196,13 +196,17 @@ func TestANewDatabaseNotebookIsItsMakers(t *testing.T) {
 	w.store.fail.Store(true)
 	assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"No"}`), http.StatusServiceUnavailable, "projects_unavailable")
 	w.store.fail.Store(false)
-	w.handler.manager = lockedAccessStore{w.store}
+	notes.making = func(_ string, limited bool) error {
+		if limited {
+			return errors.New("who may open it could not be stored")
+		}
+		return nil
+	}
 	assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"No"}`), http.StatusInternalServerError, "notebook_failed")
-	w.handler.manager = w.store
-	if len(notes.homes) != made {
+	if len(notes.made) != made {
 		t.Error("a refused request made a notebook")
 	}
-	notes.making = func(string) error { return errors.New("the database is away") }
+	notes.making = func(string, bool) error { return errors.New("the database is away") }
 	if answer := w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"No"}`); answer.Code < 500 || strings.Contains(answer.Body.String(), "database") {
 		t.Errorf("without the database: %d %s", answer.Code, answer.Body)
 	}
@@ -258,16 +262,21 @@ func (s workerSessions) ListWorkerSessions(context.Context, *time.Time, string, 
 	return restjobs.WorkerSessionPage{Sessions: s.sessions}, nil
 }
 
-// A server that never had a Worker has no notes yet. One whose Worker is away does not know, and says so.
-func TestNotebooksOfAServerWithoutAWorker(t *testing.T) {
-	w, _ := newNotesWorld(t)
+// withoutNotebooks is a server whose Worker never came and whose database has no notebook yet.
+func withoutNotebooks(t *testing.T) *leakWorld {
+	w, notes := newLeakWorld(t), newMemoryNotes(nil)
+	notes.titles = map[string]string{}
+	w.handler.keepNotebooksIn(notes)
 	w.handler.folders = newFolderRegistry(time.Now)
 	w.handler.manager = workerSessions{w.store, nil}
+	return w
+}
+
+func TestTheFirstNotebookNeedsNoWorker(t *testing.T) {
+	w := withoutNotebooks(t)
 	if body := strings.TrimSpace(w.notebooks(bobAsks, "")); body != `{"notebooks":[]}` {
 		t.Errorf("notebooks = %s", body)
 	}
-	w.handler.manager = workerSessions{w.store, make([]restjobs.WorkerSessionSummary, 1)}
-	assertError(t, w.ask(bobAsks, "GET", "/v1/folder/notebooks", ""), http.StatusServiceUnavailable, "folder_unavailable")
 	name := w.made(bobAsks, "Garden")
 	if body := w.notebooks(bobAsks, ""); !strings.Contains(body, name) {
 		t.Errorf("notebooks = %s", body)
@@ -275,5 +284,16 @@ func TestNotebooksOfAServerWithoutAWorker(t *testing.T) {
 	all, folder, _, err := w.handler.ProjectNames(restserver.Principal{ID: "bob", Role: "submitter"})
 	if err != nil || !strings.Contains(strings.Join(all, " "), name) || strings.Join(folder, " ") != name {
 		t.Errorf("session names = %v %v %v", all, folder, err)
+	}
+}
+
+// A server whose Worker is away does not know whether it has folders, and says so.
+func TestAnAwayWorkerMayHaveFolderNotebooks(t *testing.T) {
+	w := withoutNotebooks(t)
+	w.handler.manager = workerSessions{w.store, make([]restjobs.WorkerSessionSummary, 1)}
+	assertError(t, w.ask(bobAsks, "GET", "/v1/folder/notebooks", ""), http.StatusServiceUnavailable, "folder_unavailable")
+	name := w.made(bobAsks, "Garden")
+	if body := w.notebooks(bobAsks, ""); !strings.Contains(body, name) {
+		t.Errorf("notebooks = %s", body)
 	}
 }

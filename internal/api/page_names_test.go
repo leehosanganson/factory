@@ -56,37 +56,30 @@ func TestPathEncodingAllowedOnlyForPageNames(t *testing.T) {
 	}
 }
 
-// Every route of a page takes its name, and the Worker gets the name as the file has it.
+// Every route of a page takes its name, and the page is stored under the name as it was written.
 func TestPageRoutesTakeHumanNames(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
+	handler, notes := noteTestHandler(t, &clock, nil)
+	const plan = "/v1/folder/notebooks/plan/"
 	for _, file := range humanPageNames {
-		page := "/v1/folder/notebooks/plan/pages/" + url.PathEscape(file)
-		for _, tc := range []struct{ method, path, body, kind string }{
-			{http.MethodGet, page, "", "read_page"},
-			{http.MethodPut, page, `{"content":"# Hours\n","base_hash":""}`, "save_page"},
-			{http.MethodGet, page + "/links", "", "page_links"},
-			{http.MethodGet, page + "/history", "", "history"},
-			{http.MethodGet, "/v1/folder/notebooks/plan/download/" + url.PathEscape(strings.TrimSuffix(file, ".md")+".docx"), "", "read_page"},
-		} {
-			answered := make(chan *httptest.ResponseRecorder, 1)
-			go func() { answered <- operatorRequest(handler, tc.method, tc.path, tc.body) }()
-			call := awaitNotebookCall(t, handler)
-			var args struct {
-				Path string `json:"path"`
+		page := plan + "pages/" + url.PathEscape(file)
+		reads := []string{page, page + "/links", plan + "download/" + url.PathEscape(strings.TrimSuffix(file, ".md")+".docx")}
+		for _, path := range reads {
+			if response := operatorRequest(handler, http.MethodGet, path, ""); response.Code != http.StatusNotFound {
+				t.Errorf("before the page is there, %s: status %d %s", path, response.Code, response.Body)
 			}
-			if err := json.Unmarshal(call.Args, &args); err != nil || call.Kind != tc.kind || args.Path != "pages/"+file {
-				t.Errorf("%s %s reached the Worker as %s %s", tc.method, tc.path, call.Kind, call.Args)
-			}
-			notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, Code: "not_found", Message: "gone"})
-			if response := <-answered; response.Code != http.StatusNotFound {
-				t.Errorf("%s %s: status %d %s", tc.method, tc.path, response.Code, response.Body)
+		}
+		if response := operatorRequest(handler, http.MethodPut, page, `{"content":"# Hours\n","base_hash":""}`); response.Code != http.StatusOK || notes.pages["plan/pages/"+file] != "# Hours\n" {
+			t.Errorf("save %s: status %d %s", page, response.Code, response.Body)
+		}
+		for _, path := range append(reads, page+"/history") {
+			if response := operatorRequest(handler, http.MethodGet, path, ""); response.Code != http.StatusOK || strings.HasSuffix(path, "/history") && strings.Contains(response.Body.String(), `"versions":[]`) {
+				t.Errorf("%s: status %d %s", path, response.Code, response.Body)
 			}
 		}
 	}
 	for _, file := range []string{"%2E%2Emd", "-rf.md", "a%2Fb.md", "Upper%3F.md"} {
-		if response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/pages/"+file, ""); response.Code < 400 || response.Code > 404 {
+		if response := operatorRequest(handler, http.MethodGet, plan+"pages/"+file, ""); response.Code < 400 || response.Code > 404 {
 			t.Errorf("%s: status %d %s", file, response.Code, response.Body)
 		}
 	}

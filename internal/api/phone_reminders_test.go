@@ -9,32 +9,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
-
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// reminderSetup is an operator handler with one ready notebook, "home", titled "home notes", whose Worker
-// answers the reminders call with lines, and a saved phone alert link that posts to service.
+// reminderSetup is an operator handler with one ready notebook, "home", titled "home notes", and a saved phone alert link that posts to service.
 type reminderSetup struct {
 	handler *Handler
 	service *fakeAlertService
 	clock   *time.Time
 	path    string
-	mu      sync.Mutex
-	lines   []map[string]any
-	// silent leaves the reminders call unanswered; asked counts the calls the Worker received.
-	silent bool
-	asked  int
+	notes   *memoryNotes
 }
 
-func (s *reminderSetup) setLines(lines ...map[string]any) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lines = lines
-}
+func (s *reminderSetup) setLines(lines ...datedLine) { s.notes.setDated("home", lines...) }
 
 // newReminderSetup saves link as the operator, from a browser in zone. A link on ntfy.sh reaches the fake
 // service through redirectTransport, so no message leaves the test.
@@ -44,7 +32,7 @@ func newReminderSetup(t *testing.T, link, zone string, now time.Time) *reminderS
 	server := httptest.NewServer(service)
 	t.Cleanup(server.Close)
 	setup := &reminderSetup{service: service, clock: &now}
-	setup.handler = reminderNotebooks(t, "home")
+	setup.handler, setup.notes = reminderNotebooks(t, "home")
 	setup.handler.now = func() time.Time { return *setup.clock }
 	setup.path = filepath.Join(t.TempDir(), "phone-alerts.json")
 	alerts, err := newPhoneAlerts(setup.path, [32]byte{9})
@@ -53,19 +41,6 @@ func newReminderSetup(t *testing.T, link, zone string, now time.Time) *reminderS
 	}
 	alerts.client.Transport = redirectTransport{target: strings.TrimPrefix(server.URL, "http://")}
 	setup.handler.alerts = alerts
-	stop := serveNotebookWorker(setup.handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind != "reminders" {
-			return nil, false
-		}
-		setup.mu.Lock()
-		defer setup.mu.Unlock()
-		setup.asked++
-		if setup.silent {
-			return nil, false
-		}
-		return map[string]any{"reminders": setup.lines, "truncated": false}, true
-	})
-	t.Cleanup(stop)
 	body := `{"action":"save","url":"` + link + `","origin":"https://factory.example","time_zone":"` + zone + `"}`
 	if response := postAlerts(t, setup.handler, namedPrincipalToken("admin"), body); response.Code != 200 {
 		t.Fatalf("save: %d %s", response.Code, response.Body.String())
@@ -181,31 +156,9 @@ func TestNotebookReminderUsesTheSavedTimeZone(t *testing.T) {
 	}
 }
 
-// TestNotebookReminderSkipsATickedLine reads the lines from a real notebook page, as the Worker does.
 func TestNotebookReminderSkipsATickedLine(t *testing.T) {
-	folder, err := projectsfolder.Open(t.TempDir(), projectsfolder.Limits{MaxProjects: 50, MaxFiles: 5000, MaxBytes: 200 << 20})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	name, err := folder.NewNotebook(ctx, "Home", "blank")
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := "- [x] Pay rent @2026-12-18\n- [ ] Call the plumber @2026-12-18\n"
-	if _, err := folder.SavePage(ctx, name, "pages/bills.md", page, "", projectsfolder.ActorYou, ""); err != nil {
-		t.Fatal(err)
-	}
-	list, err := folder.PageReminders(ctx, name)
-	if err != nil {
-		t.Fatal(err)
-	}
 	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))
-	var lines []map[string]any
-	for _, line := range list.Reminders {
-		lines = append(lines, reminderLine(line.Page, line.Line, line.Text, line.Date))
-	}
-	setup.setLines(lines...)
+	setup.notes.pages["home/pages/bills.md"] = "- [x] Pay rent @2026-12-18\n- [ ] Call the plumber @2026-12-18\n"
 	got := setup.check(t)
 	if len(got) != 1 || !strings.Contains(got[0].body, "Call the plumber") || strings.Contains(got[0].body, "Pay rent") {
 		t.Fatalf("want only the open line, got %+v", got)
@@ -265,9 +218,11 @@ func TestNotebookReminderCheckOfASilentNotebookDoesNotRewriteTheAlertFile(t *tes
 	notebookWaitTimeout = 20 * time.Millisecond
 	t.Cleanup(func() { notebookWaitTimeout = saved })
 	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))
-	setup.mu.Lock()
-	setup.silent = true
-	setup.mu.Unlock()
+	asked := 0
+	setup.notes.before = func(ctx context.Context, call, notebook string) error {
+		asked++
+		return neverAnswer(ctx, call, notebook)
+	}
 	setup.setLines(reminderLine("bills.md", 3, "Pay rent", "2026-12-18"))
 	before, err := os.ReadFile(setup.path)
 	if err != nil {
@@ -279,9 +234,6 @@ func TestNotebookReminderCheckOfASilentNotebookDoesNotRewriteTheAlertFile(t *tes
 		}
 		*setup.clock = setup.clock.Add(2 * time.Minute)
 	}
-	setup.mu.Lock()
-	asked := setup.asked
-	setup.mu.Unlock()
 	if asked < 3 {
 		t.Fatalf("the notebook was asked %d times, want one per check", asked)
 	}
@@ -294,9 +246,7 @@ func TestNotebookReminderCheckOfASilentNotebookDoesNotRewriteTheAlertFile(t *tes
 	}
 
 	// Once the notebook answers, the reminder is sent and the file is written.
-	setup.mu.Lock()
-	setup.silent = false
-	setup.mu.Unlock()
+	setup.notes.before = nil
 	if got := setup.check(t); len(got) != 1 {
 		t.Fatalf("want the reminder once the notebook answers, got %+v", got)
 	}
@@ -307,7 +257,7 @@ func TestNotebookReminderCheckOfASilentNotebookDoesNotRewriteTheAlertFile(t *tes
 
 func TestNotebookRemindersStopAtTwentyADay(t *testing.T) {
 	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))
-	var lines []map[string]any
+	var lines []datedLine
 	for i := 1; i <= 25; i++ {
 		lines = append(lines, reminderLine("bills.md", i, fmt.Sprintf("Bill %d", i), "2026-12-18"))
 	}

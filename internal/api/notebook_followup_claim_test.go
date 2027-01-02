@@ -15,7 +15,8 @@ import (
 func TestLocalNotebookAPIHandOff(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite"} {
 		t.Run(backend, func(t *testing.T) {
-			handler := sourcesTestHandler(t)
+			clock := time.Now()
+			handler, _ := noteTestHandler(t, &clock, nil)
 			if backend == "sqlite" {
 				handler.manager = openRunNowStore(t)
 			}
@@ -67,7 +68,7 @@ func finishFollowupFirst(t *testing.T, manager *restjobs.LocalManager, key strin
 
 func TestNotebookFollowupClaimNamesTheEarlierJobWhenItMadeChanges(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
+	handler, _ := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	claim, first := finishFollowupFirst(t, manager, "followup-changed", []restjobs.ChangedFile{{Path: "pages/a.md", Added: 1}})
@@ -82,7 +83,7 @@ func TestNotebookFollowupClaimNamesTheEarlierJobWhenItMadeChanges(t *testing.T) 
 
 func TestNotebookFollowupClaimNamesNothingWhenTheEarlierJobMadeNoChanges(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
+	handler, _ := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	claim, _ := finishFollowupFirst(t, manager, "followup-quiet", nil)
@@ -141,7 +142,7 @@ func admitFollowupClaim(t *testing.T, manager *restjobs.LocalManager, key, threa
 // The follow-up builds on the most recent earlier job with changes, passing over a quiet hand-off in between.
 func TestNotebookFollowupClaimWalksBackPastAQuietHandOff(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
+	handler, _ := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	changed, threadID := completeThreadJob(t, manager, "walk-changed", "", "plan", []restjobs.ChangedFile{{Path: "pages/a.md", Added: 1}})
@@ -159,7 +160,7 @@ func TestNotebookFollowupClaimWalksBackPastAQuietHandOff(t *testing.T) {
 // A job for another repository is never the earlier change a notebook follow-up builds on.
 func TestNotebookFollowupClaimIgnoresAnEarlierJobForAnotherRepository(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
+	handler, _ := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	_, threadID := completeThreadJob(t, manager, "repo-other", "", "widget", []restjobs.ChangedFile{{Path: "src/x.go", Added: 1}})
@@ -177,15 +178,13 @@ func TestNotebookFollowupClaimIgnoresAnEarlierJobForAnotherRepository(t *testing
 // The claim JSON the Worker reads carries notebook_followup for a follow-up in a notebook Thread.
 func TestNotebookFollowupAppearsInTheClaimJSON(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"},
-	}})
+	handler, _ := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	first, threadID := completeThreadJob(t, manager, "claim-json", "", "plan", []restjobs.ChangedFile{{Path: "pages/a.md", Added: 1}})
 	claim := admitFollowupClaim(t, manager, "claim-json-follow", threadID, "plan", 2)
 	claim.Attempt.WorkerID, claim.Attempt.BootID = "worker-one", "boot-one"
+	claim.WorkingNotes = true
 	claim.Attempt.Generation, claim.Attempt.OwnerToken = 1, strings.Repeat("a", 64)
 	store := &followupClaimStore{claim: claim}
 	handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}

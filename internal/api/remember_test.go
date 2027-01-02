@@ -2,11 +2,14 @@ package restapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
+	"maps"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,124 +21,94 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// pageWorker is a Worker that keeps pages in memory. It answers a page that exists like a real one.
-type pageWorker struct {
-	sync.Mutex
-	pages map[string]string // By notebook and file.
-	saves int
-	made  int
-	// late is a page that appears just before the next save, as when an earlier call ended after its caller left.
-	late func(op notebookOpDeliver)
-	// lose makes the Worker save a page and then report a failure.
-	lose bool
-	// slow runs while the Worker lists the pages of a notebook.
+// watchedNotes counts what reaches the notes, and changes them at a chosen moment.
+type watchedNotes struct {
+	restjobs.NoteStore
+	lists, saves atomic.Int32
+	// slow runs while the pages of a notebook are listed, and late just before a page is made, once each.
 	slow func()
-	// The list leaves out the skipped files, and says so.
-	skipped   []string
-	truncated bool
-	unread    string // A page that cannot be read now.
-	lists     int
+	late func(notebook, path, text string)
+	// lose makes a page and then reports a failure, once. unread is a page that cannot be read now, and down a database
+	// that cannot be reached.
+	lose, down bool
+	unread     string
 }
 
-func (p *pageWorker) answer(op notebookOpDeliver) notebookResultDTO {
-	p.Lock()
-	defer p.Unlock()
-	var args struct{ Path, Content, Title string }
-	_ = json.Unmarshal(op.Args, &args)
-	key := op.Notebook + "/" + strings.TrimPrefix(args.Path, "pages/")
-	var data any
-	switch op.Kind {
-	case "list_pages", "search_pages":
-		if op.Kind == "list_pages" {
-			p.lists++
-			if p.slow != nil {
-				p.slow()
-				p.slow = nil
-			}
-		}
-		pages := []map[string]string{}
-		for name, content := range p.pages {
-			if notebook, file, _ := strings.Cut(name, "/"); notebook == op.Notebook {
-				pages = append(pages, map[string]string{"file": file, "title": decisionTitle(content), "type": projectsfolder.PageType(content), "updated_at": "2026-12-01T00:00:00Z"})
-			}
-		}
-		if op.Kind == "search_pages" {
-			return notebookResultDTO{ID: op.ID, Code: "unsupported", Message: "Old."}
-		}
-		skipped := []projectsfolder.SkippedPage{}
-		for _, file := range p.skipped {
-			problem := "No page."
-			if name, folder := strings.CutSuffix(file, "/"); folder {
-				file, problem = name, "This is a folder, not a page."
-			}
-			skipped = append(skipped, projectsfolder.SkippedPage{File: file, Problem: problem})
-		}
-		data = map[string]any{"pages": pages, "skipped": skipped, "truncated": p.truncated}
-	case "read_page":
-		content, found := p.pages[key]
-		if found && key == p.unread {
-			return notebookResultDTO{ID: op.ID, Code: "internal", Message: "Busy."}
-		}
-		if !found {
-			return notebookResultDTO{ID: op.ID, Code: "not_found", Message: "Gone."}
-		}
-		data = map[string]string{"content": content}
-	case "save_page":
-		if p.late != nil {
-			p.late(op)
-			p.late = nil
-		}
-		for name := range p.pages {
-			if strings.EqualFold(name, key) {
-				return notebookResultDTO{ID: op.ID, Code: "page_exists", Message: "There is one."}
-			}
-		}
-		p.pages[key] = args.Content
-		p.saves++
-		if p.lose {
-			p.lose = false
-			return notebookResultDTO{ID: op.ID, Code: "internal", Message: "Lost."}
-		}
-		data = map[string]any{"page": map[string]string{"file": strings.TrimPrefix(args.Path, "pages/")}}
-	case "create", notebookCreateNamedKind:
-		p.made++
-		return notebookResultDTO{ID: op.ID, Code: "unsupported", Message: "No."}
-	default:
-		return notebookResultDTO{ID: op.ID, Code: "unsupported", Message: "Old."}
+func (w *leakWorld) watchNotes() *watchedNotes {
+	notes := &watchedNotes{NoteStore: w.handler.notes}
+	w.handler.keepNotebooksIn(notes)
+	return notes
+}
+
+func (n *watchedNotes) ListNotes(ctx context.Context, notebook string) ([]restjobs.Note, error) {
+	n.lists.Add(1)
+	if slow := n.slow; slow != nil {
+		n.slow = nil
+		slow()
 	}
-	raw, _ := json.Marshal(data)
-	return notebookResultDTO{ID: op.ID, OK: true, Message: "Done.", Data: raw}
+	if n.down {
+		return nil, errors.New("the database is away")
+	}
+	return n.NoteStore.ListNotes(ctx, notebook)
 }
 
-func (p *pageWorker) all() string {
-	p.Lock()
-	defer p.Unlock()
-	return fmt.Sprint(len(p.pages), p.pages)
+func (n *watchedNotes) ReadNote(ctx context.Context, notebook, path string) (restjobs.Note, string, error) {
+	if n.unread != "" && notebook+"/"+path == n.unread {
+		return restjobs.Note{}, "", errors.New("busy")
+	}
+	return n.NoteStore.ReadNote(ctx, notebook, path)
 }
 
-func (p *pageWorker) serve(t *testing.T, h *Handler) (stop func()) {
-	done := make(chan struct{})
-	var once sync.Once
-	h.syncNotebooks(notebookSyncRequest{WorkerID: "worker-one", BootID: "boot-one"})
-	go func() {
-		var results []notebookResultDTO
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			response := h.syncNotebooks(notebookSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Results: results})
-			results = nil
-			for _, op := range response.Ops {
-				results = append(results, p.answer(op))
-			}
-			time.Sleep(time.Millisecond)
+func (n *watchedNotes) CreateNote(ctx context.Context, notebook, path, text string, change restjobs.NoteChange) (restjobs.Note, error) {
+	if late := n.late; late != nil {
+		n.late = nil
+		late(notebook, path, text)
+	}
+	note, err := n.NoteStore.CreateNote(ctx, notebook, path, text, change)
+	if err == nil {
+		n.saves.Add(1)
+		if n.lose {
+			n.lose, err = false, errors.New("the answer is lost")
 		}
-	}()
-	stop = func() { once.Do(func() { close(done) }) }
-	t.Cleanup(stop)
-	return stop
+	}
+	return note, err
+}
+
+func (w *leakWorld) notebookNames() (names []string) {
+	w.t.Helper()
+	homes, err := w.handler.notes.NotebookHomes(w.t.Context())
+	w.check(err)
+	for _, home := range homes {
+		names = append(names, home.Notebook)
+	}
+	return names
+}
+
+// texts are the pages of the two notebooks, by notebook and path.
+func (n *watchedNotes) texts(t *testing.T) map[string]string {
+	t.Helper()
+	notes, _, err := n.ScanNotes(t.Context(), []string{limitedNotebook, openNotebook}, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, note := range notes {
+		texts[note.Notebook+"/"+note.Path] = *note.Text
+	}
+	return texts
+}
+
+// earlier is a decision as a call on another day kept it.
+func earlier(text string) string {
+	return regexp.MustCompile(`Kept on [0-9-]+ by`).ReplaceAllString(text, "Kept on 2026-12-01 by")
+}
+
+// add makes a page that the counts leave out.
+func (n *watchedNotes) add(t *testing.T, notebook, path, text string) {
+	t.Helper()
+	if _, err := n.NoteStore.CreateNote(t.Context(), notebook, path, text, restjobs.NoteChange{Actor: projectsfolder.ActorYou}); err != nil {
+		t.Error(err)
+	}
 }
 
 // rememberer is one person's connected agent in one project.
@@ -249,22 +222,15 @@ func checkRemember(t *testing.T, r rememberer, search bool, incoming func(id str
 	r.keep("Releases go out on Monday", "The office moved back, for good.", third)
 }
 
-func TestSQLiteRememberInFolder(t *testing.T)   { testRememberInFolder(t) }
-func TestPostgresRememberInFolder(t *testing.T) { testRememberInFolder(t) }
-func testRememberInFolder(t *testing.T) {
+func TestSQLiteRememberInNotes(t *testing.T) {
 	w := newLeakWorld(t)
-	project := w.group(bobHere, "Garden Club", openNotebook)
-	worker := &pageWorker{pages: map[string]string{}}
-	worker.serve(t, w.handler)
-	checkRemember(t, memoryAgent(t, w.handler, project, "bob"), false, func(id string) string {
-		// A Worker finds the links in the text; this one only shows that the text has one of the form it reads.
+	notes := w.watchNotes()
+	checkRemember(t, memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob"), true, func(id string) string {
 		var found []string
-		worker.Lock()
-		defer worker.Unlock()
-		for name, content := range worker.pages {
+		for name, content := range notes.texts(t) {
 			restjobs.VisitAssetLinks(projectsfolder.PageBody(content), func(n int64) bool {
 				if assetID(n) == id {
-					found = append(found, `"`+w.assetID(restjobs.AssetPage, name)+`"`)
+					found = append(found, `"`+w.assetID(restjobs.AssetPage, strings.Replace(name, "/pages/", "/", 1))+`"`)
 				}
 				return true
 			})
@@ -290,7 +256,6 @@ func TestPostgresRememberInDatabase(t *testing.T) {
 		}
 		return strings.Join(found, " ")
 	})
-	s.noWorker()
 }
 
 func TestSQLiteRememberRefusals(t *testing.T)   { testRememberRefusals(t) }
@@ -300,19 +265,22 @@ func testRememberRefusals(t *testing.T) {
 	project := w.group(bobHere, "Garden Club", openNotebook, limitedNotebook)
 	w.group(bobHere, "Elsewhere", "widget")
 	decision := func(title string) string { return projectsfolder.PageHead("decision") + "# " + title + "\n\nWhy.\n" }
-	worker := &pageWorker{pages: map[string]string{
+	notes := w.watchNotes()
+	for name, text := range map[string]string{
 		openNotebook + "/open.md":     decision("Open choice"),
 		openNotebook + "/plain.md":    "# Shopping\n\nApples.\n",
 		limitedNotebook + "/hide.md":  decision(leakMarker),
 		limitedNotebook + "/hide2.md": decision("Newer " + leakMarker + " (replaces " + w.assetID(restjobs.AssetPage, openNotebook+"/open.md") + ")"),
-	}}
-	stop := worker.serve(t, w.handler)
+	} {
+		notebook, file, _ := strings.Cut(name, "/")
+		notes.add(t, notebook, "pages/"+file, text)
+	}
 	w.limit("alice")
 	open := w.assetID(restjobs.AssetPage, openNotebook+"/open.md")
 	hidden := w.assetID(restjobs.AssetPage, limitedNotebook+"/hide.md")
 	deleted := w.assetID(restjobs.AssetPage, openNotebook+"/deleted.md")
 	bob := memoryAgent(t, w.handler, project, "bob")
-	before := worker.all()
+	before := notes.texts(t)
 
 	missing := bob.refused(Decision{Title: "New", Text: "Why.", Replaces: "A-999999"}, "Not found. Nothing was kept.")
 	for name, id := range map[string]string{"hidden": hidden, "deleted": deleted, "no decision": w.assetID(restjobs.AssetPage, openNotebook+"/plain.md"), "malformed": "the old one"} {
@@ -344,8 +312,8 @@ func testRememberRefusals(t *testing.T) {
 	reader := bob
 	reader.agent.MemoryOnly = false
 	reader.refused(Decision{Title: "New", Text: "Why."}, "This agent may only read.")
-	if after := worker.all(); after != before || worker.saves > 0 {
-		t.Errorf("a refused call changed the notes: %s", after)
+	if after := notes.texts(t); !maps.Equal(after, before) || notes.saves.Load() > 0 {
+		t.Errorf("a refused call changed the notes: %q", after)
 	}
 
 	// A hidden decision with the same title, or one that replaces the open one, does not show.
@@ -357,8 +325,7 @@ func testRememberRefusals(t *testing.T) {
 		t.Error(text)
 	}
 
-	stop()
-	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one"})
+	notes.down = true
 	bob.refused(Decision{Title: "Blind", Text: "Why."}, "Not kept.", "cannot be read now")
 }
 
@@ -367,8 +334,7 @@ func TestPostgresRememberAtOnce(t *testing.T) { testRememberAtOnce(t) }
 func testRememberAtOnce(t *testing.T) {
 	w := newLeakWorld(t)
 	project := w.group(bobHere, "Garden Club", openNotebook)
-	worker := &pageWorker{pages: map[string]string{}}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
 	bob, alice := memoryAgent(t, w.handler, project, "bob"), memoryAgent(t, w.handler, project, "alice")
 	old := bob.keep("Blue", "Calm.", "")
 	both := func(a, b Decision) (kept, refused []string) {
@@ -400,8 +366,8 @@ func testRememberAtOnce(t *testing.T) {
 	if len(refused) > 0 || len(kept) != 2 || kept[0] != kept[1] {
 		t.Errorf("kept %q, refused %q", kept, refused)
 	}
-	if worker.saves != 3 {
-		t.Errorf("%d pages", worker.saves)
+	if saves := notes.saves.Load(); saves != 3 {
+		t.Errorf("%d pages", saves)
 	}
 }
 
@@ -410,32 +376,24 @@ func TestPostgresRememberLostAnswer(t *testing.T) { testRememberLostAnswer(t) }
 func testRememberLostAnswer(t *testing.T) {
 	w := newLeakWorld(t)
 	project := w.group(bobHere, "Garden Club", openNotebook)
-	worker := &pageWorker{pages: map[string]string{}, lose: true}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
+	notes.lose = true
 	bob := memoryAgent(t, w.handler, project, "bob")
 	if text, kept, err := w.handler.Remember(t.Context(), bob.caller, Decision{Title: "Blue", Text: "Calm."}); err == nil || kept {
 		t.Fatalf("%s %v", text, kept)
 	}
 	bob.keep("Blue", "Calm.", "")
-	if worker.saves != 1 {
-		t.Errorf("%d pages", worker.saves)
+	if saves := notes.saves.Load(); saves != 1 {
+		t.Errorf("%d pages", saves)
 	}
 	// The same page appears between the list and the save.
-	worker.late = func(op notebookOpDeliver) {
-		var args struct{ Path, Content string }
-		_ = json.Unmarshal(op.Args, &args)
-		worker.pages[op.Notebook+"/"+strings.TrimPrefix(args.Path, "pages/")] = args.Content
-	}
+	notes.late = func(notebook, path, text string) { notes.add(t, notebook, path, earlier(text)) }
 	bob.keep("Green", "Fresh.", "")
 	// So does another page under the same file name.
-	worker.late = func(op notebookOpDeliver) {
-		var args struct{ Path string }
-		_ = json.Unmarshal(op.Args, &args)
-		worker.pages[op.Notebook+"/"+strings.TrimPrefix(args.Path, "pages/")] = "# Shopping\n\nApples.\n"
-	}
+	notes.late = func(notebook, path, _ string) { notes.add(t, notebook, path, "# Shopping\n\nApples.\n") }
 	bob.keep("Red", "Warm.", "")
-	if worker.saves != 2 || len(worker.pages) != 4 {
-		t.Errorf("%d saves, pages %q", worker.saves, worker.pages)
+	if saves, pages := notes.saves.Load(), notes.texts(t); saves != 2 || len(pages) != 4 {
+		t.Errorf("%d saves, pages %q", saves, pages)
 	}
 }
 
@@ -443,8 +401,8 @@ func TestSQLiteRememberWithoutNotebook(t *testing.T)   { testRememberWithoutNote
 func TestPostgresRememberWithoutNotebook(t *testing.T) { testRememberWithoutNotebook(t) }
 func testRememberWithoutNotebook(t *testing.T) {
 	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{}}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
+	before := w.notebookNames()
 	code, empty := w.group(bobHere, "Garden Club", "widget"), w.group(bobHere, "Empty Club")
 	for _, project := range []string{code, empty} {
 		bob := memoryAgent(t, w.handler, project, "bob")
@@ -452,8 +410,8 @@ func testRememberWithoutNotebook(t *testing.T) {
 			t.Error(text)
 		}
 	}
-	if worker.saves > 0 || worker.made > 0 {
-		t.Errorf("%d pages and %d notebooks made", worker.saves, worker.made)
+	if saves, homes := notes.saves.Load(), w.notebookNames(); saves > 0 || !slices.Equal(homes, before) {
+		t.Errorf("%d pages made, notebooks %q", saves, homes)
 	}
 }
 
@@ -499,8 +457,7 @@ func TestSQLiteRememberQuietPage(t *testing.T)   { testRememberQuietPage(t) }
 func TestPostgresRememberQuietPage(t *testing.T) { testRememberQuietPage(t) }
 func testRememberQuietPage(t *testing.T) {
 	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{}}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
 	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
 	bob.agent.Name = "Bot @2027-04-01"
 	for _, trap := range decisionTraps {
@@ -510,11 +467,12 @@ func testRememberQuietPage(t *testing.T) {
 		}
 	}
 	list := projectsfolder.PageList{}
-	for name := range worker.pages {
+	pages := notes.texts(t)
+	for name := range pages {
 		list.Pages = append(list.Pages, projectsfolder.Page{Path: name})
 	}
-	if found := list.PageReminders(worker.pages).Reminders; len(found) > 0 || worker.saves != len(decisionTraps) {
-		t.Errorf("%d pages, reminders %v", worker.saves, found)
+	if found := list.PageReminders(pages).Reminders; len(found) > 0 || len(pages) != len(decisionTraps) {
+		t.Errorf("%d pages, reminders %v", len(pages), found)
 	}
 }
 
@@ -522,14 +480,13 @@ func TestSQLiteRememberAccessGone(t *testing.T)   { testRememberAccessGone(t) }
 func TestPostgresRememberAccessGone(t *testing.T) { testRememberAccessGone(t) }
 func testRememberAccessGone(t *testing.T) {
 	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{}}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
 	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
 	decision := Decision{Title: "Blue", Text: "Calm."}
 
 	revoked := errors.New("disconnected")
 	var gone atomic.Bool
-	worker.slow = func() { gone.Store(true) }
+	notes.slow = func() { gone.Store(true) }
 	_, kept, err := w.handler.Remember(t.Context(), func() (restserver.Principal, ActingAgent, error) {
 		if gone.Load() {
 			return restserver.Principal{}, ActingAgent{}, revoked
@@ -540,41 +497,24 @@ func testRememberAccessGone(t *testing.T) {
 		t.Errorf("a disconnected agent: %v %v", kept, err)
 	}
 
-	worker.slow = func() {
+	notes.slow = func() {
 		w.must(adminHere, "PUT", "/v1/project-folders/"+openNotebook, moveBody("", bob.project))
 	}
 	bob.refused(decision, "Not kept. The project changed")
 
 	// A notebook added in the meantime can hold the same decision.
 	grown := memoryAgent(t, w.handler, w.group(bobHere, "Grown Club", openNotebook), "bob")
-	worker.slow = func() {
+	notes.slow = func() {
 		w.must(adminHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody(grown.project, ""))
 	}
 	grown.refused(decision, "Not kept. The project changed")
 	w.must(adminHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody("", grown.project))
 
 	hidden := memoryAgent(t, w.handler, w.group(bobHere, "Secret Club", limitedNotebook), "bob")
-	worker.slow = func() { w.limit("alice") }
+	notes.slow = func() { w.limit("alice") }
 	hidden.refused(decision, "Not kept.")
-	if worker.saves > 0 {
-		t.Errorf("%d pages made: %q", worker.saves, worker.pages)
-	}
-}
-
-func TestSQLiteRememberPartialList(t *testing.T)   { testRememberPartialList(t) }
-func TestPostgresRememberPartialList(t *testing.T) { testRememberPartialList(t) }
-func testRememberPartialList(t *testing.T) {
-	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{}, skipped: []string{"archive.md/", "photo.png", "notes.txt"}}
-	worker.serve(t, w.handler)
-	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
-	bob.keep("Blue", "Calm.", "")
-	worker.skipped = append(worker.skipped, "Long list.MD")
-	bob.refused(Decision{Title: "Green", Text: "Fresh."}, "Not kept.", "`Long list.MD`", "repair, rename or remove")
-	worker.skipped, worker.truncated = nil, true
-	bob.refused(Decision{Title: "Green", Text: "Fresh."}, "Not kept.", "more than 200 pages")
-	if worker.saves != 1 {
-		t.Errorf("%d pages", worker.saves)
+	if pages := notes.texts(t); len(pages) > 0 {
+		t.Errorf("pages made: %q", pages)
 	}
 }
 
@@ -582,47 +522,44 @@ func TestSQLiteRememberUnreadPage(t *testing.T)   { testRememberUnreadPage(t) }
 func TestPostgresRememberUnreadPage(t *testing.T) { testRememberUnreadPage(t) }
 func testRememberUnreadPage(t *testing.T) {
 	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{}}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
 	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
 	// An earlier call's page appears between the list and the save, and cannot be read at first.
-	worker.late = func(op notebookOpDeliver) {
-		var args struct{ Path, Content string }
-		_ = json.Unmarshal(op.Args, &args)
-		worker.unread = op.Notebook + "/" + strings.TrimPrefix(args.Path, "pages/")
-		worker.pages[worker.unread] = args.Content
+	notes.late = func(notebook, path, text string) {
+		notes.unread = notebook + "/" + path
+		notes.add(t, notebook, path, earlier(text))
 	}
 	if text, kept, err := w.handler.Remember(t.Context(), bob.caller, Decision{Title: "Blue", Text: "Calm."}); err == nil || kept {
 		t.Errorf("%s %v", text, kept)
 	}
-	worker.unread = ""
+	notes.unread = ""
 	bob.keep("Blue", "Calm.", "")
-	if worker.saves > 0 || len(worker.pages) != 1 {
-		t.Errorf("%d saves, pages %q", worker.saves, worker.pages)
+	if saves, pages := notes.saves.Load(), notes.texts(t); saves > 0 || len(pages) != 1 {
+		t.Errorf("%d saves, pages %q", saves, pages)
 	}
 	// A page whose name has other capitals does not stop a decision for ever.
-	worker.pages[openNotebook+"/GREEN.md"] = "# Lawn\n"
+	notes.add(t, openNotebook, "pages/GREEN.md", "# Lawn\n")
 	bob.keep("Green", "Fresh.", "")
-	if worker.saves != 1 {
-		t.Errorf("%d saves, pages %q", worker.saves, worker.pages)
+	if saves := notes.saves.Load(); saves != 1 {
+		t.Errorf("%d saves, pages %q", saves, notes.texts(t))
 	}
 }
 
-// A list of the pages is slow on a Worker, so one call asks for at most one, and a page that is no decision for none.
+// A list of the pages can be slow, so one call asks for at most one, and a page that is no decision for none.
 func TestSQLiteMemoryListsOnce(t *testing.T) {
 	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{openNotebook + "/plain.md": "# Shopping\n"}}
-	worker.serve(t, w.handler)
+	notes := w.watchNotes()
+	notes.add(t, openNotebook, "pages/plain.md", "# Shopping\n")
 	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
 	plain := w.assetID(restjobs.AssetPage, openNotebook+"/plain.md")
 	blue := bob.keep("Blue", "Calm.", "")
 	for name, call := range map[string]struct {
 		request MemoryRequest
-		lists   int
+		lists   int32
 	}{"overview": {MemoryRequest{}, 1}, "decision": {MemoryRequest{ID: blue}, 1}, "note": {MemoryRequest{ID: plain}, 0}} {
-		before := worker.lists
+		before := notes.lists.Load()
 		bob.memory(call.request)
-		if got := worker.lists - before; got != call.lists {
+		if got := notes.lists.Load() - before; got != call.lists {
 			t.Errorf("%s: %d lists", name, got)
 		}
 	}

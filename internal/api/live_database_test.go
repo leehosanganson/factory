@@ -99,12 +99,10 @@ func TestPostgresLiveDatabaseWait(t *testing.T) {
 	close(restored)
 	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker' WHERE notebook='plan'`)
 	s.check(err)
-	t.Cleanup(serveNotebookWorker(x.handler, s.worker.answer))
 	live := x.handler.live.lookup("plan", liveNotePrefix+n.ID)
 	if _, err := x.handler.checkpointLive(t.Context(), live, false); !refusedAs(err, "notebook_busy") {
 		t.Fatalf("checkpoint after move: %v", err)
 	}
-	s.noWorker()
 	_, err = s.db.Exec(`UPDATE factory_notebook_homes SET home='database' WHERE notebook='plan'`)
 	s.check(err)
 	x.clock.Advance(liveCheckpointIdle + time.Second)

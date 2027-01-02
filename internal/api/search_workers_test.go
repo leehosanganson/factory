@@ -111,7 +111,7 @@ func TestSearchAcrossWorkersHasOneLimit(t *testing.T) {
 
 func TestHiddenWorkerDoesNotChangeSearch(t *testing.T) {
 	w := newLeakWorld(t)
-	w.addLimitedNotebook()
+	w.inFolders()
 	w.limit("alice")
 	bob := leakCaller{"bob", true}
 	before := w.notebooks(bob, "/search?q=paint")

@@ -49,6 +49,7 @@ func newPeopleWorld(t *testing.T) *peopleWorld {
 	w.handler.config.GitHubProjectsRemote = true
 	connectGitHub(t, w.handler, githubTestToken)
 	w.worker("worker-one", true, true)
+	w.reports("worker-one", false)
 	return w
 }
 

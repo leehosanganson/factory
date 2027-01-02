@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 const groupsPath = "/v1/project-groups"
@@ -78,13 +77,11 @@ func (w *leakWorld) wantSees(caller leakCaller, want ...string) {
 	}
 }
 
-// addNotebooks tells the server about open notebooks besides those of newLeakWorld.
+// addNotebooks makes open notebooks besides those of newLeakWorld.
 func (w *leakWorld) addNotebooks(names ...string) {
-	var notebooks []FolderProject
-	for _, name := range append([]string{limitedNotebook, openNotebook}, names...) {
-		notebooks = append(notebooks, FolderProject{Name: name, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: name})
+	for _, name := range names {
+		w.check(w.handler.notes.CreateNotebook(w.t.Context(), name, name))
 	}
-	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, NotebookSources: true, Projects: notebooks})
 }
 
 // limitKeeping is limit where the server also knows other open folders.

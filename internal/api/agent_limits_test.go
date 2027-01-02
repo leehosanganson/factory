@@ -165,12 +165,11 @@ func TestAgentOfOneProjectFindsNothingElse(t *testing.T) {
 					t.Errorf("%s: GET %s answers %s, want %q and nothing of another project", caller, path, body, inside)
 				}
 			}
-			// The Worker is asked only for the project's notebooks, so it cannot say that it left something out.
-			if calls := w.worker.asked(""); calls[len(calls)-1] != `search_pages {"notebooks":["`+openNotebook+`","widget"],"q":"paint"}` {
-				t.Errorf("%s: the search asks %s", caller, calls[len(calls)-1])
+			if body := w.must(caller, "GET", "/v1/folder/notebooks/search?q=paint", "").Body.String(); !strings.Contains(body, `"truncated":false`) {
+				t.Errorf("%s: the search says that it left something out: %s", caller, body)
 			}
 		}
-		stored = w.stored() // After the reads above, which ask the Worker.
+		stored = w.stored()
 		eachLeakCall(t, func(route route, method string, call leakCall) {
 			if !listsMethod(agentProjectRoutes[route.path], method) {
 				if route.agentTakes(method) {
@@ -307,7 +306,6 @@ func TestAgentOfOneProjectFollowsTheProject(t *testing.T) {
 	})
 	t.Run("the person loses it", func(t *testing.T) {
 		w, plan := setup(t)
-		w.addNotebooks()
 		w.limit("alice")
 		w.limitedTo(ActingAgent{Project: plan}, func() {
 			gone(t, w, bobHere)

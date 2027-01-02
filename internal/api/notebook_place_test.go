@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -46,24 +47,28 @@ func (w *leakWorld) holds(project, folder string) bool {
 }
 
 func TestANewNotebookIsPutInItsProject(t *testing.T) {
-	w, worker := newLeakWorld(t), &createWorker{}
-	defer serveNotebookWorker(w.handler, worker.answer)()
+	w, notes := newNotesWorld(t)
 	shared, empty := w.group(aliceHere, "Plan", "widget"), w.group(aliceHere, "Empty")
-	// It leaves the project of an older notebook with this name, which was deleted on disk.
-	w.check(w.store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-		return tx.PlaceFolder(ctx, "garden-2", empty, true)
-	}))
+	// It leaves the project of an older notebook with this name, which was deleted.
+	notes.making = func(name string, _ bool) error {
+		notes.making = nil
+		return w.store.ChangeProjectGroups(t.Context(), "alice", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+			return tx.PlaceFolder(ctx, name, empty, true)
+		})
+	}
 
-	if name, placed := w.madeIn(bobHere, "Garden", shared); name != "garden-2" || !placed || !w.holds(shared, name) {
-		t.Errorf("%s placed %t", name, placed)
+	garden, placed := w.madeIn(bobHere, "Garden", shared)
+	if !placed || !w.holds(shared, garden) {
+		t.Errorf("%s placed %t", garden, placed)
 	}
-	w.wantSees(danaHere, "Plan: widget(main) garden-2")
+	w.wantSees(danaHere, "Plan: widget(main) "+garden)
 	// The first folder of an empty project is not its main folder until somebody says so.
-	if name, placed := w.madeIn(aliceHere, "Shed", empty); !placed || !w.holds(empty, name) {
-		t.Errorf("%s placed %t", name, placed)
+	shed, placed := w.madeIn(aliceHere, "Shed", empty)
+	if !placed || !w.holds(empty, shed) {
+		t.Errorf("%s placed %t", shed, placed)
 	}
-	w.wantSees(danaHere, "Plan: widget(main) garden-2")
-	w.wantSees(aliceHere, "Empty*: shed-2", "Plan*: widget(main) garden-2")
+	w.wantSees(danaHere, "Plan: widget(main) "+garden)
+	w.wantSees(aliceHere, "Empty*: "+shed, "Plan*: widget(main) "+garden)
 
 	// Once something is limited, the notebook is its maker's. The others see the project as before.
 	w.limit("alice")
@@ -76,12 +81,11 @@ func TestANewNotebookIsPutInItsProject(t *testing.T) {
 	if after := w.must(danaHere, "GET", groupsPath, "").Body.String(); after != before {
 		t.Errorf("dana's projects changed from %s to %s", before, after)
 	}
-	w.wantSees(bobHere, "Plan: widget(main) garden-2 "+name)
+	w.wantSees(bobHere, "Plan: widget(main) "+garden+" "+name)
 }
 
 func TestAHiddenProjectTakesNoNewNotebook(t *testing.T) {
-	w, worker := newLeakWorld(t), &createWorker{}
-	defer serveNotebookWorker(w.handler, worker.answer)()
+	w, notes := newNotesWorld(t)
 	hidden, gone := w.group(aliceHere, leakMarker, limitedProject), w.group(aliceHere, "Gone")
 	w.must(aliceHere, "DELETE", groupsPath+"/"+gone, "")
 	w.limit("alice")
@@ -111,8 +115,8 @@ func TestAHiddenProjectTakesNoNewNotebook(t *testing.T) {
 	w.store.failGroups.Store(false)
 	now, err := w.store.ProjectAccess(t.Context())
 	w.check(err)
-	if len(worker.made) != 0 || len(now.Projects) != len(access.Projects) {
-		t.Errorf("a refused notebook left something: the Worker made %+v, access %+v", worker.made, now)
+	if len(notes.made) != 0 || len(now.Projects) != len(access.Projects) {
+		t.Errorf("a refused notebook left something: %q, access %+v", notes.made, now)
 	}
 }
 
@@ -124,48 +128,44 @@ func TestANewNotebookThatCouldNotBePlaced(t *testing.T) {
 		"the store is away":      func(w *leakWorld, _ string) { w.store.failGroups.Store(true) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newLeakWorld(t)
-			worker := &createWorker{}
-			defer serveNotebookWorker(w.handler, worker.answer)()
+			w, notes := newNotesWorld(t)
 			project := w.group(aliceHere, "Plan", limitedProject)
-			worker.making = func() { during(w, project) }
+			notes.making = func(string, bool) error { during(w, project); return nil }
 			made, placed := w.madeIn(bobHere, "Garden", project)
 			w.store.failGroups.Store(false)
-			if placed || w.holds(project, made) || len(worker.made) != 1 {
-				t.Errorf("placed %t, made %+v", placed, worker.made)
+			if placed || w.holds(project, made) || len(notes.made) != 1 {
+				t.Errorf("placed %t, made %q", placed, notes.made)
 			}
 			w.must(bobHere, "GET", notebooksPath+"/"+made+"/pages", "")
 			// The way to try again is to move it there, which makes nothing.
 			if name == "the store is away" {
 				w.must(bobHere, "PUT", "/v1/project-folders/"+made, moveBody(project, ""))
-				if !w.holds(project, made) || len(worker.made) != 1 {
-					t.Errorf("the second try made %+v", worker.made)
+				if !w.holds(project, made) || len(notes.made) != 1 {
+					t.Errorf("the second try made %q", notes.made)
 				}
 			}
 		})
 	}
 }
 
-// An old Worker refuses before anything is made. The same request, with the same key, works once it is updated.
+// A request that failed made nothing. Sent again with its key it makes one notebook.
 func TestARepeatedNotebookIsPutInItsProject(t *testing.T) {
-	w := newLeakWorld(t)
+	w, notes := newNotesWorld(t)
 	project := w.group(aliceHere, "Plan", "widget")
 	w.limit("alice")
 	ask := func() *httptest.ResponseRecorder {
 		return w.askWith(bobHere, "POST", notebooksPath, notebookIn("Garden", project), "one-key", 1)
 	}
-	notebookWorkerSync(w.handler)
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() { answered <- ask() }()
-	call := awaitNotebookCall(t, w.handler)
-	notebookWorkerSync(w.handler, notebookResultDTO{ID: call.ID, Code: "invalid", Message: notebookKindUnknownMessage})
-	assertError(t, <-answered, http.StatusConflict, "worker_outdated")
-
-	worker := &createWorker{}
-	defer serveNotebookWorker(w.handler, worker.answer)()
+	notes.making = func(string, bool) error { return errors.New("the database is away") }
+	if response := ask(); response.Code < 500 {
+		t.Errorf("without the database = %d %s", response.Code, response.Body)
+	}
+	notes.making = nil
 	response := ask()
-	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), `"placed":true`) || len(worker.made) != 1 || !w.holds(project, worker.made[0].Notebook) {
-		t.Errorf("answer = %d %s, made %+v", response.Code, response.Body, worker.made)
+	var made notebookSummary
+	w.check(json.Unmarshal(response.Body.Bytes(), &made))
+	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), `"placed":true`) || len(notes.made) != 1 || !w.holds(project, made.Name) {
+		t.Errorf("answer = %d %s, made %q", response.Code, response.Body, notes.made)
 	}
 }
 
