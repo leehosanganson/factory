@@ -54,7 +54,7 @@ A pull request, also a draft, runs the tests its files can affect and publishes 
 
 [`classify-ci-changes.sh`](../../.github/workflows/classify-ci-changes.sh) holds the list. `main` runs everything after a merge, then publishes the `dev` images. Runs go one at a time; only the newest waiting one stays. Do not wait for it.
 
-**Changed browser tests, five times** runs each browser test you add or change five times on a slowed page and stops at the first failure. Journeys, sign-in and picture tests are left out. To repeat it in `frontend/` after `make build`:
+**Changed browser tests, five times** runs each browser test you add or change five times on a slowed page and stops at the first failure. It skips journeys, sign-in and picture tests. To repeat it in `frontend/` after `make build`:
 
 ```sh
 node e2e/changed-tests.mjs origin/main
