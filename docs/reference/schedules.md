@@ -9,7 +9,7 @@ When a schedule creates a ticket, when it waits or skips, and who can change it.
 | `cron` | Five fields, at most 128 characters: minute, hour, day of month, month, weekday. Numbers, `*`, ranges, lists and `/step` after `*` or a range. No names. |
 | Weekday | 0 to 7. Both 0 and 7 are Sunday. |
 | Day of month and weekday both set | Either one matches. |
-| Time zone | IANA name. Default `UTC`. 09:00 stays 09:00 on its clock all year. |
+| Time zone | IANA name. Default `UTC`. 09:00 stays 09:00 on its clock all year. Run times are stored in UTC, with the zone name beside them. |
 
 The time must occur within eight years. A bad value gets 400 `invalid_cron` or `invalid_time_zone`.
 
@@ -26,7 +26,7 @@ Each run creates a ticket.
 | --- | --- |
 | A named agent | The ticket starts a job for that agent. |
 | `automatic` | The ticket starts a job for any ready agent. |
-| A person | The ticket waits for that person. No job starts. If the person is gone, it says `needs_assignee`. |
+| A person | The ticket waits for that person, and their Inbox shows it as **Assigned to you**, unless they pressed **Run now** themselves. No job starts. If the person is gone, it says `needs_assignee`. |
 
 ## Waiting and skipping
 
