@@ -137,6 +137,7 @@ type ThreadSummary struct {
 	TicketTurn   string   `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
+	LatestNoPublish  bool   `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
 	LatestSubmitter string  `json:"-"`
 	Failure         Failure `json:"-"`
@@ -629,6 +630,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 			summary.Step = &latest.Steps[len(latest.Steps)-1]
 		}
 		summary.LatestRepository = latest.Request.Repository
+		summary.LatestNoPublish = latest.Request.NoPublish
 		summary.LatestStatus = latest.Status
 		summary.LatestSubmitter = latest.Submitter
 		summary.LatestAgent = latest.ClaimedAgent
@@ -665,7 +667,7 @@ func (s ThreadSnapshot) shownResult() *Snapshot {
 		return s.DeliveredResult()
 	}
 	for _, job := range slices.Backward(s.Jobs) {
-		if job.Status == StatusSucceeded && (job.Provider != nil && job.Provider.URL != "" || job.Verification != nil && len(job.Verification.Changes) > 0) {
+		if job.Status == StatusSucceeded && (job.Provider != nil && job.Provider.URL != "" || !job.Request.NoPublish && job.Verification != nil && len(job.Verification.Changes) > 0) {
 			return &job
 		}
 	}

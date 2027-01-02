@@ -430,7 +430,7 @@ var reviewFailures = []restjobs.Failure{
 	restjobs.FailureStart, restjobs.FailureService, restjobs.FailureQuota, restjobs.FailureSave, restjobs.FailurePublish,
 	restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkflowPermission, restjobs.FailureWorkspace,
 	restjobs.FailureWorker, restjobs.FailureSandbox, restjobs.FailureAccess, restjobs.FailureUnknown,
-	restjobs.FailureFetchTimeout, restjobs.FailureFreshSpace, restjobs.FailureNotFound, restjobs.FailureNoFiles, restjobs.FailureTicketIdentity,
+	restjobs.FailureFetchTimeout, restjobs.FailureCheckoutTimeout, restjobs.FailureFreshSpace, restjobs.FailureNotFound, restjobs.FailureNoFiles, restjobs.FailureTicketIdentity,
 }
 
 func TestReviewFailedUpdate(t *testing.T) {

@@ -167,6 +167,7 @@ type Request struct {
 	// each file again before the agent starts.
 	Sources     []string `json:"sources,omitempty"`
 	WebResearch bool     `json:"web_research,omitempty"`
+	NoPublish   bool     `json:"no_publish,omitempty"`
 	// Note is the ID of the note in the database that the task names, for when it gets another name before the work
 	// starts. Only the Controller sets it; public admission refuses the field.
 	Note string `json:"note,omitempty"`
@@ -2484,7 +2485,7 @@ func normalizeSources(sources []string) ([]string, bool) {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || a.Note != b.Note || !slices.Equal(a.Sources, b.Sources) {
+	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.NoPublish != b.NoPublish || a.WebResearch != b.WebResearch || a.Note != b.Note || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {

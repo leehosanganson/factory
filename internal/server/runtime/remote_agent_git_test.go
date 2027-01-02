@@ -236,6 +236,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	noPublish                  bool
 	proof                      func(*http.Request)
 	update                     bool
 	reviewBase                 string
@@ -377,6 +378,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
 	claim.Attempt.steps = script.steps
 	claim.Job.Update = controller.update
+	claim.Job.Request.NoPublish = controller.noPublish
 	if controller.worker != "" {
 		client.workerID, claim.Attempt.WorkerID = controller.worker, controller.worker
 	}
@@ -2517,6 +2519,31 @@ func TestShortDeadlinePublishesWithoutCopy(t *testing.T) {
 	runScriptAttempt(t, c, 0, scriptAgent{script: "echo one > draft"}, []string{"true"}, root, results, p)
 	if c.downloads != 0 || p.calls != 1 || c.finished.Status != restjobs.StatusSucceeded {
 		t.Fatal("copy took priority over publication")
+	}
+}
+
+func TestNoPublishAgentCommit(t *testing.T) {
+	for _, mode := range []string{"process", "host"} {
+		t.Run(mode, func(t *testing.T) {
+			root, results := resolvedTempDir(t), resolvedTempDir(t)
+			initE2ERepository(t, root)
+			controller := &agentGitController{noPublish: true, connected: true}
+			agent := scriptAgent{env: []string{"PATH=" + os.Getenv("PATH"), "HOME=/nonexistent", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}, script: `echo text > draft
+if git add draft && git -c user.name=Agent -c user.email=agent@example.test commit -qm draft; then echo committed; fi
+if git push origin HEAD:refs/heads/draft 2>/dev/null; then exit 1; fi
+echo plan`}
+			if mode == "host" {
+				agent.host = requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir(), Protected: []string{results}})
+			}
+			runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, results, nil)
+			f := controller.finished
+			if mode == "process" && !strings.Contains(f.Evidence.Reply, "committed") {
+				t.Fatal("unconfined agent did not commit")
+			}
+			if f.Status != restjobs.StatusSucceeded || f.Publication != nil || controller.downloads != 0 || changedPaths(f.Evidence.Changes) != "draft" {
+				t.Fatalf("status=%s changes=%s downloads=%d", f.Status, changedPaths(f.Evidence.Changes), controller.downloads)
+			}
+		})
 	}
 }
 

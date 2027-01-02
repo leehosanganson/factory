@@ -18,6 +18,11 @@ func historyContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, limit)
 }
 
+// CloneForReading needs the full branch: the read endpoint disappears before the agent starts.
+func CloneForReading(ctx context.Context, origin, branch, destination string) error {
+	return cloneGitBranch(ctx, "", origin, branch, destination, "--no-local")
+}
+
 // GitCloneBranch clones from the Worker-selected URL, outside the projects directory.
 func GitCloneBranch(ctx context.Context, token, origin, branch, destination string, shallow bool) error {
 	if ctx == nil {
