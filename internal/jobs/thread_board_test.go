@@ -25,7 +25,11 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 }
 
 func rewindAgentTaskCount(ledger string) []string {
-	return []string{`ALTER TABLE factory_threads DROP COLUMN agent_tasks_added`, `DELETE FROM ` + ledger + ` WHERE name LIKE '%agent_tasks_added.sql'`}
+	stmts := []string{`ALTER TABLE factory_threads DROP COLUMN agent_tasks_added`, `DELETE FROM ` + ledger + ` WHERE name LIKE '%agent_tasks_added.sql'`}
+	if ledger == "factory_rest_schema_migrations" {
+		stmts = append(stmts, `ALTER TABLE factory_notebook_homes DROP COLUMN import_undoable`, `DELETE FROM `+ledger+` WHERE name LIKE '%notebook_import.sql'`)
+	}
+	return stmts
 }
 
 func rewindTicketSteps(postgres bool) []string {

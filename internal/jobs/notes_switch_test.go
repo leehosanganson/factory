@@ -274,3 +274,44 @@ func TestPostgresImportRace(t *testing.T) {
 		})
 	}
 }
+
+// Typing takes the notebook's lock only while an undo is still possible.
+func TestPostgresImportTyping(t *testing.T) {
+	moved := func(t *testing.T) (*PostgresStore, string) {
+		s := postgresTicketStore(t)
+		list := importList(moveItem(importPage, "first"))
+		noticeCheck(t, s.SaveLivePageState("plan", importPage, 0, []byte(`{}`)))
+		importStart(t, s, list)
+		noticeCheck(t, s.ImportNotebookBatch(t.Context(), "plan", list, 0, nil))
+		importFinish(t, s, list, nil)
+		id, err := s.NoteID(t.Context(), "plan", importPage)
+		noticeCheck(t, err)
+		return s, "notes/" + id
+	}
+	race := func(t *testing.T, s *PostgresStore, trigger, when string, write func(context.Context) error) error {
+		gate := pauseNotes(t, s, trigger, when)
+		wrote := gate.mustPause(write)
+		undone := gate.start(2, func(ctx context.Context) error { _, err := s.UndoNotebookImport(ctx, "plan"); return err })
+		gate.open()
+		noticeCheck(t, <-wrote)
+		return <-undone
+	}
+	t.Run("an undo takes a saved state along", func(t *testing.T) {
+		s, key := moved(t)
+		noticeCheck(t, race(t, s, "AFTER UPDATE ON factory_live_pages", "NEW.rev=7", func(context.Context) error { return s.SaveLivePageState("plan", key, 7, []byte(`{}`)) }))
+		if page, ok, err := s.LoadLivePage("plan", importPage); err != nil || !ok || page.Rev != 7 {
+			t.Fatal(page, ok, err)
+		}
+	})
+	t.Run("typing refuses an undo, and then waits for nobody", func(t *testing.T) {
+		s, key := moved(t)
+		ctx := t.Context()
+		wantError(t, race(t, s, "AFTER INSERT ON factory_live_page_steps", "NEW.rev=1", func(context.Context) error { return s.AppendLivePageStep("plan", key, 1, liveStep(1)) }), ErrNotebookImport)
+		tx, err := s.db.BeginTx(ctx, nil)
+		noticeCheck(t, err)
+		defer tx.Rollback()
+		_, err = tx.ExecContext(ctx, `SELECT FROM factory_notebook_homes WHERE notebook='plan' FOR UPDATE`)
+		noticeCheck(t, err)
+		noticeCheck(t, s.AppendLivePageStep("plan", key, 2, liveStep(2)))
+	})
+}

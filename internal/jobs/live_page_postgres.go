@@ -89,11 +89,18 @@ func (s *PostgresStore) writeLivePage(notebook, page, failed string, typed bool,
 			return ErrNotebookNotOnWorker
 		}
 	} else {
+		// Only a switch can make an import undoable, and only an undo takes the notebook away again. So without the flag
+		// neither can come between, and typing needs no lock. With it, the row lock makes an undo wait for this write.
 		var undoable bool
-		if err := tx.QueryRowContext(ctx, `SELECT import_undoable FROM factory_notebook_homes WHERE notebook=$1 AND home='database' FOR UPDATE`, notebook).Scan(&undoable); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotebookNotInDatabase
-			}
+		const home = `SELECT import_undoable FROM factory_notebook_homes WHERE notebook=$1 AND home='database'`
+		err := tx.QueryRowContext(ctx, home, notebook).Scan(&undoable)
+		if err == nil && undoable {
+			err = tx.QueryRowContext(ctx, home+` FOR UPDATE`, notebook).Scan(&undoable)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotebookNotInDatabase
+		}
+		if err != nil {
 			return errors.New(failed)
 		}
 		if undoable && typed {
