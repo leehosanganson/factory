@@ -342,6 +342,13 @@ async function clickAt(page: Page, locator: Locator) {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+// expectAccepted waits until the page has the server's answer too. Before that, leaving rightly asks "Leave this page?".
+// The page sends its cursor at the new revision only after that answer.
+async function expectAccepted(mock: LiveMock, text: string) {
+  await expect.poll(() => mock.text).toBe(text);
+  await expect.poll(() => mock.cursorSent).toMatchObject({ rev: mock.rev });
+}
+
 async function openPlan(page: Page, mock: LiveMock) {
   await routeNotebook(page, mock);
   return openNotebookPage(page, true, planBody);
@@ -909,7 +916,7 @@ test('link refresh after a save that exceeds the five second wait', async ({ pag
   });
   await placePageCursor(editor, 0);
   await page.keyboard.type('Marzipan ');
-  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await expectAccepted(mock, title + 'Marzipan ' + planBody);
   const asked = page.waitForRequest(request => request.url().endsWith('/live/save'));
   await page.evaluate(() => { location.hash = '#notebook/house-plan/budget.md'; });
   await asked;
@@ -935,7 +942,7 @@ test('a note just left is saved before the pages are listed and searched', async
   });
   await placePageCursor(editor, 0);
   await page.keyboard.type('Marzipan ');
-  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await expectAccepted(mock, title + 'Marzipan ' + planBody);
   const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
   await page.getByRole('link', { name: 'Back to pages' }).click();
   await expect(page.getByLabel('Page text')).toHaveCount(0);
@@ -968,7 +975,7 @@ test('a note just left is saved before This week reads its dated lines', async (
   });
   await placePageCursor(editor, 0);
   await page.keyboard.type('Order the seeds ');
-  await expect.poll(() => mock.text).toBe(title + 'Order the seeds ' + planBody);
+  await expectAccepted(mock, title + 'Order the seeds ' + planBody);
   const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
   const first = page.waitForResponse((response) => response.url().includes('notebooks=skip'));
   await visitPage(page, 'This week');
@@ -994,7 +1001,7 @@ test('when a note just left cannot be saved, the pages still load and its text i
   });
   await placePageCursor(editor, 0);
   await page.keyboard.type('Marzipan ');
-  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await expectAccepted(mock, title + 'Marzipan ' + planBody);
   await page.getByRole('link', { name: 'Back to pages' }).click();
   await page.getByRole('main').getByRole('link', { name: 'Renovation plan' }).click();
   await expectPageValue(editor, 'Marzipan ' + planBody);
@@ -1010,7 +1017,7 @@ test('when saving a note just left gets no answer, the pages load after five sec
   const editor = await openPlan(page, mock);
   await placePageCursor(editor, 0);
   await page.keyboard.type('Marzipan ');
-  await expect.poll(() => mock.text).toBe(title + 'Marzipan ' + planBody);
+  await expectAccepted(mock, title + 'Marzipan ' + planBody);
   const asked = page.waitForRequest((request) => request.url().endsWith('/live/save'));
   await page.getByRole('link', { name: 'Back to pages' }).click();
   await asked;
