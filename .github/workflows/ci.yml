@@ -5,10 +5,12 @@ on:
   push:
     branches: [main]
 
-# A newer push to a pull request stops the checks of the older one. Every run on main finishes.
+# A newer push to a pull request stops the checks of the older one. On main, a run that has started goes on to its end,
+# and of the runs that wait only the newest stays: its commit contains the others, and on main every check runs.
+# A run of main that someone starts again has a group of its own, so an old commit never takes the place of the newest.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_attempt > 1 && github.run_id || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   classify:
@@ -32,20 +34,74 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: .github/workflows/classify-ci-changes.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
 
-  commit-attribution:
-    name: Commit attribution
+  # The first answer to a pull request. It waits for no other job, so it gets a computer before the long ones ask for one.
+  # It finds out by itself what changed. Everything it tests is tested again in full, but only it checks format, vet and
+  # the rules of the web app.
+  quick-answer:
+    name: Quick answer
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      checked: ${{ steps.checks.outputs.checked }}
     steps:
       - name: Check out repository history
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      - name: Find out what changed
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: .github/workflows/classify-ci-changes.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Set up Node.js and pnpm
+        if: steps.changes.outputs.build != 'false'
+        uses: ./.github/actions/node
+
+      - name: Set up Go
+        if: steps.changes.outputs.build != 'false'
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Check format, types, lint and the dashboard build
+        id: checks
+        if: steps.changes.outputs.build != 'false'
+        run: |
+          make --jobs=3 --output-sync=target --no-print-directory fmt-check vet frontend-check
+          echo 'checked=true' >> "$GITHUB_OUTPUT"
+
+      - name: Run the tests nearest to the change, for a minute at most
+        if: steps.changes.outputs.build != 'false' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/workflows/quick-tests.sh "$BASE_SHA" "$HEAD_SHA"
+
+  commit-attribution:
+    name: Commit attribution
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # On main a run can fail or be replaced while it waits, so this looks at every commit since the last run that passed.
       - name: Reject Factory Agent attribution
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: .github/workflows/check-commit-attribution.sh "$BASE_SHA" "$HEAD_SHA"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then BASE_SHA=$(.github/workflows/last-checked-main.sh "$HEAD_SHA"); fi
+          .github/workflows/check-commit-attribution.sh "$BASE_SHA" "$HEAD_SHA"
 
   dependency-vulnerabilities:
     name: Dependency vulnerabilities
@@ -69,7 +125,7 @@ jobs:
         run: go test ./internal/docscheck
 
   linux-build:
-    name: Linux build, lint, and vet
+    name: Linux build and staticcheck
     runs-on: ubuntu-latest
     needs: [classify]
     if: "!cancelled() && needs.classify.outputs.build != 'false'"
@@ -77,22 +133,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Test CI change classifier
-        run: .github/workflows/test-ci-change-classifier.sh
-
       - name: Set up Node.js and pnpm
         uses: ./.github/actions/node
-
-      - name: Lint the dashboard and check its build
-        run: make frontend-check
 
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.12'
 
-      - name: Check Go formatting
-        run: make fmt-check
+      - name: Test CI change classifier
+        run: .github/workflows/test-ci-change-classifier.sh
 
       - name: Build
         run: make build
@@ -105,9 +155,6 @@ jobs:
 
       - name: Check Kubernetes manifests
         run: make kubernetes-check
-
-      - name: Vet
-        run: make vet
 
       - name: Staticcheck
         run: make lint
@@ -350,12 +397,13 @@ jobs:
         with:
           go-version: '1.26.12'
 
+      # One failure decides this check, so it stops there. The other browser jobs still show every test that always fails.
       - name: Run each changed test five times
         if: steps.changed.outputs.tests != ''
         env:
           DASHBOARD_E2E_SCRIPT: test:e2e:main
           FACTORY_E2E_SLOWDOWN: '4'
-          PLAYWRIGHT_ARGS: --repeat-each=5 --retries=0 --max-failures=10 ${{ steps.changed.outputs.tests }}
+          PLAYWRIGHT_ARGS: --repeat-each=5 --retries=0 --max-failures=1 ${{ steps.changed.outputs.tests }}
         run: make test-dashboard-e2e
 
       - name: Upload browser test report
@@ -520,6 +568,7 @@ jobs:
       newest: ${{ steps.main.outputs.newest }}
     needs:
       - classify
+      - quick-answer
       - commit-attribution
       - dependency-vulnerabilities
       - linux-build
@@ -543,6 +592,8 @@ jobs:
           BUILD: ${{ needs.classify.outputs.build }}
           SERVER: ${{ needs.classify.outputs.server }}
           WEB: ${{ needs.classify.outputs.web }}
+          QUICK_RESULT: ${{ needs.quick-answer.result }}
+          QUICK_CHECKED: ${{ needs.quick-answer.outputs.checked }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
           VULNERABILITY_RESULT: ${{ needs.dependency-vulnerabilities.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}

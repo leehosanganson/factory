@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A test that no computer runs would pass without being tried.
@@ -134,6 +135,37 @@ func TestJoinedCoverageRefusesIncompleteFiles(t *testing.T) {
 	for _, bad := range []string{"", "mode: set", "mode: count\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1 0\n", "mode: set\na/b.go:1.2,3.4 2 1\n", "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1", "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1\n", whole + "a/b.go:5.1,6.2 1 0\n", "mode: set\na/b.go:1.2,3.4 2 7\na/b.go:5.1,6.2 1 0\n", whole + "a/c.go:1.1,2.2 1 0\n"} {
 		if got, err := joinCoverage([][]byte{[]byte(whole), []byte(bad)}); err == nil {
 			t.Fatalf("%q was joined: %q", bad, got)
+		}
+	}
+}
+
+// Go stops a package one minute after its limit and then shows no test. A late group with the whole limit for itself
+// would never say which of its tests hangs.
+func TestALateGroupNamesTheTestThatHangs(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":        "module small\n\ngo 1.26\n",
+		"small_test.go": "package small\n\nimport (\"os\"; \"os/exec\"; \"testing\")\n\nfunc TestHangs(*testing.T) { left := exec.Command(\"sleep\", \"30\"); left.Stdout = os.Stdout; _ = left.Start(); select {} }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program := filepath.Join(dir, "small.test")
+	build := exec.Command("go", "test", "-c", "-o", program, ".")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	began := time.Now()
+	out, err := runGroup(program, []string{"-test.timeout=10m0s"}, []string{"TestHangs"}, began.Add(-11*time.Minute), slots{filepath.Join(dir, "slot")}, "", dir)
+	if err == nil || !strings.Contains(string(out), "timed out after 1s") || !strings.Contains(string(out), "TestHangs (") || time.Since(began) > 20*time.Second {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// Without a limit there is none, and no group gets more than the limit.
+	for _, limit := range []string{"0s", "500ms", "10m0s"} {
+		if got := timeLeft(limit, time.Now()); got != limit {
+			t.Errorf("a limit of %s became %s", limit, got)
 		}
 	}
 }
