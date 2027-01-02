@@ -125,6 +125,8 @@ async function currentSubscription() {
   return registration ? registration.pushManager.getSubscription() : null;
 }
 
+export type DoneAlerts = ReturnType<typeof useDoneAlerts>;
+
 // useDoneAlerts tells the person when a request needs attention or review.
 // The tab title counts unseen changes while the page is hidden, and a browser
 // notification is shown when the person turned alerts on and the browser allows them.
