@@ -46,7 +46,7 @@ A script can send the code as one line of standard input. [A code in the command
 
 The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json`, on a Mac `~/Library/Application Support/factory/host-worker/worker.json`, and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. See [On a Mac](#on-a-mac).
 
-Then start the Worker. On Linux, `./bin/factory worker install` also starts it after every restart. Elsewhere, run the `worker remote` line that the command printed. A service that already runs when you join again takes the new key and goes on by itself, and the command says so. Steps 5 and 6 are not for you. An agent that you install later needs its own entry under `harness_profiles` in `worker.json`, and a restart of the Worker.
+Then start the Worker. On Linux, `./bin/factory worker install` also starts it after every restart. Elsewhere, run the `worker remote` line that the command printed, with `./bin/factory` at the start if you built Factory in step 3. A service that already runs when you join again takes the new key and goes on by itself, and the command says so. Steps 5 and 6 are not for you. An agent that you install later needs its own entry under `harness_profiles` in `worker.json`, and a restart of the Worker.
 
 | It says | What to do |
 | --- | --- |
@@ -123,7 +123,7 @@ A Mac cannot confine an agent to its own job. Agents there can read and change e
 ./bin/factory worker join https://factory.home.arpa --no-sandbox
 ```
 
-Without it, the command stops before it asks for the code, so the code stays usable. Then start the Worker with the `worker remote` line that the command printed.
+Without it, the command stops before it asks for the code, so the code stays usable. Then start the Worker with the `worker remote` line that the command printed. Here too, replace `factory` at the start with `./bin/factory` if you built it in step 3.
 
 ## Turn on the host sandbox
 

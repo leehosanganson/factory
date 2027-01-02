@@ -278,7 +278,7 @@ func TestJoinLeavesAllAsItWasWhenItFails(t *testing.T) {
 		{"a server that sends it elsewhere", refused(302, ""), "answered with HTTP 302", true},
 		{"no sandbox", func(_ *testing.T, f *joinFixture) {
 			f.sandbox = func(context.Context, restserver.RemoteWorkerConfig) error { return errors.New("bwrap is missing") }
-		}, "host sandbox is not ready: bwrap is missing. See", false},
+		}, sandboxAdvice(runtime.GOOS, errors.New("host sandbox is not ready: bwrap is missing")).Error(), false},
 		{"no agent", func(t *testing.T, f *joinFixture) {
 			if err := os.Remove(filepath.Join(f.bin, "pi")); err != nil {
 				t.Fatal(err)
