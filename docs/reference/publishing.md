@@ -64,7 +64,7 @@ Update the Controller, the Worker and the sandbox image together: older versions
 The Worker looks for secrets in everything that it is about to send, with the rules of Betterleaks, and for the [values it knows](worker.md#values-that-a-worker-removes). The project cannot change the rules. **This is a net with holes, not a guarantee**:
 
 - It reads new lines, file names, commit messages and the pull request text, in all unsent commits.
-- It does not read ticket replies, content that is already published, common lockfiles, pictures and submodules.
+- It does not read ticket replies, content that is already published, pictures and submodules. In common lockfiles it looks only for the values it knows.
 - It can miss passwords and secrets in binary or encoded data. It does not stop an agent that sends a secret itself.
 - A secret that is only in an earlier commit: the Worker sends one new commit without it. Otherwise it sends nothing. It also stops when it cannot finish the scan: over 4 MiB in a file, 32 MiB in total or 30 seconds.
 - The ticket shows at most 20 places and kinds, never the secret. **Send anyway** sends exactly that commit. An older Worker may not scan at all.
