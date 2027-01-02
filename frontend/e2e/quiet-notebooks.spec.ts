@@ -196,6 +196,30 @@ test('one reply box at a time, for the newest open work, and every piece of work
   await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
 });
 
+for (const width of [390, 360]) test(`the hint of the reply box is not cut off on a phone of ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const mock = new LiveMock(text);
+  mock.agentLabels = { codex: 'Codex', claude: 'Claude Code' };
+  await openPlan(page, mock);
+  // The hint and the words are on one line in full, and the box stays in the page.
+  const fits = async () => {
+    await expect.poll(() => replies(page).evaluate((field: HTMLTextAreaElement) => {
+      const style = getComputedStyle(field);
+      const pen = document.createElement('canvas').getContext('2d')!;
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(field.placeholder).width;
+    })).toBeGreaterThanOrEqual(0);
+    await expectNoHorizontalScroll(page);
+  };
+  finish(mock, 'd-1', codex, [{ find: 'Monday', insert: 'Tuesday' }]);
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Codex');
+  await fits();
+  // A longer name, with the face of the other agent beside the box.
+  finish(mock, 'd-2', claude, [{ find: 'Paint', insert: 'Sand and paint' }]);
+  await expect(replies(page)).toHaveAccessibleName('Describe the change for Claude Code');
+  await fits();
+});
+
 test('when the chosen work settles, the box goes to the work still waiting', async ({ page }) => {
   const mock = new LiveMock(text);
   await openPlan(page, mock);
