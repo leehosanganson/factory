@@ -121,7 +121,7 @@ func Notes(store any) (NoteStore, error) {
 type NotebookHome struct {
 	Notebook, Title string
 	Copying         bool
-	// Moved tells that it came from a folder, and Worker on which computer that folder is, when that is known.
+	// Moved tells that it came from a folder, and Worker on which compute that folder is, when that is known.
 	Moved  bool
 	Worker string
 }
