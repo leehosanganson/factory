@@ -325,7 +325,7 @@ func sandboxAdvice(system string, err error) error {
 	if system != "linux" {
 		return errors.New("this computer cannot confine agents to their own job. Add --no-sandbox to go on. Agents can then read and change everything this account can. See \"On a Mac\" in docs/guides/add-a-computer.md")
 	}
-	return fmt.Errorf("%w. See \"Turn on the host sandbox\" in docs/guides/add-a-computer.md, or add --no-sandbox to give agents full access to this account", err)
+	return fmt.Errorf("%w. See \"Turn on the host sandbox\" in docs/guides/host-sandbox.md, or add --no-sandbox to give agents full access to this account", err)
 }
 
 func (w workerService) notWritten(cfg restserver.RemoteWorkerConfig, err error) error {

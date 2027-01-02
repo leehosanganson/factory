@@ -241,7 +241,7 @@ ifeq ($(SANDBOX_LEGACY),1)
 	@printf '\nThis stack runs agents inside the Worker, with no sandbox. `make up SANDBOX=on` switches it.\n'
 endif
 ifeq ($(SANDBOX_MODE)$(filter claude,$(HARNESS)),1claude)
-	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in Factory under Users > Agents, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/roadmap/docker-sandbox-execution.md#operator-login); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
+	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in Factory under Users > Agents, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/guides/sandbox-login.md); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
 endif
 
 watch:
