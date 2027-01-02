@@ -226,7 +226,19 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 		if err := s.cancelChangedTask(ctx, tx, id, change, list.Tasks); err != nil {
 			return err
 		}
-		return s.advanceTasks(ctx, tx, id, list.Tasks, actor)
+		if err := s.advanceTasks(ctx, tx, id, list.Tasks, actor); err != nil {
+			return err
+		}
+		if change.Do == TaskStart || change.Own {
+			var reason string
+			if err := tx.QueryRowContext(ctx, `SELECT tasks_wait FROM factory_threads WHERE id=$1`, id).Scan(&reason); err != nil {
+				return err
+			}
+			for i := range list.Tasks {
+				list.Tasks[i].WaitReason = reason
+			}
+		}
+		return nil
 	})
 	return list, err
 }

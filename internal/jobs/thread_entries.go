@@ -468,6 +468,19 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadEntry{}, err
 	}
+	if postgres && c.CanStart {
+		// An ordinary comment must not bypass task order or restart stopped work.
+		var planned bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_tasks WHERE thread_id=$1 AND state='open' AND agent<>'')`, c.ThreadID).Scan(&planned); err != nil {
+			return ThreadEntry{}, err
+		}
+		if planned {
+			if c.Stop || c.RequireRun {
+				return ThreadEntry{}, ErrCannotStart
+			}
+			c.NoStart = true
+		}
+	}
 	if c.SteerJobID != "" {
 		ownership := "factory_worker_ownership"
 		if postgres {

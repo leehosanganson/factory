@@ -328,7 +328,7 @@ func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, stri
 	}
 	switch c.Do {
 	case TaskRetry:
-		if task.State != TaskOpen || task.Agent != "" && len(openWaits(tasks, task)) > 0 || task.Agent == "" {
+		if task.State != TaskOpen || task.Agent == "" || len(openWaits(tasks, task)) > 0 {
 			return nil, "", ErrTaskWaiting
 		}
 		tasks[i].Revision++

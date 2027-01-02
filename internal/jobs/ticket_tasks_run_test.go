@@ -274,3 +274,47 @@ func TestPostgresTaskRunGuards(t *testing.T) {
 		t.Fatal("question hidden")
 	}
 }
+
+func TestPostgresTaskRunStoppedComment(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	b.try("alice", TaskChange{Do: TaskStop}, nil)
+	entry, err := s.AddComment(t.Context(), Comment{ThreadID: b.id, Author: "alice", Body: "Try this", Key: "note", CanStart: true})
+	must(t, err)
+	if entry.JobID != "" {
+		t.Fatal("comment bypassed stop")
+	}
+}
+func TestPostgresTaskRunCommitBoundary(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("second", "builder", nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	c := b.claim("worker", "builder", "take")
+	// Abort at commit, after inserting the successor but before either change is durable.
+	_, err := s.db.Exec(`CREATE FUNCTION fail_finish() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'abort';END$$;CREATE CONSTRAINT TRIGGER fail_finish AFTER INSERT ON factory_ticket_task_runs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_finish()`)
+	must(t, err)
+	finish := func() error {
+		return s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"})
+	}
+	if finish() == nil {
+		t.Fatal("commit succeeded")
+	}
+	must(t, s.RecoverTasks(t.Context()))
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 1 || snap.Jobs[0].Status != StatusRunning || b.task("first").State != TaskOpen {
+		t.Fatal("partial finish")
+	}
+	_, err = s.db.Exec("DROP TRIGGER fail_finish ON factory_ticket_task_runs")
+	must(t, err)
+	must(t, finish())
+	must(t, finish())
+	must(t, s.RecoverTasks(t.Context()))
+	snap, err = s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 2 || snap.Jobs[1].Status != StatusQueued {
+		t.Fatal("duplicate after commit")
+	}
+}

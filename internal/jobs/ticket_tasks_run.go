@@ -18,12 +18,21 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 	if err != nil || starter == "" {
 		return err
 	}
-	blocked, err := blockedTx(ctx, tx, id)
-	if err != nil || blocked {
-		return err
-	}
 	rule, open, err := s.threadReader(ctx, tx, id, true)
 	if err != nil {
+		return err
+	}
+	// A reader may complete their own task, but that change must not
+	// authorize work later when another run ends or a blocker clears.
+	if actor != "" && !rule.people.mayStart(actor, submitter, owner) {
+		for _, task := range tasks {
+			if task.Agent != "" && task.State == TaskOpen && len(openWaits(tasks, task)) == 0 {
+				return waitForTaskStarter(ctx, tx, id)
+			}
+		}
+	}
+	blocked, err := blockedTx(ctx, tx, id)
+	if err != nil || blocked {
 		return err
 	}
 	for _, task := range tasks {
@@ -58,9 +67,8 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 		if ran {
 			continue
 		}
-		if !open(starter) || !rule.people.mayStart(starter, submitter, owner) || actor != "" && (!open(actor) || !rule.people.mayStart(actor, submitter, owner)) {
-			_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_stopped=true,tasks_wait='A person who can start agents must start these tasks.' WHERE id=$1`, id)
-			return err
+		if !open(starter) || !rule.people.mayStart(starter, submitter, owner) {
+			return waitForTaskStarter(ctx, tx, id)
 		}
 		current, err := s.threadMembersTx(ctx, tx, id, "")
 		if err != nil {
@@ -134,6 +142,11 @@ func (s *PostgresStore) cancelChangedTask(ctx context.Context, tx *sql.Tx, id st
 		tasks[i].Revision++
 		_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET revision=revision+1 WHERE id=$1`, task)
 	}
+	return err
+}
+
+func waitForTaskStarter(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_stopped=true,tasks_wait='A person who can start agents must start these tasks.' WHERE id=$1`, id)
 	return err
 }
 
