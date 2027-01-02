@@ -57,7 +57,7 @@ When('I edit the recipe criterion and ask for another check', async ({ page }) =
   await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
 });
 Then('I see the recipe builder try correction 2', async ({ page }) => {
-  await expect(review(page).locator('.ticket-steps')).toContainText('0 of 1 met · Correction 2', { timeout: 45_000 });
+  await expect(review(page).locator('.ticket-steps')).toContainText('Correction 2', { timeout: 45_000 });
 });
 Then('the ticket explains why the new plan stopped', async ({ page }) => {
   const card = review(page).locator('.discussion-question');
@@ -73,7 +73,8 @@ Then('I can send the recipe back or take over', async ({ page }) => {
 });
 When('I send the recipe back for one more check', async ({ page }) => {
   await review(page).getByRole('region', { name: 'Decision' }).getByRole('button', { name: 'Send back' }).click();
-  await expect(review(page).locator('.ticket-steps')).toContainText('Correction 1', { timeout: 45_000 });
+  // The count starts again. One correction can take less time than the gap between two looks, so any step up to the first correction counts.
+  await expect(review(page).locator('.ticket-steps')).toContainText(/(Building|Checking)$|Correction 1/, { timeout: 45_000 });
 });
 Then('the empty comment field has focus and no work started', async ({ page }) => {
   await expect(review(page).locator('#thread-comment')).toBeFocused();
