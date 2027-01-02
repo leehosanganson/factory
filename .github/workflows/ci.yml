@@ -7,8 +7,9 @@ on:
 
 # A newer push to a pull request stops the checks of the older one. On main, a run that has started goes on to its end,
 # and of the runs that wait only the newest stays: its commit contains the others, and on main every check runs.
+# A run of main that someone starts again has a group of its own, so an old commit never takes the place of the newest.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || 'main' }}
+  group: ci-${{ github.event.pull_request.number || github.run_attempt > 1 && github.run_id || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -92,18 +93,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # On main a waiting run can be replaced by a newer one, which then looks at the commits of both.
+      # On main a run can fail or be replaced while it waits, so this looks at every commit since the last run that passed.
       - name: Reject Factory Agent attribution
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ $GITHUB_EVENT_NAME == push ]]; then
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=50" \
-              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][0].head_sha // empty')
-            if [[ -n $last ]] && git merge-base --is-ancestor "$last" "$BASE_SHA"; then BASE_SHA=$last; fi
-          fi
+          if [[ $GITHUB_EVENT_NAME == push ]]; then BASE_SHA=$(.github/workflows/last-checked-main.sh "$HEAD_SHA"); fi
           .github/workflows/check-commit-attribution.sh "$BASE_SHA" "$HEAD_SHA"
 
   dependency-vulnerabilities:
@@ -136,9 +133,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Test CI change classifier
-        run: .github/workflows/test-ci-change-classifier.sh
-
       - name: Set up Node.js and pnpm
         uses: ./.github/actions/node
 
@@ -146,6 +140,9 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.12'
+
+      - name: Test CI change classifier
+        run: .github/workflows/test-ci-change-classifier.sh
 
       - name: Build
         run: make build
