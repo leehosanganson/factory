@@ -9,7 +9,7 @@ mkdir -p ~/.local/bin
 corepack enable --install-directory ~/.local/bin pnpm
 ```
 
-Put `~/.local/bin` on your `PATH`. On NixOS that program does not run: install the package `pnpm` instead. Run pnpm inside the project's folder, and leave out the `--` that npm needs after a script's name.
+Put `~/.local/bin` on your `PATH`. On NixOS that program does not run. With Nix, `nix develop` gives you pnpm, Node.js, the Go version of CI and [the code map](checks.md#who-uses-a-function) instead. Run pnpm inside the project's folder, and leave out the `--` that npm needs after a script's name.
 
 ## Change a package
 

@@ -14,11 +14,11 @@ Keep one row per requirement in the issue or plan and carry it into the pull req
 
 1. **Show the value.** Read the project decisions you may see and cite those that apply. Say who needs what and why. Compare mock-ups, agree on one and put it in the [issue](#issues).
 2. **Write the journeys.** Turn each user story into an [executable scenario](frontend/journeys). List what each screen needs from the server.
-3. **Plan.** Agree on example requests, responses, permissions, failures, storage, migration and rollback. Map each requirement to a test and a slice of work. Name dependencies and file owners before delegating.
+3. **Plan.** Agree on example requests, responses, permissions, failures, storage, migration and rollback. Map each requirement to a test and a slice of work. Run `make code-users` for each shared function you will change, and plan for its users. Name dependencies and file owners before delegating.
 4. **Build.** Start with a failing test where feasible. Contributors work in separate worktrees with the agreed examples and checks; keep coupled work together. The lead joins the changes, replaces sample answers with the real server and updates the [API description](docs/openapi/rest-api-v1.json).
-5. **Test locally.** Run `make test-changed`, `make build`, the issue's journeys and the affected browser tests. Try success and failure in the real app. A skipped test is not a pass.
+5. **Test locally.** Run `make code-impact` and test each user that can now behave differently. Run `make test-changed`, `make build`, the issue's journeys and the affected browser tests. Try success and failure in the real app. A skipped test is not a pass.
 6. **Deliver when authorised.** One coherent change per commit, with its tests and documentation. Check that GitHub ran the applicable suites for the current head; investigate unexpected skips. A draft for CI is not ready for review.
-7. **Review.** Give an independent reviewer the whole diff, the criteria and the real test logs. Check the pull request for conflicts, comments and open threads. Correct, retest and review the new head before you mark it ready. Stop on cancellation, missing authority or a bounded wait, and report what remains. Ready for review is not permission to merge. After an authorised merge, verify the result and propose reusable decisions with their source and scope; never save secrets or a raw transcript.
+7. **Review.** Give an independent reviewer the whole diff, the criteria, the real test logs and the output of `make code-impact`. Check the pull request for conflicts, comments and open threads. Correct, retest and review the new head before you mark it ready. Stop on cancellation, missing authority or a bounded wait, and report what remains. Ready for review is not permission to merge. After an authorised merge, verify the result and propose reusable decisions with their source and scope; never save secrets or a raw transcript.
 
 ## Issues
 
