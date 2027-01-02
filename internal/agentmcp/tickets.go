@@ -413,16 +413,16 @@ func runSetCriterionChecked(ctx context.Context, factory Factory, arguments setC
 }
 
 type createTicket struct {
-	NoPublish bool     `json:"no_publish,omitempty" desc:"With start_agent, return an answer and files without publishing code."`
+	NoPublish bool     `json:"no_publish,omitempty" desc:"With start_agent: publish no code."`
 	Criteria  []string `json:"criteria,omitempty" desc:"Up to 30 success criteria, each one line of 1 to 500 characters."`
-	Folder    string   `json:"folder" desc:"The folder the ticket belongs to, by its name from list_projects."`
+	Folder    string   `json:"folder" desc:"The ticket's folder, by its name from list_projects."`
 	Text      string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
 	Assignee  string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
 	Agent     string   `json:"start_agent,omitempty" desc:"Name from list_projects or automatic. Starts work even if backlog is true. Omit to leave unstarted."`
 	Backlog   bool     `json:"backlog,omitempty" desc:"Keep in Backlog."`
 	Priority  string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`
-	Start     string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD. Not after the day it is due."`
-	DueDate   string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
+	Start     string   `json:"start_date,omitempty" desc:"Start day, YYYY-MM-DD. Not after due_date."`
+	DueDate   string   `json:"due_date,omitempty" desc:"Due day, YYYY-MM-DD."`
 	Labels    []string `json:"labels,omitempty" desc:"At most 5 labels of at most 24 characters."`
 	Goal      string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals."`
 	Ticket    string   `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. The new asset appears under Changed. Links in ticket text appear under Mentioned."`
@@ -501,7 +501,6 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 	return answer, nil
 }
 
-// ticketSetting is one field to save, or several in one request when value is a map of them.
 func agentSetting(agent string, noPublish bool) ticketSetting {
 	body := map[string]any{"agent": agent}
 	if noPublish {
@@ -510,6 +509,7 @@ func agentSetting(agent string, noPublish bool) ticketSetting {
 	return ticketSetting{"agent", "agent", body}
 }
 
+// ticketSetting is one field to save, or several in one request when value is a map of them.
 type ticketSetting struct {
 	path, field string
 	value       any
@@ -538,15 +538,15 @@ func (f Factory) saveSettings(ctx context.Context, id string, settings []ticketS
 }
 
 type updateTicket struct {
-	NoPublish bool      `json:"no_publish,omitempty" desc:"With agent, start without publishing code."`
+	NoPublish bool      `json:"no_publish,omitempty" desc:"With agent: publish no code."`
 	ID        string    `json:"id" desc:"The ticket's id."`
 	Assignee  *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
 	Agent     *string   `json:"agent,omitempty" desc:"Name from list_projects or automatic. Todo (even in Backlog) starts now unless blocked, then when clear. Empty clears."`
 	Backlog   *bool     `json:"backlog,omitempty" desc:"True for Backlog, false for Todo."`
 	Priority  *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
-	Start     *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
-	DueDate   *string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD. Empty for none."`
-	Labels    *[]string `json:"labels,omitempty" desc:"All labels it should have, at most 5. An empty list removes them."`
+	Start     *string   `json:"start_date,omitempty" desc:"Start day, YYYY-MM-DD. Not after due_date. Empty for none."`
+	DueDate   *string   `json:"due_date,omitempty" desc:"Due day, YYYY-MM-DD. Empty for none."`
+	Labels    *[]string `json:"labels,omitempty" desc:"All its labels, at most 5. An empty list removes them."`
 	Goal      *string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals. Empty for none."`
 }
 
