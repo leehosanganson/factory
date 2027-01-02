@@ -26,6 +26,27 @@ func notebookCallFor(t *testing.T, id, kind, notebook string, args any) notebook
 	return notebookCall{ID: id, Kind: kind, Notebook: notebook, Args: raw}
 }
 
+func TestMoveOversizedFolder(t *testing.T) {
+	root := t.TempDir()
+	f, err := projectsfolder.Open(root, projectsfolder.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.NewNotebookNamed(t.Context(), "plan", "Plan", "blank"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range projectsfolder.DefaultLimits.MaxFiles + 1 {
+		if err := os.WriteFile(filepath.Join(root, "plan/pages", fmt.Sprint(i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	op := notebookCallFor(t, "one", "move_list", "plan", projectsfolder.MoveRequest{})
+	op.move = &projectsfolder.MoveReader{}
+	if res := deliverNow(t.Context(), root, op); res.OK || res.Code != "notebook_too_large" {
+		t.Fatal(res.Code)
+	}
+}
+
 func TestMoveCallsThroughTheFolder(t *testing.T) {
 	root := t.TempDir()
 	folder, err := projectsfolder.Open(root, projectsfolder.DefaultLimits)

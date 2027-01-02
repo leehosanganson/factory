@@ -164,6 +164,9 @@ func runNotebookDelivery(ctx context.Context, root string, call notebookCall, re
 	defer cancel()
 	data, err := runNotebookCall(callCtx, root, call)
 	if err != nil {
+		if (call.Kind == "move_list" || call.Kind == "move_read") && errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			return notebookResult{ID: call.ID, Code: "timeout", Message: notebookTimeoutMessage}
+		}
 		result.Code, result.Message = notebookMessage(err)
 		result.Data = notebookFailureData(err)
 		return result
@@ -220,6 +223,9 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			result, err = call.move.Read(ctx, folder, call.Notebook, q)
 		}
 		if err != nil {
+			if errors.Is(err, projectsfolder.ErrTooLarge) {
+				return nil, projectsfolder.ErrNotebookTooLarge
+			}
 			return nil, err
 		}
 		return json.Marshal(result)

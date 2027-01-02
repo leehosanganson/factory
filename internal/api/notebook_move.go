@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	moveSlow       = "Reading these notes took too long."
 	moveAway       = "The computer with these notes is not connected."
 	moveDuplicate  = "Two computers have a folder with this name. Disconnect one first."
 	moveChanged    = "The notes changed during the move. Nothing was moved. Try again."
@@ -24,22 +25,35 @@ const (
 )
 
 type moveCheck struct {
-	Complete   bool     `json:"complete"`
-	Notes      int      `json:"notes"`
-	Versions   int      `json:"versions"`
-	Pictures   int      `json:"pictures"`
-	Uploads    int      `json:"uploads"`
-	Bytes      int64    `json:"bytes"`
-	ReadMS     int64    `json:"read_ms"`
-	Head       string   `json:"head,omitempty"`
-	SHA256     string   `json:"sha256,omitempty"`
-	Blockers   []string `json:"blockers"`
-	Changed    []string `json:"changed,omitempty"`
-	Other      []string `json:"other,omitempty"`
-	Unreadable []string `json:"unreadable,omitempty"`
-	Skipped    []string `json:"skipped,omitempty"`
-	Waiting    []string `json:"waiting,omitempty"`
-	Reviews    []string `json:"reviews,omitempty"`
+	Complete       bool     `json:"complete"`
+	Notes          int      `json:"notes"`
+	Versions       int      `json:"versions"`
+	Pictures       int      `json:"pictures"`
+	Uploads        int      `json:"uploads"`
+	Bytes          int64    `json:"bytes"`
+	ReadMS         int64    `json:"read_ms"`
+	Head           string   `json:"head,omitempty"`
+	SHA256         string   `json:"sha256,omitempty"`
+	Blockers       []string `json:"blockers"`
+	OtherOmitted   int      `json:"other_omitted,omitempty"`
+	SkippedOmitted int      `json:"skipped_omitted,omitempty"`
+	Changed        []string `json:"changed,omitempty"`
+	Other          []string `json:"other,omitempty"`
+	Unreadable     []string `json:"unreadable,omitempty"`
+	Skipped        []string `json:"skipped,omitempty"`
+	Waiting        []string `json:"waiting,omitempty"`
+	Reviews        []string `json:"reviews,omitempty"`
+}
+
+func moveNames(dst []string, omitted *int, names []string) []string {
+	for _, name := range names {
+		if len(dst) >= 100 || len(name) > 1100 {
+			*omitted++
+			continue
+		}
+		dst = append(dst, name)
+	}
+	return dst
 }
 
 func (m *moveCheck) block(reason string) {
@@ -106,7 +120,11 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 	}
 	jobs, err := h.manager.UnfinishedJobs(ctx)
 	if err != nil {
-		m.block(moveIncomplete)
+		if errors.Is(err, context.DeadlineExceeded) {
+			m.block(moveSlow)
+		} else {
+			m.block(moveIncomplete)
+		}
 		writeJSON(w, http.StatusOK, m)
 		return
 	}
@@ -129,6 +147,9 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 	} else {
 		defer h.notebooks.move.Unlock()
 		reason = m.read(ctx, h, holder, name)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			reason = moveSlow
+		}
 		if reason == "not_found" {
 			writeNotFound(w)
 			return
@@ -145,7 +166,11 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 	}
 	if ctx.Err() != nil {
 		m.Complete = false
-		m.block(moveIncomplete)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			m.block(moveSlow)
+		} else {
+			m.block(moveIncomplete)
+		}
 	}
 	writeJSON(w, http.StatusOK, m)
 }
@@ -192,7 +217,10 @@ func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string,
 	}
 	if err != nil {
 		var failure *notebookCallError
-		if errors.Is(err, errNoNotebookWorker) || errors.Is(err, errNotebookTimeout) {
+		if errors.Is(err, errNotebookTimeout) || errors.Is(err, context.DeadlineExceeded) {
+			return moveSlow
+		}
+		if errors.Is(err, errNoNotebookWorker) {
 			return moveAway
 		}
 		if errors.As(err, &failure) {
@@ -204,7 +232,9 @@ func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string,
 			case "page_changed":
 				return moveChanged
 			case "timeout":
-				return moveAway
+				return moveSlow
+			case "page_too_large", "notebook_too_large":
+				return projectsfolder.MoveLarge
 			case "failed", "unsupported":
 				return moveFailed
 			}
@@ -217,39 +247,63 @@ func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string,
 	return ""
 }
 
+func (owner moveHolder) list(ctx context.Context, h *Handler, name string, q projectsfolder.MoveRequest) (projectsfolder.MoveList, string) {
+	for {
+		var list projectsfolder.MoveList
+		if reason := owner.call(ctx, h, name, "move_list", q, &list); reason != "" {
+			return list, reason
+		}
+		if !list.Pending {
+			if q.Head != "" && list.Head != "" && q.Head != list.Head {
+				return list, moveChanged
+			}
+			return list, ""
+		}
+		if !projectsfolder.ValidVersionID(list.Head) || q.Head != "" && q.Head != list.Head || len(list.Items) != 0 || len(list.Blockers) != 0 {
+			return list, moveIncomplete
+		}
+		q.Head = list.Head
+	}
+}
+
 func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name string) string {
 	var q projectsfolder.MoveRequest
 	notes, pictures := map[string]bool{}, map[string]bool{}
 	sum := sha256.New()
 	for {
-		var list projectsfolder.MoveList
-		if reason := owner.call(ctx, h, name, "move_list", q, &list); reason != "" {
+		list, reason := owner.list(ctx, h, name, q)
+		if reason != "" {
 			return reason
 		}
 		if q.Index == 0 {
-			m.Other, m.Changed, m.Waiting, m.Unreadable = list.Other, list.Changed, list.Waiting, list.Unreadable
+			m.Other = moveNames(nil, &m.OtherOmitted, list.Other)
+			m.Changed, m.Waiting, m.Unreadable = list.Changed, list.Waiting, list.Unreadable
 			if len(list.Blockers) > 16 {
 				return moveIncomplete
 			}
 			for _, reason := range list.Blockers {
 				m.block(reason)
 			}
+			if slices.Contains(list.Blockers, projectsfolder.MoveLarge) {
+				return projectsfolder.MoveLarge
+			}
+			if list.Head == "" && len(list.Blockers) > 0 && list.Blockers[0] != "" {
+				return list.Blockers[0]
+			}
 		}
-		if !projectsfolder.ValidVersionID(list.Head) || q.Head != "" && list.Head != q.Head {
+		if !projectsfolder.ValidVersionID(list.Head) {
 			return moveIncomplete
 		}
 		if list.Items == nil || len(list.Items) > projectsfolder.MovePageSize || list.More && len(list.Items) == 0 || len(list.Skipped) > len(list.Items) {
 			return moveIncomplete
 		}
 		m.Head, q.Head = list.Head, list.Head
-		for _, s := range list.Skipped {
-			if len(s) > 1100 {
-				return moveIncomplete
-			}
-			m.Skipped = append(m.Skipped, s)
-		}
+		m.Skipped = moveNames(m.Skipped, &m.SkippedOmitted, list.Skipped)
 		for _, item := range list.Items {
-			if q.Index >= projectsfolder.MaxMoveItems || ctx.Err() != nil {
+			if q.Index >= projectsfolder.MaxMoveItems {
+				return projectsfolder.MoveLarge
+			}
+			if ctx.Err() != nil {
 				return moveIncomplete
 			}
 			if item.Commit != "" && !projectsfolder.ValidVersionID(item.Commit) {
@@ -288,8 +342,8 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 		}
 	}
 	q.Verify = true
-	var final projectsfolder.MoveList
-	if reason := owner.call(ctx, h, name, "move_list", q, &final); reason != "" {
+	final, reason := owner.list(ctx, h, name, q)
+	if reason != "" {
 		return reason
 	}
 	if !final.Verified || final.Head != m.Head || ctx.Err() != nil || len(final.Blockers) > 16 {
@@ -304,6 +358,13 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 
 func (owner moveHolder) verifyFile(ctx context.Context, h *Handler, name string, q projectsfolder.MoveRequest, item projectsfolder.MoveItem) string {
 	sum := sha256.New()
+	if item.Data != nil {
+		if len(item.Data) != item.Size || len(item.Data) > projectsfolder.MaxPictureReadBytes {
+			return moveChanged
+		}
+		sum.Write(item.Data)
+		q.Offset = len(item.Data)
+	}
 	for q.Offset < item.Size {
 		var piece projectsfolder.MovePiece
 		if reason := owner.call(ctx, h, name, "move_read", q, &piece); reason != "" {

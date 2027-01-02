@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,7 @@ const (
 	MovePageSize   = 64
 	MaxMoveItems   = 20000
 	moveUnreadable = "Factory cannot read these files."
-	moveLarge      = "This notebook is too large to move."
+	MoveLarge      = "This notebook is too large to move."
 	MoveUnfinished = "Finish or cancel the change in progress first."
 )
 
@@ -43,12 +44,14 @@ type MoveItem struct {
 	Skipped bool   `json:"skipped,omitempty"`
 	Size    int    `json:"size"`
 	SHA256  string `json:"sha256,omitempty"`
+	Data    []byte `json:"data,omitempty"`
 	blob    string
 }
 
 type MoveList struct {
 	Head       string     `json:"head"`
 	Items      []MoveItem `json:"items"`
+	Pending    bool       `json:"pending,omitempty"`
 	More       bool       `json:"more"`
 	Verified   bool       `json:"verified,omitempty"`
 	Blockers   []string   `json:"blockers,omitempty"`
@@ -70,6 +73,8 @@ type MoveReader struct {
 	expires   time.Time
 	items     []MoveItem
 	working   map[string]MoveItem
+	tracked   map[string]string
+	scan      *moveScan
 }
 
 func (r *MoveReader) check(ctx context.Context, f *Folder, name string, q MoveRequest) error {
@@ -109,39 +114,107 @@ func (r *MoveReader) List(ctx context.Context, f *Folder, name string, q MoveReq
 	} else if err := r.check(ctx, f, name, q); err != nil {
 		return page, err
 	}
-	page.Head = r.head
 	if q.Verify {
-		if q.Index != len(r.items) {
+		if r.working == nil || q.Index != len(r.items) {
 			return MoveList{}, ErrBadInput
 		}
-		current, err := moveWorking(ctx, r.dir, &page)
-		if err != nil || !maps.Equal(current, r.working) || r.check(ctx, f, name, q) != nil {
-			return MoveList{}, ErrPageChanged
+		if r.scan == nil {
+			r.scan = &moveScan{}
 		}
-		page.Verified = true
-		*r = MoveReader{}
-		return page, nil
+	} else if r.scan != nil && (q.Index != 0 || r.working != nil) {
+		return MoveList{}, ErrBadInput
 	}
-	end := min(len(r.items), q.Index+MovePageSize)
-	page.Items = r.items[q.Index:end]
-	page.More = end < len(r.items)
-	for i := range page.Items {
-		item := &page.Items[i]
-		if item.Removed || item.Commit == "" {
-			continue
-		}
-		data, err := item.read(ctx, r.dir)
-		if errors.Is(err, ErrPageUnsupported) {
-			item.Skipped = true
-			page.Skipped = append(page.Skipped, item.Commit+":"+item.Path)
-			continue
-		}
-		if err != nil {
+	if r.scan != nil {
+		if err := r.scan.advance(ctx, r.dir); err != nil {
 			return MoveList{}, err
 		}
-		item.Size = len(data)
-		item.SHA256 = moveHash(data)
+		if len(r.scan.paths) > 0 {
+			return MoveList{Head: r.head, Pending: true}, nil
+		}
+		page = r.scan.report
+		files := r.scan.files
+		r.scan = nil
+		if q.Verify {
+			if !maps.EqualFunc(files, r.working, func(a, b MoveItem) bool { return a.SHA256 == b.SHA256 && a.Size == b.Size }) || r.check(ctx, f, name, q) != nil {
+				return MoveList{}, ErrPageChanged
+			}
+			page.Head, page.Verified = r.head, true
+			*r = MoveReader{}
+			return page, nil
+		}
+		if slices.Contains(page.Blockers, MoveLarge) {
+			*r = MoveReader{}
+			return page, nil
+		}
+		r.working = files
+		r.addWorking(&page)
+		if len(r.items) > MaxMoveItems {
+			return MoveList{}, ErrTooLarge
+		}
 	}
+	return r.listPage(ctx, q.Index, page)
+}
+
+const moveBatchBytes = 8 << 20
+
+func (r *MoveReader) listPage(ctx context.Context, start int, page MoveList) (MoveList, error) {
+	page.Head = r.head
+	page.Items = []MoveItem{}
+	// Budget encoded bytes (including base64 and escaped paths), not just file sizes.
+	header, _ := json.Marshal(page)
+	remaining := (768 << 10) - len(header)
+	if remaining < 0 {
+		return MoveList{}, ErrTooLarge
+	}
+	read := 0
+	for i := start; i < min(len(r.items), start+MovePageSize) && read < moveBatchBytes; i++ {
+		item := r.items[i]
+		if moveLimit(item.Path) == 0 {
+			item.Skipped = true
+		} else if !item.Removed {
+			data, err := item.read(ctx, r.dir)
+			if item.Commit == "" && err != nil {
+				return MoveList{}, ErrPageChanged
+			}
+			if errors.Is(err, ErrPageUnsupported) {
+				read += moveLimit(item.Path)
+				item.Skipped = true
+			} else if err != nil {
+				return MoveList{}, err
+			} else {
+				read += len(data)
+				hash := moveHash(data)
+				if item.Commit == "" && hash != item.SHA256 {
+					return MoveList{}, ErrPageChanged
+				}
+				item.Size, item.SHA256 = len(data), hash
+				if len(data) <= MaxPictureReadBytes {
+					item.Data = data
+				}
+			}
+		}
+		encoded, _ := json.Marshal(item)
+		size := len(encoded) + 1
+		if item.Skipped {
+			skipped := item.Commit + ":" + item.Path
+			raw, _ := json.Marshal(skipped)
+			size += len(raw) + 16
+			if size <= remaining {
+				page.Skipped = append(page.Skipped, skipped)
+			}
+		}
+		if size > remaining {
+			if i == start {
+				return MoveList{}, ErrTooLarge
+			}
+			break
+		}
+		remaining -= size
+		page.Items = append(page.Items, item)
+		item.Data = nil
+		r.items[i] = item
+	}
+	page.More = start+len(page.Items) < len(r.items)
 	return page, nil
 }
 
@@ -215,7 +288,7 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 		}
 		tracked[path] = fields[2]
 	}
-	status, err := moveGit(ctx, dir, 4<<20, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z")
+	status, err := moveGit(ctx, dir, 4<<20, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z", "--", ".", ":(exclude)pages/", ":(exclude)sources/")
 	if err != nil {
 		return err
 	}
@@ -244,10 +317,30 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 	if err := r.history(ctx, head); err != nil {
 		return err
 	}
-	r.working, err = moveWorking(ctx, dir, page)
-	if err != nil {
-		return err
+	// A combined diff omits a result inherited from one parent. Reconcile
+	// the flattened history with the pinned tree before adding outside edits.
+	last := make(map[string]MoveItem, len(tracked))
+	for path := range tracked {
+		last[path] = MoveItem{Removed: true}
 	}
+	for _, item := range r.items {
+		last[item.Path] = item
+	}
+	for _, path := range slices.Sorted(maps.Keys(last)) {
+		item := last[path]
+		id, present := tracked[path]
+		if present && (item.Removed || id != item.blob) || !present && !item.Removed {
+			r.items = append(r.items, MoveItem{Path: path, Commit: head, blob: id, Removed: !present})
+		}
+	}
+	r.head, r.tracked = head, tracked
+	r.scan = &moveScan{report: *page}
+	return nil
+}
+
+func (r *MoveReader) addWorking(page *MoveList) {
+	tracked := r.tracked
+	r.tracked = nil
 	for _, path := range slices.Sorted(maps.Keys(r.working)) {
 		item := r.working[path]
 		if id, ok := tracked[path]; ok {
@@ -263,11 +356,6 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 			r.items = append(r.items, MoveItem{Path: path, Removed: true})
 		}
 	}
-	if len(r.items) > MaxMoveItems {
-		return ErrTooLarge
-	}
-	r.head = head
-	return nil
 }
 
 // Combined diffs show a merge only where its result differs from all parents. No path filter:
@@ -299,7 +387,10 @@ func (r *MoveReader) history(ctx context.Context, head string) error {
 			continue
 		}
 		mode, id := fields[len(fields)/2-1], fields[len(fields)-2]
-		if !ValidVersionID(id) || len(path) > 1024 {
+		if len(path) > 1024 {
+			return ErrTooLarge
+		}
+		if !ValidVersionID(id) {
 			return ErrUnsupportedLayout
 		}
 		item := MoveItem{Path: path, Commit: commit, blob: id, Removed: mode == "000000"}
@@ -314,56 +405,80 @@ func (r *MoveReader) history(ctx context.Context, head string) error {
 	return nil
 }
 
-func moveWorking(ctx context.Context, dir string, page *MoveList) (map[string]MoveItem, error) {
-	files := map[string]MoveItem{}
-	pages, pictures := 0, 0
-	for _, sub := range []string{"pages", "sources"} {
-		d, err := os.OpenFile(filepath.Join(dir, sub), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			page.Unreadable = append(page.Unreadable, sub)
-			continue
-		}
-		entries, err := d.ReadDir(DefaultLimits.MaxFiles + 1)
-		d.Close()
-		if err != nil && err != io.EOF {
-			return nil, err
-		}
-		if len(entries) > DefaultLimits.MaxFiles {
-			return nil, ErrTooLarge
-		}
-		for _, e := range entries {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			path := sub + "/" + e.Name()
-			if isSaveTemp(e.Name()) || strings.HasPrefix(e.Name(), sourceUploadPrefix) || strings.HasPrefix(e.Name(), pictureUploadPrefix) {
-				if !slices.Contains(page.Blockers, MoveUnfinished) {
-					page.Blockers = append(page.Blockers, MoveUnfinished)
-				}
+// Both passes yield to the serial Worker loop between batches. A single
+// large file may cross the byte budget, but never its own file limit.
+type moveScan struct {
+	paths  []string
+	files  map[string]MoveItem
+	report MoveList
+}
+
+func (s *moveScan) advance(ctx context.Context, dir string) error {
+	page := &s.report
+	if s.files == nil {
+		s.files = map[string]MoveItem{}
+		for _, sub := range []string{"pages", "sources"} {
+			d, err := os.OpenFile(filepath.Join(dir, sub), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			data, err := moveFile(dir, path)
 			if err != nil {
-				page.Unreadable = append(page.Unreadable, path)
+				page.Unreadable = append(page.Unreadable, sub)
 				continue
 			}
-			item := MoveItem{Path: path, Size: len(data), SHA256: moveHash(data)}
-			if sub == "pages" {
-				// Compare with Git's blob ID only to avoid counting unchanged files twice.
-				h := sha1.New()
-				fmt.Fprintf(h, "blob %d\x00", len(data))
-				h.Write(data)
-				item.blob = fmt.Sprintf("%x", h.Sum(nil))
+			entries, err := d.ReadDir(DefaultLimits.MaxFiles + 1)
+			d.Close()
+			if err != nil && err != io.EOF {
+				return err
 			}
-			files[path] = item
-			if ValidPagePath(path) {
-				pages++
-			} else if ValidPicturePath(path) {
-				pictures++
+			if len(entries) > DefaultLimits.MaxFiles {
+				return ErrTooLarge
 			}
+			for _, e := range entries {
+				path := sub + "/" + e.Name()
+				if isSaveTemp(e.Name()) || strings.HasPrefix(e.Name(), sourceUploadPrefix) || strings.HasPrefix(e.Name(), pictureUploadPrefix) {
+					if !slices.Contains(page.Blockers, MoveUnfinished) {
+						page.Blockers = append(page.Blockers, MoveUnfinished)
+					}
+					continue
+				}
+				s.paths = append(s.paths, path)
+			}
+		}
+	}
+	read := 0
+	for len(s.paths) > 0 && read < moveBatchBytes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		path := s.paths[0]
+		s.paths = s.paths[1:]
+		data, err := moveFile(dir, path)
+		if err != nil {
+			page.Unreadable = append(page.Unreadable, path)
+			read += moveLimit(path)
+			continue
+		}
+		read += len(data)
+		item := MoveItem{Path: path, Size: len(data), SHA256: moveHash(data)}
+		if strings.HasPrefix(path, "pages/") {
+			// Compare with Git's blob ID only to avoid counting unchanged files twice.
+			h := sha1.New()
+			fmt.Fprintf(h, "blob %d\x00", len(data))
+			h.Write(data)
+			item.blob = fmt.Sprintf("%x", h.Sum(nil))
+		}
+		s.files[path] = item
+	}
+	if len(s.paths) > 0 {
+		return nil
+	}
+	pages, pictures := 0, 0
+	for path := range s.files {
+		if ValidPagePath(path) {
+			pages++
+		} else if ValidPicturePath(path) {
+			pictures++
 		}
 	}
 	slices.Sort(page.Unreadable)
@@ -371,9 +486,9 @@ func moveWorking(ctx context.Context, dir string, page *MoveList) (map[string]Mo
 		page.Blockers = append(page.Blockers, moveUnreadable)
 	}
 	if pages > MaxNotebookPages || pictures > MaxNotebookPictures {
-		page.Blockers = append(page.Blockers, moveLarge)
+		page.Blockers = append(page.Blockers, MoveLarge)
 	}
-	return files, nil
+	return nil
 }
 
 func moveLimit(path string) int {
@@ -455,8 +570,15 @@ func moveContent(path string, data []byte) ([]byte, error) {
 
 func moveGitLayout(ctx context.Context, dir string) error {
 	root := filepath.Join(dir, ".git")
+	return filepath.WalkDir(root, moveGitEntry(ctx, root))
+}
+
+func moveGitEntry(ctx context.Context, root string) fs.WalkDirFunc {
 	count := 0
-	return filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+	return func(path string, e fs.DirEntry, err error) error {
+		if path != root && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil || e.Type()&os.ModeSymlink != 0 || !e.IsDir() && !e.Type().IsRegular() {
 			return ErrUnsupportedLayout
 		}
@@ -469,7 +591,7 @@ func moveGitLayout(ctx context.Context, dir string) error {
 			return ErrUnsupportedLayout
 		}
 		return ctx.Err()
-	})
+	}
 }
 
 func moveGit(ctx context.Context, dir string, limit int, args ...string) (string, error) {

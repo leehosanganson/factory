@@ -162,8 +162,91 @@ func TestMoveCheckFolder(t *testing.T) {
 	w := <-answered
 	t.Log(w.Body.String())
 	var got moveCheck
-	if json.Unmarshal(w.Body.Bytes(), &got) != nil || w.Code != 200 || !got.Complete || got.Notes != 1 || got.Versions != 2 || got.Pictures != 1 || got.Uploads != 1 || got.Bytes != 44+7+8+(512<<10)+6 || len(got.SHA256) != 64 || reads != 5 {
+	if json.Unmarshal(w.Body.Bytes(), &got) != nil || w.Code != 200 || !got.Complete || got.Notes != 1 || got.Versions != 2 || got.Pictures != 1 || got.Uploads != 1 || got.Bytes != 44+7+8+(512<<10)+6 || len(got.SHA256) != 64 || reads != 2 {
 		t.Fatalf("%d %s (%d reads)", w.Code, w.Body, reads)
+	}
+}
+
+func TestMoveCheckReasons(t *testing.T) {
+	for _, tc := range []struct{ code, reason string }{
+		{"timeout", "Reading these notes took too long."}, {"page_too_large", "This notebook is too large to move."}, {"notebook_too_large", "This notebook is too large to move."},
+		{"", projectsfolder.ErrUnsafeGitConfig.Error()}, {"", projectsfolder.ErrSecretsTracked.Error()}, {"", "Factory cannot move notes from a SHA-256 repository."}, {"", "This notebook is too large to move."},
+	} {
+		t.Run(tc.code+tc.reason, func(t *testing.T) {
+			clock := time.Now()
+			h := notebookTestHandler(t, &clock)
+			h.folders.sync(moveReport("worker-one", "boot-one"))
+			notebookWorkerSync(h)
+			answered := make(chan *httptest.ResponseRecorder, 1)
+			go func() { answered <- operatorRequest(h, "GET", movePath, "") }()
+			call := awaitNotebookCall(t, h)
+			result := notebookResultDTO{ID: call.ID, Code: tc.code}
+			if tc.code == "" {
+				result.OK = true
+				result.Data, _ = json.Marshal(projectsfolder.MoveList{Blockers: []string{tc.reason}})
+			}
+			notebookWorkerSync(h, result)
+			w := <-answered
+			var got moveCheck
+			if json.Unmarshal(w.Body.Bytes(), &got) != nil || w.Code != 200 || got.Complete || len(got.Blockers) != 3 || got.Blockers[2] != tc.reason {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestMoveCheckPending(t *testing.T) {
+	clock := time.Now()
+	h := notebookTestHandler(t, &clock)
+	h.folders.sync(moveReport("worker-one", "boot-one"))
+	notebookWorkerSync(h)
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- operatorRequest(h, "GET", movePath, "") }()
+	head := strings.Repeat("a", 40)
+	for i, list := range []projectsfolder.MoveList{
+		{Head: head, Pending: true}, {Head: head, Items: []projectsfolder.MoveItem{}},
+		{Head: head, Pending: true}, {Head: head, Verified: true},
+	} {
+		call := awaitNotebookCall(t, h)
+		var q projectsfolder.MoveRequest
+		if call.Kind != "move_list" || json.Unmarshal(call.Args, &q) != nil || i > 0 && q.Head != head || q.Verify != (i >= 2) {
+			t.Fatal(call.Kind, q)
+		}
+		raw, _ := json.Marshal(list)
+		notebookWorkerSync(h, notebookResultDTO{ID: call.ID, OK: true, Data: raw})
+	}
+	w := <-answered
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"complete":true`) {
+		t.Fatal(w.Body)
+	}
+}
+
+func TestMoveReportLimits(t *testing.T) {
+	var omitted int
+	var names []string
+	for range 110 {
+		names = moveNames(names, &omitted, []string{strings.Repeat("x", 1101), "short"})
+	}
+	if len(names) != 100 || names[0] != "short" || omitted != 120 {
+		t.Fatalf("%d returned, %d omitted", len(names), omitted)
+	}
+}
+
+func TestMoveCheckInline(t *testing.T) {
+	for _, data := range []string{"ab", "abd"} {
+		clock := time.Now()
+		h := notebookTestHandler(t, &clock)
+		h.folders.sync(moveReport("worker-one", "boot-one"))
+		notebookWorkerSync(h)
+		answered := make(chan *httptest.ResponseRecorder, 1)
+		go func() { answered <- operatorRequest(h, "GET", movePath, "") }()
+		call := awaitNotebookCall(t, h)
+		raw, _ := json.Marshal(projectsfolder.MoveList{Head: strings.Repeat("a", 40), Items: []projectsfolder.MoveItem{{Path: "pages/a.md", Size: 3, SHA256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Data: []byte(data)}}})
+		notebookWorkerSync(h, notebookResultDTO{ID: call.ID, OK: true, Data: raw})
+		w := <-answered
+		if w.Code != 200 || !strings.Contains(w.Body.String(), moveChanged) || !strings.Contains(w.Body.String(), `"complete":false`) {
+			t.Fatal(w.Body)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package projectsfolder
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -138,8 +139,72 @@ func TestMoveHistory(t *testing.T) {
 	}
 }
 
+func TestMoveMergeHead(t *testing.T) {
+	for _, tc := range []struct{ first, second, result string }{
+		{"X", "Y", "X"}, {"Y", "X", "X"}, {"X", "Y", "Y"}, {"Y", "X", "Y"},
+		{"", "Y", "Y"}, {"Y", "", "Y"}, {"", "Y", ""}, {"Y", "", ""},
+	} {
+		t.Run(fmt.Sprintf("%s+%s=%s", tc.first, tc.second, tc.result), func(t *testing.T) {
+			f, name, dir := moveFixture(t)
+			const path = "pages/x.md"
+			save := func(text string) {
+				if text == "" {
+					testGit(t, dir, "rm", path)
+				} else {
+					writeFile(t, filepath.Join(dir, path), text)
+					testGit(t, dir, "add", path)
+				}
+				testGit(t, dir, "commit", "-m", "change")
+			}
+			save("base")
+			testGit(t, dir, "branch", "side")
+			save(tc.first)
+			testGit(t, dir, "checkout", "side")
+			save(tc.second)
+			testGit(t, dir, "checkout", "main")
+			testGit(t, dir, "merge", "--no-commit", "-s", "ours", "side")
+			if tc.result != tc.first {
+				testGit(t, dir, "restore", "--source=side", "--staged", "--worktree", path)
+			}
+			testGit(t, dir, "commit", "-m", "merge")
+			var reader MoveReader
+			list, err := reader.List(t.Context(), f, name, MoveRequest{})
+			if err != nil || len(list.Blockers) != 0 || len(list.Items) < 3 {
+				t.Fatalf("%+v %v", list, err)
+			}
+			last := list.Items[len(list.Items)-1]
+			if last.Path != path || last.Commit == "" || last.Removed != (tc.result == "") || !last.Removed && last.SHA256 != moveHash([]byte(tc.result)) {
+				t.Fatalf("want HEAD %q, got %+v", tc.result, last)
+			}
+		})
+	}
+}
+
+func TestMoveRemovedUnsupported(t *testing.T) {
+	f, name, dir := moveFixture(t)
+	for _, path := range []string{"pages/notes.txt", "pages/sub/a.md"} {
+		writeFile(t, filepath.Join(dir, path), "ignored")
+	}
+	testGit(t, dir, "add", "pages")
+	testGit(t, dir, "commit", "-m", "add")
+	testGit(t, dir, "rm", "-r", "pages")
+	testGit(t, dir, "commit", "-m", "remove")
+	var reader MoveReader
+	list, err := reader.List(t.Context(), f, name, MoveRequest{})
+	if err != nil || len(list.Blockers) != 0 || len(list.Skipped) != 4 || len(list.Items) != 4 || slices.ContainsFunc(list.Items, func(i MoveItem) bool { return !i.Skipped }) {
+		t.Fatalf("%+v %v", list, err)
+	}
+}
+
 func TestMoveProblems(t *testing.T) {
-	for _, problem := range []string{"odd", "link", "history", "unsafe", "old", "secret", "upload", "outside", "large"} {
+	for problem, want := range map[string]string{
+		"odd": moveUnreadable, "link": moveUnreadable,
+		"history": "", "old": "",
+		"unsafe": unsafeGitConfigReason, "secret": ErrSecretsTracked.Error(),
+		"upload": MoveUnfinished, "large": MoveLarge,
+		"outside": "Save or remove your changes to these files first.",
+		"sha256":  "Factory cannot move notes from a SHA-256 repository.",
+	} {
 		t.Run(problem, func(t *testing.T) {
 			f, name, dir := moveFixture(t)
 			page := "pages/plan.md"
@@ -158,6 +223,13 @@ func TestMoveProblems(t *testing.T) {
 				if err := os.Remove(filepath.Join(dir, ".git/objects", head[:2], head[2:])); err != nil {
 					t.Fatal(err)
 				}
+			case "sha256":
+				if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+					t.Fatal(err)
+				}
+				testGit(t, dir, "init", "--object-format=sha256")
+				testGit(t, dir, "add", "-A")
+				testGit(t, dir, "commit", "-m", "sha256")
 			case "unsafe":
 				testGit(t, dir, "config", "core.hooksPath", "bad")
 			case "old":
@@ -181,7 +253,7 @@ func TestMoveProblems(t *testing.T) {
 			var reader MoveReader
 			list, err := reader.List(t.Context(), f, name, MoveRequest{})
 			if problem == "old" {
-				if err != nil || len(list.Blockers) != 0 || len(list.Skipped) != 1 {
+				if err != nil || len(list.Blockers) != 0 || !slices.Equal(list.Skipped, []string{list.Head + ":" + page}) {
 					t.Fatalf("%+v %v", list, err)
 				}
 				return
@@ -189,8 +261,14 @@ func TestMoveProblems(t *testing.T) {
 			if problem == "odd" && !slices.Contains(list.Unreadable, odd) {
 				t.Fatalf("name lost: %+v", list)
 			}
-			if err == nil && len(list.Blockers) == 0 {
-				t.Fatalf("not blocked: %+v", list)
+			if problem == "history" {
+				if err != ErrUnsupportedLayout {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err != nil || !slices.Equal(list.Blockers, []string{want}) {
+				t.Fatalf("want %q, got %v, %v", want, list.Blockers, err)
 			}
 		})
 	}
@@ -224,6 +302,73 @@ func TestMoveWaiting(t *testing.T) {
 	list, err := reader.List(t.Context(), f, name, MoveRequest{})
 	if err != nil || !slices.Equal(list.Waiting, []string{"aaaaaaaa"}) || len(list.Blockers) == 0 {
 		t.Fatalf("%+v %v", list, err)
+	}
+}
+
+func TestMoveDisappearingGitEntry(t *testing.T) {
+	visit := moveGitEntry(t.Context(), ".git")
+	path := ".git/objects/ab"
+	if err := visit(path, nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}); err != nil {
+		t.Fatal(err)
+	}
+	if visit(path, nil, fs.ErrPermission) != ErrUnsupportedLayout || visit(".git", nil, fs.ErrNotExist) != ErrUnsupportedLayout {
+		t.Fatal("ignored missing repository or permission failure")
+	}
+}
+
+func TestMoveInlineBudget(t *testing.T) {
+	f, name, dir := moveFixture(t)
+	for i := range 6 {
+		writeFile(t, filepath.Join(dir, fmt.Sprintf("pages/%d.md", i)), strings.Repeat("a", MaxPageBytes))
+	}
+	var reader MoveReader
+	var q MoveRequest
+	for {
+		list, err := reader.List(t.Context(), f, name, q)
+		raw, _ := json.Marshal(list)
+		if err != nil || len(raw) > 768<<10 || len(list.Items) == 0 {
+			t.Fatalf("page %d bytes, %v", len(raw), err)
+		}
+		for _, item := range list.Items {
+			if len(item.Data) != MaxPageBytes || moveHash(item.Data) != item.SHA256 {
+				t.Fatal("missing or corrupt inline text")
+			}
+		}
+		q.Head = list.Head
+		q.Index += len(list.Items)
+		if !list.More {
+			break
+		}
+	}
+	if q.Index != 6 {
+		t.Fatal(q.Index)
+	}
+}
+
+func TestMoveWorkingBatches(t *testing.T) {
+	f, name, dir := moveFixture(t)
+	for _, path := range []string{"pages/a.png", "pages/b.png"} {
+		writeFile(t, filepath.Join(dir, path), "\x89PNG\r\n\x1a\n"+strings.Repeat("x", 8<<20))
+	}
+	var reader MoveReader
+	var q MoveRequest
+	for _, verify := range []bool{false, true} {
+		q.Verify = verify
+		list, err := reader.List(t.Context(), f, name, q)
+		if err != nil || !list.Pending {
+			t.Fatalf("verify=%v: want another batch: %v", verify, err)
+		}
+		q.Head = list.Head
+		for list.Pending || list.More {
+			list, err = reader.List(t.Context(), f, name, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q.Index += len(list.Items)
+		}
+		if q.Index != 2 || list.Verified != verify {
+			t.Fatalf("%+v %v", q, list)
+		}
 	}
 }
 

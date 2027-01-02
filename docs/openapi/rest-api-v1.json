@@ -1041,9 +1041,11 @@
               "head": {"type": "string"}, "sha256": {"type": "string", "description": "Checksum of the ordered, verified inventory"},
               "blockers": {"type": "array", "items": {"type": "string"}},
               "changed": {"type": "array", "items": {"type": "string"}},
-              "other": {"type": "array", "items": {"type": "string"}, "description": "Tracked files left in the folder"},
+              "other_omitted": {"type": "integer", "description": "Additional entries not shown"},
+              "other": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 1100}, "description": "Tracked files left in the folder"},
               "unreadable": {"type": "array", "items": {"type": "string"}},
-              "skipped": {"type": "array", "items": {"type": "string"}, "description": "Unreadable old versions, commit:path"},
+              "skipped_omitted": {"type": "integer", "description": "Additional entries not shown"},
+              "skipped": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 1100}, "description": "Unreadable old versions, commit:path"},
               "waiting": {"type": "array", "items": {"type": "string"}, "description": "Short IDs of results awaiting review"},
               "reviews": {"type": "array", "items": {"type": "string"}, "description": "Review links for matching retained jobs"}
             }
