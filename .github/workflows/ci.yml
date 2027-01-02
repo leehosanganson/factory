@@ -179,11 +179,11 @@ jobs:
       matrix:
         include:
           # Playwright divides the tests by file name, and the slowest files come first. These weights give each part
-          # about the same work, measured on 2027-01-01. All six parts need the same weights, or tests get lost.
+          # about the same work, measured over 13 runs on 2027-01-02. All six parts need the same weights, or tests get lost.
           - name: Dashboard browser E2E (1 of 6)
             script: test:e2e:main
             args: --shard=1/6
-            weights: &dashboard-weights '489:700:604:622:750:591'
+            weights: &dashboard-weights '538:656:655:534:743:638'
             report: dashboard-1
           - name: Dashboard browser E2E (2 of 6)
             script: test:e2e:main
