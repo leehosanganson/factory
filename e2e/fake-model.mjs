@@ -11,7 +11,10 @@
 //   anything else                          -> "Done. No files changed."
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { requests as sampleRequests, sampleTurn } from './sample-model.mjs';
+import { sampleTurn } from './sample-model.mjs';
+
+// Every request body, over each API.
+const requests = [];
 
 const text = (message) => typeof message?.content === 'string'
   ? message.content
@@ -181,6 +184,7 @@ async function responses(request, response) {
   let body;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    requests.push(body);
   } catch {
     return responsesError(response, 400, 'invalid_json', 'request body is not JSON');
   }
@@ -228,6 +232,7 @@ async function anthropic(request, response) {
   let body;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    requests.push(body);
   } catch {
     return anthropicError(response, 400, 'invalid_request_error', 'request body is not JSON');
   }
@@ -304,6 +309,7 @@ async function gemini(request, response, path) {
   let body;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    requests.push(body);
   } catch {
     return error(400, 'request body is not JSON', 'INVALID_ARGUMENT');
   }
@@ -325,7 +331,7 @@ async function gemini(request, response, path) {
 createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') return response.end('ok');
   // What the agents really got, so the spec can say what was not in it.
-  if (request.method === 'GET' && request.url === '/sample/requests') return response.end(JSON.stringify(sampleRequests));
+  if (request.method === 'GET' && request.url === '/requests') return response.end(JSON.stringify(requests));
   if (request.method === 'POST' && request.url.startsWith('/v1beta/models/')) return gemini(request, response, request.url.split('?')[0]);
   if (request.url.startsWith('/alerts/')) return alert(request, response);
   if (request.method === 'POST' && request.url.startsWith('/v1/messages')) return anthropic(request, response);
@@ -333,7 +339,9 @@ createServer(async (request, response) => {
   if (request.method !== 'POST' || request.url !== '/v1/chat/completions') return response.writeHead(404).end();
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
-  const { messages } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  requests.push(body);
+  const { messages } = body;
   const result = reply(messages);
   console.log(JSON.stringify({ task: text(messages.findLast((message) => message.role === 'user')).slice(-120), reply: result.content ?? 'write tool call' }));
   stream(response, result);

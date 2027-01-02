@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { operator, shot, signIn } from "./helpers";
 
@@ -39,7 +39,11 @@ async function call<T>(page: Page, method: string, path: string, data?: unknown)
   return (await response.json()) as T;
 }
 
-const github = async (page: Page) => (await (await page.request.get(`${fakeGitHub}/inspect`)).json()) as GitHub;
+async function github(page: Page) {
+  const response = await page.request.get(`${fakeGitHub}/inspect`);
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as GitHub;
+}
 
 // Saves the key and model of one agent and waits until its own program has answered through the gateway.
 async function setUpAgent(page: Page, agent: "claude" | "pi") {
@@ -99,28 +103,36 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
   expect(names(lastCheck, true)).toEqual(["Count", "Opening", "Place"]);
   expect(jobs[0].reply).toContain(`Wrote ${file}`);
 
-  // The checks are runs of their own, by the other agent. Its model never saw the builder write anything.
+  // The checks are runs of their own, by the other agent. make e2e-sample looks for the sandbox of each run.
   expect(new Set(jobs.map((job) => job.id)).size).toBe(4);
+  if (process.env.E2E_RUNTIME) writeFileSync(`${process.env.E2E_RUNTIME}/../sample-jobs`, jobs.map((job) => `${job.id}\n`).join(""));
   expect([build, firstCheck, correction, lastCheck].map((step) => step.agent)).toEqual([builder, checker, builder, checker]);
-  const requests = await (await page.request.get(`${fakeModel}/sample/requests`)).text();
-  const conversations = (JSON.parse(requests) as { model: string; messages: unknown[] }[]).map(({ model, messages }) => ({ agent: model === "scripted" ? "pi" : "claude", text: JSON.stringify(messages) }));
+  const requests = await (await page.request.get(`${fakeModel}/requests`)).text();
+  const conversations = (JSON.parse(requests) as { model: string; messages: unknown[] }[]).map(({ model, messages }) => ({ agent: model === "scripted" ? "pi" : "claude", text: JSON.stringify(messages) })).filter(({ text }) => text.includes("Add the sample greeting"));
   const checks = conversations.filter(({ text }) => text.includes("Check the work read-only"));
   expect(new Set(checks.map(({ agent }) => agent))).toEqual(new Set([checker]));
   expect(new Set(conversations.filter((item) => !checks.includes(item)).map(({ agent }) => agent))).toEqual(new Set([builder]));
-  expect(checks.filter(({ text }) => /"name":"write"/i.test(text))).toEqual([]);
+
+  // Each check tried to leave a file. The next build did not find it, and below it is in no branch.
+  const attempts = checks.flatMap(({ text }) => (JSON.parse(text) as { content: { type: string; id: string; input: unknown }[] | string }[]).flatMap(({ content }) => typeof content === "string" ? [] : content))
+    .filter((part) => part.type === "tool_use" && /"(content|command)":/.test(JSON.stringify(part.input)) && JSON.stringify(part.input).includes("checker-note.txt"));
+  expect(new Set(attempts.map((part) => part.id)).size).toBe(2);
+  expect(jobs[2].reply).toContain("The check left no checker-note.txt.");
 
   // Both builds ran in a sandbox and say on which Worker and with which version. A check does not store this yet.
+  const worker = JSON.parse(readFileSync("../workers/standard/worker.json", "utf8")) as { name: string; version: string };
   const versions = readFileSync("../Dockerfile", "utf8").match(/factory\.agents="([^"]+)"/)![1].split(" ").map((item) => item.split("="));
   for (const { run } of [jobs[0], jobs[2]]) {
-    expect(run).toMatchObject({ isolation: "sandbox", program: program[builder], program_version: versions.find(([agent]) => agent === builder)![1] });
-    expect(run.worker_profile).toMatch(/\w/);
-    expect(run.worker_profile_version).toMatch(/\d/);
+    expect(run).toMatchObject({
+      isolation: "sandbox", worker_profile: worker.name, worker_profile_version: worker.version,
+      program: program[builder], program_version: versions.find(([agent]) => agent === builder)![1],
+    });
   }
 
-  // The run got the open decision, and nothing of the limited one.
-  const notes = jobs[0].notes?.map((note) => note.title);
-  expect(notes).toContain("How we greet");
-  expect(notes).not.toContain("Not for everyone");
+  // The first build got the open decision. No run and no request to the model got anything of the limited one.
+  const notes = (job: Job) => job.notes?.map((note) => note.title) ?? [];
+  expect(notes(jobs[0])).toContain("How we greet");
+  expect(jobs.flatMap(notes)).not.toContain("Not for everyone");
   expect(requests).toContain(word);
   expect(requests).not.toContain(privateWord);
   expect(requests).not.toContain("Not for everyone");
@@ -143,8 +155,11 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
   await shot(page, "18-sample-checked");
 
   // No key of the stand-ins is in what people read, in what was published or in what the model was told.
-  const shown = [JSON.stringify(await ticket()), await page.content(), JSON.stringify(waiting), requests].join("\n");
-  for (const secret of secrets) expect(shown.includes(secret), "a stand-in key is in a reply, a page, a file or a prompt").toBe(false);
+  const expectNoKeys = async (published: GitHub) => {
+    const shown = [JSON.stringify(await ticket()), await page.content(), JSON.stringify(published), requests].join("\n");
+    for (const secret of secrets) expect(shown.includes(secret), "a stand-in key is in a reply, a page, a file or a prompt").toBe(false);
+  };
+  await expectNoKeys(waiting);
 
   // The sample project has no tests of its own, so Factory asks once more, and has not merged by then.
   await approve.click();
@@ -155,5 +170,7 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
   const merged = await github(page);
   expect(merged.pull_requests.filter((item) => item.merged).map((item) => item.head)).toEqual([ours[0].head]);
   expect(merged.main).toEqual({ ...before.main, [file]: greeting });
+  await expect(review.getByText("Done", { exact: true }).first()).toBeVisible();
+  await expectNoKeys(merged);
   await shot(page, "19-sample-approved");
 });

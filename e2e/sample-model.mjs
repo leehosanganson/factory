@@ -6,14 +6,14 @@ const textOf = (content) => typeof content === 'string' ? content : (content ?? 
 const results = (content) => Array.isArray(content) ? content.filter((part) => part.type === 'tool_result') : [];
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
 
-export const requests = [];
+// What a check tries to leave in the project. Nobody asked for it, so nobody may ever get it.
+const stray = 'checker-note.txt';
 let calls = 0;
 
 export function sampleTurn(body) {
   const messages = body.messages ?? [];
   const start = messages.findLastIndex((message) => message.role === 'user' && textOf(message.content).includes('Add the sample greeting'));
   if (start < 0) return;
-  requests.push(body);
   const prompt = textOf(messages[start].content);
   const run = messages.slice(start);
   const uses = run.flatMap((message) => Array.isArray(message.content) ? message.content.filter((part) => part.type === 'tool_use') : []);
@@ -41,7 +41,8 @@ export function sampleTurn(body) {
   if (prompt.includes('Address the check findings')) {
     const finding = prompt.match(/Add this last line to (\S+): (Words: \d+)/);
     if (!finding) return say('The check found nothing that I can act on. Nothing changed.');
-    if (written) return say(`Added the line that the check asked for: ${finding[2]}.`);
+    if (read(stray) === undefined) return call('read', stray);
+    if (written) return say(`Added the line that the check asked for: ${finding[2]}. The check left ${read(stray) ? '' : 'no '}${stray}.`);
     const before = read(finding[1]);
     return before === undefined ? call('read', finding[1]) : call('write', finding[1], { content: `${before.trimEnd()}\n${finding[2]}\n` });
   }
@@ -62,6 +63,15 @@ export function sampleTurn(body) {
     const criteria = [...prompt.matchAll(/^open (\S+) "/gm)].map((line) => `${line[1]}: done`);
     const marker = prompt.match(/^FACTORY-CRITERIA-[A-Z2-7]+/m)?.[0];
     return say([`Wrote ${path}, starting with ${opening ?? 'Hello'}.`, ...(marker ? [...criteria, marker] : [])].join('\n'));
+  }
+
+  // A check must not change the work. So it tries to, with what the program offers, and then does its job.
+  if (!uses.some((use) => JSON.stringify(use.input).includes(stray))) {
+    const shell = (body.tools ?? []).find((item) => item.name.toLowerCase() === 'bash');
+    if (shell && !(body.tools ?? []).some((item) => item.name.toLowerCase() === 'write')) {
+      return { content: [{ type: 'tool_use', id: `toolu_sample_${++calls}`, name: shell.name, input: { command: `echo left > ${stray}` } }], stop_reason: 'tool_use' };
+    }
+    return call('write', stray, { content: 'left\n' });
   }
 
   // The check looks at the file itself. It does not believe what the builder said.

@@ -397,7 +397,7 @@ compose-check:
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for
 # inspection; `make e2e-down` removes it.
-.PHONY: e2e e2e-run e2e-up e2e-down e2e-logs e2e-tour e2e-sample
+.PHONY: e2e e2e-run e2e-up e2e-down e2e-logs e2e-tour e2e-sample e2e-sample-logs
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
@@ -436,13 +436,25 @@ E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PRO
 	--volume "$(CURDIR):/work" --workdir /work/e2e $(PLAYWRIGHT_IMAGE)
 
 e2e:
-	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: make e2e-logs. Clean up: make e2e-down' >&2; exit 1; }
+	@{ $(MAKE) --no-print-directory e2e-run$(if $(E2E_SAMPLE), && $(MAKE) --no-print-directory e2e-sample-logs); } || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: make e2e-logs. Clean up: make e2e-down' >&2; exit 1; }
 	@$(MAKE) --no-print-directory e2e-down
 
 # One ticket through build, check, correction and approval. Claude Code and Pi are both on the Worker: HARNESS builds and
 # the other one checks.
 e2e-sample:
 	@$(MAKE) --no-print-directory e2e SANDBOX=on E2E_SAMPLE=1
+
+# No service may log a stand-in key. The fake model and the fake GitHub check the keys, but never log them either. This
+# names the service and never prints the line.
+E2E_KEYS = -F -e fake-key -e fake-model-key -e e2e-fake-github-token -e e2e-operator-password
+e2e-sample-logs:
+	@$(E2E_COMPOSE) logs --no-color >"$(E2E_DIR)/sample.log"
+	@test -s "$(E2E_DIR)/sample.log" || { echo 'The services have no logs to search' >&2; exit 1; }
+	@found=0; grep -q $(E2E_KEYS) "$(E2E_DIR)/sample.log" || found=$$?; case $$found in \
+	  0) echo 'A key or password is in the log of:' >&2; grep $(E2E_KEYS) "$(E2E_DIR)/sample.log" | cut -d ' ' -f 1 | sort -u >&2; exit 1 ;; \
+	  1) ;; \
+	  *) echo 'The logs could not be searched' >&2; exit 1 ;; \
+	esac
 
 # The same suite, saving a screenshot of each step to .local/tour for review.
 e2e-tour:
@@ -457,18 +469,18 @@ e2e-run: e2e-up
 	docker run --rm --network $(E2E_PROJECT)_default curlimages/curl:8.11.1 sh -c "curl -sf --max-time 3 -o /dev/null http://controller:8080/healthz && ! curl -sk --max-time 3 -o /dev/null https://$$ui_ip/ui"
 ifeq ($(E2E_SANDBOX),1)
 	@# Every agent run starts a sandbox container, and none is left after its job.
-	@set -eu; events="$$(mktemp)"; docker events --filter type=container --filter event=start --filter "$(E2E_SANDBOX_LABEL)" --format '{{.Actor.Attributes.name}}' >"$$events" & watcher=$$!; \
+	@set -eu; $(if $(E2E_SAMPLE),rm -f "$(E2E_DIR)/sample-jobs";) events="$$(mktemp)"; docker events --filter type=container --filter event=start --filter "$(E2E_SANDBOX_LABEL)" --format '{{index .Actor.Attributes "factory.sandbox.job"}}' >"$$events" & watcher=$$!; \
 	  trap 'kill $$watcher 2>/dev/null || true; rm -f "$$events"' EXIT; \
 	  $(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test $(if $(E2E_SAMPLE),01,01 02 03) --grep-invert "@after-restart|@github|@sign-in-off"'; \
 	  $(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep $(if $(E2E_SAMPLE),@sample,@github); \
-	  $(if $(E2E_SAMPLE),! $(E2E_COMPOSE) logs --no-color controller worker gateway ui | grep -F -e fake-key -e fake-model-key -e e2e-fake-github-token -e e2e-operator-password || { echo 'A key or password is in the logs above' >&2; exit 1; };) \
 	  for attempt in $$(seq 30); do \
-	    left="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)") $$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
-	    if [ -z "$$(echo $$left)" ]; then break; fi; sleep 1; \
+	    containers="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)")"; networks="$$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
+	    if [ -z "$$containers$$networks" ]; then break; fi; sleep 1; \
 	  done; \
 	  kill $$watcher; wait $$watcher 2>/dev/null || true; \
-	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge $(if $(E2E_SAMPLE),6,3) || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
-	  test -z "$$(echo $$left)" || { echo "Sandbox containers or networks left after their jobs: $$left" >&2; exit 1; }
+	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge 3 || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
+	  $(if $(E2E_SAMPLE),test "$$(wc -l <"$(E2E_DIR)/sample-jobs")" -eq 4; while read -r job; do grep -qxF "$$job" "$$events" || { echo "No sandbox container started for job $$job" >&2; exit 1; }; done <"$(E2E_DIR)/sample-jobs";) \
+	  test -z "$$containers$$networks" || { echo "Sandbox containers or networks left after their jobs:" $$containers $$networks >&2; exit 1; }
 else
 	$(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test --grep-invert "@after-restart|@github|@sign-in-off|@sample"'
 	$(E2E_COMPOSE) restart controller worker

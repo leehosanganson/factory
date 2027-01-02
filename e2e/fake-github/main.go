@@ -5,7 +5,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -165,8 +167,8 @@ func repos(w http.ResponseWriter, r *http.Request) {
 			"permissions":    map[string]bool{"pull": true, "push": true},
 		})
 	case r.URL.Path == prefix+"/pulls" && r.Method == http.MethodGet:
-		head := r.URL.Query().Get("head")
-		writeJSON(w, http.StatusOK, matchingPulls(head))
+		query := r.URL.Query()
+		writeJSON(w, http.StatusOK, matchingPulls(query.Get("head"), cmp.Or(query.Get("state"), "open")))
 	case r.URL.Path == prefix+"/pulls" && r.Method == http.MethodPost:
 		createPull(w, r)
 	case strings.HasPrefix(r.URL.Path, prefix+"/pulls/"):
@@ -183,15 +185,18 @@ func repos(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// matchingPulls answers GitHub's head filter, written as owner:branch.
-func matchingPulls(head string) []map[string]any {
+// matchingPulls answers GitHub's filters: the state, or "all", and the head, written as owner:branch.
+func matchingPulls(head, state string) []map[string]any {
 	_, branch, _ := strings.Cut(head, ":")
 	mu.Lock()
 	defer mu.Unlock()
 	result := []map[string]any{}
 	for _, item := range pulls {
-		if branch == "" || item.Head == branch {
-			result = append(result, pullJSON(item))
+		if branch != "" && item.Head != branch {
+			continue
+		}
+		if found := pullJSON(item); state == "all" || found["state"] == state {
+			result = append(result, found)
 		}
 	}
 	return result
@@ -517,27 +522,40 @@ func inspect(w http.ResponseWriter) {
 	branches := strings.Fields(string(out))
 	mu.Lock()
 	defer mu.Unlock()
+	merged, err := filesAt("main")
 	requests := []map[string]any{}
 	for _, item := range pulls {
-		requests = append(requests, map[string]any{"head": item.Head, "base": item.Base, "title": item.Title, "body": item.Body, "merged": item.MergedAt != nil, "files": filesAt(item.Head)})
+		files, filesErr := filesAt(item.Head)
+		err = errors.Join(err, filesErr)
+		requests = append(requests, map[string]any{"head": item.Head, "base": item.Base, "title": item.Title, "body": item.Body, "merged": item.MergedAt != nil, "files": files})
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"branches":             branches,
-		"main":                 filesAt("main"),
+		"main":                 merged,
 		"pull_requests":        requests,
 		"wrong_token_requests": wrong,
 	})
 }
 
 // filesAt reads every file of a branch, so a spec can see what was published and what was merged.
-func filesAt(branch string) map[string]string {
+func filesAt(branch string) (map[string]string, error) {
 	files := map[string]string{}
-	names, _ := exec.Command("git", "-C", bareRepo(), "ls-tree", "-r", "-z", "--name-only", "refs/heads/"+branch).Output()
+	names, err := exec.Command("git", "-C", bareRepo(), "ls-tree", "-r", "-z", "--name-only", "refs/heads/"+branch).Output()
+	if err != nil {
+		return nil, fmt.Errorf("list the files of %s: %w", branch, err)
+	}
 	for _, name := range strings.FieldsFunc(string(names), func(r rune) bool { return r == 0 }) {
-		content, _ := exec.Command("git", "-C", bareRepo(), "show", "refs/heads/"+branch+":"+name).Output()
+		content, err := exec.Command("git", "-C", bareRepo(), "show", "refs/heads/"+branch+":"+name).Output()
+		if err != nil {
+			return nil, fmt.Errorf("read %s of %s: %w", name, branch, err)
+		}
 		files[name] = string(content)
 	}
-	return files
+	return files, nil
 }
 
 // gitBackend serves smart HTTP through git http-backend. The token was checked already.

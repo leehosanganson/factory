@@ -43,6 +43,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Only this store gives an image built here a digest, which the recorded agent versions need.
       - name: Use Docker's containerd image store
@@ -55,7 +57,9 @@ jobs:
 
       - name: Collect service logs
         if: failure()
-        run: mkdir -p e2e/report && make --no-print-directory e2e-logs > e2e/report/services.log 2>&1 || true
+        run: |
+          mkdir -p e2e/report
+          make --no-print-directory e2e-logs > e2e/report/services.log 2>&1 || echo '::warning::The service logs could not be collected.'
 
       - name: Upload report
         if: failure()
