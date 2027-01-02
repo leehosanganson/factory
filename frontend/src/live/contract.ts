@@ -1,4 +1,4 @@
-// Wire types of the live page editing and delegation contract (docs/roadmap/live-editing-contract.md).
+// Wire types of the live page editing and delegation contract (docs/reference/live-editing.md and docs/reference/live-editing-api.md).
 // This is a target contract: no route serves these yet. `make frontend-check` type-checks every
 // fixture in docs/roadmap/live-editing-fixtures against these types, and the Go types in
 // internal/livepage decode the same fixtures, so both sides fail CI when they drift.

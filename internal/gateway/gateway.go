@@ -6,7 +6,7 @@
 // tunnels to the providers' fixed API hosts, so a sandbox can use its own
 // login over TLS the gateway never reads; see tunnel.go.
 //
-// No job path uses it yet. See docs/roadmap/docker-sandbox-execution.md.
+// See docs/reference/model-gateway.md.
 package gateway
 
 import (

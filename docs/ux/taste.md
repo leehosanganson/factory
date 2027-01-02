@@ -1,6 +1,6 @@
 # Factory taste
 
-How Factory looks. Follow it for every new screen and feature, and whenever you fix a design flaw. How to work (one job per view, words, process, announcements) is in the [UI design skill](../../.agents/skills/ui-design/SKILL.md). Behaviour (lanes, Undo, approval) is in [the feature docs](../features/rest-web-ui.md). Where this file and the code disagree, `frontend/src/styles/base.css` and `frontend/src/styles/buttons.css` are right: fix this file in the same pull request. A change to the direction itself needs the owner's choice from pictures first.
+How Factory looks. Follow it for every new screen and feature, and whenever you fix a design flaw. How to work (one job per view, words, process, announcements) is in the [UI design skill](../../.agents/skills/ui-design/SKILL.md). Behaviour (lanes, Undo, approval) is in [Shared screen behavior](../development/web-app.md#shared-screen-behavior), [Ticket board](../features/board.md) and [Review a ticket](../features/review.md). Where this file and the code disagree, `frontend/src/styles/base.css` and `frontend/src/styles/buttons.css` are right: fix this file in the same pull request. A change to the direction itself needs the owner's choice from pictures first.
 
 **Utilitarian and minimalistic: Linear first, with a small touch of Apple.** The Deep colours, light and dark. A screen is balanced when:
 
@@ -118,9 +118,9 @@ The chosen segment is `--accent` text with a 2px underline and no track; it and 
 - Chat or an "ask the agent" feature of any kind ([product brief](../roadmap/product-brief.md#design-principles)).
 - Code review inside Factory, line by line or file by file; the host reviews the lines.
 - Channels and message threads; a conversation lives on a note or a ticket.
-- Folders people make; assets have a fixed type ([notes](../features/notebooks.md)).
+- Folders people make; assets have a fixed type ([notes](../features/notes.md)).
 - Helper sentences under controls, introductions and instructions.
-- A model picker when making an agent: it starts on the harness default ([web app](../features/rest-web-ui.md)).
+- A model picker when making an agent: it starts on the harness default ([agents](../features/agents.md#an-agents-model)).
 - Settings that do not help the main job, such as an accent colour picker.
 - Treating the phone as a small desktop.
 

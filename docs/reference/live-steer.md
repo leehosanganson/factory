@@ -1,41 +1,86 @@
-# Delivering a [steer note](../features/ticket-comments.md#steer-notes) during a run
+# Comments and live notes API
 
-A Worker polls the authenticated Worker API for pending notes, stops the running turn for a batch, resumes the session with the notes and acknowledges delivery once the new process starts. Sandboxed runs take notes too: the Worker stops one container and continues in another, and it acknowledges the batch once the new container has started. Fence each note durably before sending so a lost acknowledgement or Worker restart cannot repeat it. Fall back to `next_run` when live delivery is known to be impossible. The `next_run` marker means the note is waiting for a claim, not that it has been delivered.
+How comments, replies and notes to a running agent look in the API. [Ticket comments](../features/comments.md) has the rules for people; the [OpenAPI file](../openapi/rest-api-v1.json) has every field.
 
-## Live steer state machine
+## Post a comment
 
-A steer note keeps `delivery` (`next_run`, `delivered`) as today and adds `live_state`, `live_generation` and `live_batch` on the entry. `delivery` stays `next_run` until a claim or a live acknowledgement delivers the note, so no existing reader changes meaning. The `delivery` CHECK constraint is not widened, which avoids rebuilding the SQLite table and its board triggers.
+`POST /v1/threads/{id}/comments` needs one unique `Idempotency-Key`. Repeat the same key and body to get the saved entry, including its `started_job_id`. The same key with another body, target or `stop` gets 409.
 
-States, as stored in `live_state` (NULL means an ordinary note that waits for a claim):
+| Field | Rule |
+| --- | --- |
+| `body` | Required, 1–4,000 characters after trimming; a note to a running Job at most 8,192 bytes |
+| `start` | `false` starts nothing and asks for no reply. A [connected agent](../guides/connected-agents.md) must send `true` to start work |
+| `reply_only` | `true` asks the mentioned agents for a reply and never starts a run; people only, without `start` or `steer_job_id` |
+| `steer_job_id` | The running Job that gets the note; not for connected agents |
+| `stop` | `true` with `steer_job_id` stops that Job and starts a follow-up with this text |
 
-- `waiting`: the note targets a running Job whose current attempt announced `live_notes`. Nothing has been sent. Shown as "Waiting for the agent to read this".
-- `sending`: a Worker took the note in batch `live_batch` under claim generation `live_generation`, before it touched the agent. Shown as "Waiting for the agent to read this". Only that generation can acknowledge it.
-- `live`: the same batch was acknowledged as delivered to the agent. `delivery` is `delivered` and `delivered_job_id` is the Job. Shown as "Seen by the agent".
-- `uncertain`: a `sending` batch was lost, because its generation ended, its Job stopped running, the acknowledgement was refused, or the Job was cancelled while it was in flight. The note waits for the next claim, which delivers it as ordinary context. Shown as "The agent may have missed this. It also goes to the next run."
+```json
+{"body": "Keep both versions.", "steer_job_id": "<running Job ID>"}
+```
 
-Who moves each state:
+| Status | Cause |
+| --- | --- |
+| 400 | Empty or too long body, or fields that do not go together |
+| 403 | You may not steer or stop this Job |
+| 404 | You started the run but no longer hold the ticket and are not an operator |
+| 409 `not_running` | The Job has ended; no follow-up starts |
+| 409 `thread_blocked` | The comment would start a ticket that waits for another |
+| 429 | More than 20 comments in a minute |
+| 503 `agent_unavailable` | No agent can take the work; nothing was saved |
 
-- The store sets `waiting` when a steer note is saved for a Job whose current attempt has the capability. Otherwise the note stays `next_run` with a NULL `live_state`, as today.
-- The Worker moves `waiting` to `sending` by calling take with its attempt handle. The store does this in one transaction that also checks the attempt generation, owner token, lease, Job status, and that no cancellation is requested. Take takes every waiting note of the Job, so notes that arrive together share one interruption. Repeating take while a batch is `sending` for the same generation returns the same batch.
-- The Worker moves `sending` to `live` with an acknowledgement that names the batch. The store refuses an acknowledgement unless the attempt holds that batch in `sending` or `live`, so an acknowledgement for an `uncertain` batch, a batch returned to `next_run`, or a stale generation fails with a conflict. Repeating the acknowledgement of a `live` batch is a no-op.
-- The Worker moves `sending` back to NULL, meaning ordinary `next_run`, when it reports that the batch was not delivered before any agent input was sent. This is the safe fallback. The note keeps its place for the next claim.
-- Take converts a Job's `waiting` notes to ordinary `next_run` (NULL) and returns nothing when the interruption limit is reached. The limit is 3 batches per Job, counted by the highest `live_batch`. The Worker also sends a close request, which converts `waiting` to NULL, before checks or publishing begin. A close that the store cannot record is retried a few times with a growing delay; if it still fails, the Worker logs it, and the notes read as waiting until the Job ends.
-- A non-final take settles first. It returns nothing until the newest waiting note is 5 seconds old, or the oldest is 15 seconds old, so notes that arrive together share one interruption. A final take, sent when the agent's turn has ended, does not wait.
-- A new claim for the same Job (a new generation) converts any `sending` note to `uncertain`, then delivers `next_run` and `uncertain` notes through the ordinary claim, which clears `live_state`. An `uncertain` note reaches the claim prompt with `delivery="may-have-been-seen"` and a sentence telling the agent that an earlier run may already have received it. The field is sent only to Workers that announced `live_notes`; other Workers never receive it.
-- Reads write nothing. A `sending` note whose attempt is gone (its generation changed, its lease expired, or its Job is no longer running) reads as `uncertain`, and a `waiting` note whose Job has no live lease reads as an ordinary `next_run` note. The same rule works with a read-only database role. Finishing an attempt, a claim, a take and a close store the change in their own transactions.
+With `stop`, a queued Job stops at once and a running one when its agent ends. The instruction is `pending` until then. If the Job had already ended, the answer has `already_finished: true` and an idle ticket starts the follow-up immediately. When no follow-up can start, the text becomes a `next_run` note.
 
-Crash points, and what each one guarantees:
+SQLite and PostgreSQL keep comments and instructions across restarts. In memory, only the latest comments up to the record limit stay.
 
-- Crash before take commits: no note is `sending`. Nothing reached the agent. The notes stay `waiting` and the Job's next attempt or the next claim delivers them.
-- Crash after take commits, before the Worker sends: the batch stays `sending` for a dead generation and is read as `uncertain`. It goes to the next claim, labelled, never silently dropped.
-- Crash after the agent received input, before the acknowledgement: the same as above. It can reach the agent twice, but the timeline says it could not be confirmed.
-- Acknowledgement lost: the Worker retries it with the same batch. The first success sets `live`, and the retry is a no-op. If the Job ended first, the store refuses the acknowledgement, and the note is `uncertain`.
-- Worker restart: its lease expires. A running Job is not reclaimed, so its `sending` notes read as `uncertain` as above, and the Job's own finish stores that state.
-- Cancellation: take refuses while cancellation is requested, so a waiting note never starts a batch after a cancel. A batch already sent is `uncertain` after the Job ends. The cancellation still ends the Job. The Job time limit still covers the whole Job, and it is not extended by a note.
-- Completion: take and finish both check the attempt fence in the store's transaction. Whichever commits first wins. If the finish wins, take refuses and the note becomes ordinary `next_run` through the ordinary terminal read.
-- Sandboxed run, crash between two containers: the next run starts from the worktree and session as they are, with the first container's work once Factory has kept it. The batch reads as `uncertain`, as above.
-- Sandboxed run, second container does not start: the Worker reports the batch as not delivered, the note returns to `next_run`, and the Job fails.
-- Sandboxed run, the stopped container's work cannot be kept: the agent starts again in a new container from the last kept worktree, with the original task and every note of the attempt. The batch is acknowledged once that container has started. The attempt takes no more notes, and the result carries a limitation that says so.
-- Two notes close together: they are taken together in one batch, so the agent sees one interruption.
+## Read the discussion
 
-Fallback and limits: a note that cannot go live waits for the next claim, as it does today. Live delivery is never attempted for notebook Jobs or for a Worker without the capability. Pi, Claude, Codex and OpenCode can resume a session, on the Worker's host and in the Docker sandbox. A person's stop and the Job time limit win over a note at any moment, also while a sandboxed run hands back its work. Gemini cannot resume and is excluded.
+`GET /v1/threads/{id}/entries` returns `entries`, `has_more` and `next_cursor`. Send the cursor as `after`; `limit` is 1–100, default 50. Start again from the first page when a cursor is no longer present.
+
+| Field | Meaning |
+| --- | --- |
+| `job_id` | The Job that the comment started |
+| `delivery` | `none`, `next_run`, `pending` (stop instruction), `delivered` or `omitted` (did not fit the [prompt limits](agent-context.md#limits)) |
+| `delivered_job_id` | The Job that received the note |
+| `live_state` | See below |
+| `mentions` | People and agents that the server found in the text |
+| `skipped_replies` | Agents that gave no reply, each with a reason |
+| `reply_state` | `pending`, `done` or `failed`. `created_at` moves to the finish time when a reply ends |
+| `reply_to`, `requested_by` | The comment that asked for a reply, and its author |
+| `steerable_job_id` | The running Job you may steer |
+| `steerable_now` | `true` when a note can reach that Job's agent now |
+
+## States of a live note
+
+`delivery` stays `next_run` until the agent has the note.
+
+| `live_state` | Meaning |
+| --- | --- |
+| absent | An ordinary note; waits for the next run |
+| `waiting` | The running Job can take it, or a Worker is delivering it |
+| `live` | The agent received it |
+| `uncertain` | Delivery could not be confirmed. The next run gets it, marked `may-have-been-seen` |
+
+## Delivery rules
+
+| Rule | Value |
+| --- | --- |
+| Agents that take live notes | Pi, Claude, Codex and OpenCode, on the host and in the Docker sandbox |
+| Never live | Notebook Jobs, Gemini, Workers without `live_notes` |
+| Wait before an interruption | 5 seconds after the newest note, at most 15 after the oldest |
+| Interruptions for one Job | 3; later notes wait for the next run |
+| Time and model budget | Shared by all turns of the Job; a note never extends them |
+
+- Stopping a Job and its time limit always win over a note.
+- Notes close before checks and publishing begin.
+- A note can reach an agent twice after a crash, but is never lost silently.
+
+## Delivery by a Worker
+
+1. The Worker asks for waiting notes about every two seconds. The store gives it a batch for its current attempt only, and marks the notes as being sent.
+2. It stops the agent's turn and starts the same session again with the notes.
+3. It acknowledges the batch after the new process or container has started. Repeating this is safe.
+4. If the agent got no input, the Worker gives the batch back and the notes wait for the next run.
+
+A lost Worker, an ended Job or a new attempt turns an unacknowledged batch into `uncertain`. The store refuses an acknowledgement from an older attempt.
+
+If a second sandbox container does not start, the Job fails and its notes wait. If the first container's work cannot be kept, the agent starts again from the last kept files with the task and all notes, and the Job takes no more.

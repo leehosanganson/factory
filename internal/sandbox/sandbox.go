@@ -3,7 +3,7 @@
 // as a frame that the worker validates as untrusted input.
 //
 // The remote worker uses it when its sandbox is enabled. See
-// docs/roadmap/docker-sandbox-execution.md.
+// docs/development/sandbox.md.
 package sandbox
 
 import (

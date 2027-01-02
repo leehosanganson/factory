@@ -1,5 +1,5 @@
 # Two helpers that read and write the volumes while Factory is stopped. The
-# Controller image has no shell or tar. See docs/features/kubernetes.md.
+# Controller image has no shell or tar. See docs/guides/kubernetes-backup.md.
 apiVersion: v1
 kind: Pod
 metadata:

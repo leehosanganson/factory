@@ -28,4 +28,4 @@ Ordered by [issue #1120](https://github.com/leehosanganson/factory/issues/1120).
 
 ## Options, not commitments
 
-[Managed hosting and LLM service](hosting-and-llm-model.md) depend on demand. [Fleet coordination](fleet-manager-design.md) and [a Kubernetes Pod per job](kubernetes-execution-design.md) are separate design questions; neither is required to [run Factory on Kubernetes](../features/kubernetes.md).
+[Managed hosting and LLM service](hosting-and-llm-model.md) depend on demand. [Fleet coordination](fleet-manager-design.md) and [a Kubernetes Pod per job](kubernetes-execution-design.md) are separate design questions; neither is required to [run Factory on Kubernetes](../guides/kubernetes.md).

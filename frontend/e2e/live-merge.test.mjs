@@ -1,7 +1,7 @@
 // Checks that two people typing in one live page keep every letter where its author typed it, however their changes,
 // the server's answers and its event stream interleave. Each run drives two real LiveSessions (src/live/session.ts),
 // each with a CodeMirror state standing in for its editor, against a small server that follows
-// docs/roadmap/live-editing-contract.md. Time is simulated, so a run takes milliseconds and its seed repeats it exactly.
+// docs/reference/live-editing.md. Time is simulated, so a run takes milliseconds and its seed repeats it exactly.
 // It tests how sessions merge, without the page's editor or React; notebook-two-people.spec.ts tests those in a browser.
 // Run by `make frontend-check`, always with the same seeds. `node frontend/e2e/live-merge.test.mjs SEED` repeats one
 // seed, and LIVE_MERGE_SEED=random (or a number to start from) with LIVE_MERGE_RUNS looks for new failures.

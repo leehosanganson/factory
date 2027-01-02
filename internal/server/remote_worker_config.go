@@ -74,7 +74,7 @@ type RemoteWorkerConfig struct {
 }
 
 // RemoteSandboxConfig is the Worker's Docker sandbox. See
-// docs/roadmap/docker-sandbox-execution.md.
+// docs/reference/docker-sandbox.md.
 type RemoteSandboxConfig struct {
 	Enabled bool `json:"enabled"`
 	// Image is the agent image pinned as name@sha256:<digest> or by its
@@ -93,7 +93,7 @@ type RemoteSandboxConfig struct {
 	// Logins opts an agent adapter into the operator's own login in place of
 	// the gateway's key: the sandbox gets the named variables from the
 	// Worker's environment, where job code can read them. See "Operator
-	// login" in docs/roadmap/docker-sandbox-execution.md.
+	// login" in docs/guides/sandbox-login.md.
 	Logins map[string]RemoteSandboxLogin `json:"logins,omitempty"`
 }
 
@@ -103,7 +103,7 @@ type RemoteSandboxLogin struct {
 	Env []string `json:"env"`
 }
 
-// RemoteHostSandboxConfig is the operator's choice for the host sandbox. See "Host sandbox" in docs/features/rest-worker.md.
+// RemoteHostSandboxConfig is the operator's choice for the host sandbox. See "Host sandbox" in docs/reference/host-sandbox.md.
 type RemoteHostSandboxConfig struct {
 	Enabled bool `json:"enabled"`
 	// ReadOnly lists extra folders the agents may read, such as a shared toolchain. Each must be an absolute path that

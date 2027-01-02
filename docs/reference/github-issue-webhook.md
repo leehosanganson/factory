@@ -32,4 +32,4 @@ The HTTP endpoint only responds through the REST server and has no bearer auth; 
 
 A new delivery for an issue that already has a ticket or a retained standalone issue dispatch returns `202` with `status: ignored`. It does not queue work. The ticket records the source repository and issue number so the GitHub picker can open it. It does not reserve the configured destination name. You can connect the source on the dashboard after a restart. Upgrades link the earliest ticket when older adapters created several; no history is deleted.
 
-A webhook-admitted job records only the issue number, not the source repository, so its pull request does not name the source issue. Jobs the issue poller admits do name it; see [the pull request body](../features/rest-worker.md).
+A webhook-admitted job records only the issue number, not the source repository, so its pull request does not name the source issue. Jobs the issue poller admits do name it; see [the pull request body](worker.md).

@@ -2,7 +2,7 @@
 
 Status: partly built (`execution.mode` configuration compatibility stub only; no Kubernetes executor, gateway, or manifests). Last checked: 2 January 2027.
 
-Proposal to run each job's workflow and verification in separate ephemeral sandboxed Pods. Distinct from the shipped [Kubernetes installation](../features/kubernetes.md) (shared Worker Pod) and [Docker sandbox](../features/docker-sandbox-execution.md).
+Proposal to run each job's workflow and verification in separate ephemeral sandboxed Pods. Distinct from the shipped [Kubernetes installation](../guides/kubernetes.md) (shared Worker Pod) and [Docker sandbox](../reference/docker-sandbox.md).
 
 ## Compatibility stub and goals
 

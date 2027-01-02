@@ -25,7 +25,7 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// Live page limits and timings from docs/roadmap/live-editing-contract.md. Live streams have their own
+// Live page limits and timings from docs/reference/live-editing.md. Live streams have their own
 // cap, separate from the job event stream pool.
 const (
 	liveStreamConcurrency = 256

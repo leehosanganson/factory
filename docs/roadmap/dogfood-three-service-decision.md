@@ -2,7 +2,7 @@
 
 Status: planned. Last checked: 2 January 2027.
 
-Proposal for opt-in automated merge after independent evaluation. Separate from existing [Compose stack](../reference/three-service-compose.md), [Worker adapter](../reference/a2a-pi.md), and manual **Approve** controls in the [web UI](../features/rest-web-ui.md).
+Proposal for opt-in automated merge after independent evaluation. Separate from existing [Compose stack](../reference/three-service-compose.md), [Worker adapter](../reference/a2a-pi.md), and manual **Approve** controls in the [web UI](../features/review.md).
 
 ## Evaluator contract
 

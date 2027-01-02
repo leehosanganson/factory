@@ -21,7 +21,7 @@ A goal groups tickets of one project and counts their progress. A person or an a
 
 ## Progress
 
-Each ticket except a planning ticket counts once, by its [state](rest-server-operations.md#ticket-state).
+Each ticket except a planning ticket counts once, by its [state](../reference/ticket-api.md#states).
 
 | Count | Tickets |
 | --- | --- |
@@ -33,7 +33,7 @@ Each ticket except a planning ticket counts once, by its [state](rest-server-ope
 | `stopped` | Run stopped |
 | `done` | Completed or approved by a person |
 
-A private question counts as `needs_attention` only for the ticket's submitter and owner. Others see `in_progress`. A ticket that [waits for others](thread-model.md#waiting-for-other-tickets) keeps its own state.
+A private question counts as `needs_attention` only for the ticket's submitter and owner. Others see `in_progress`. A ticket that [waits for others](tickets.md#wait-for-other-tickets) keeps its own state.
 
 ## Planning
 

@@ -1,5 +1,5 @@
 // The live page transport: open a page (GET P), its Server-Sent Events stream (GET P/events), and the steps and
-// presence POSTs, as docs/roadmap/live-editing-contract.md describes. It only moves data; live/session.ts decides
+// presence POSTs, as docs/reference/live-editing-api.md describes. It only moves data; live/session.ts decides
 // what to send and when.
 
 import type { CommentReplyRequest, CommentRequest, Delegation, DelegationRequest, ErrorCode, LiveEvent, LiveEventType, PageComment, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse, SuggestionBatchRequest, SuggestionDecisionRequest, SuggestionDecisionResponse } from './contract';

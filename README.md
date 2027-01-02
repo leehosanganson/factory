@@ -71,7 +71,7 @@ Factory does not come with its own AI. Run Claude Code or Pi on your server or a
 
 ## On your phone or iPad
 
-Open Factory in your browser or [install it as an app](docs/features/rest-web-ui.md#install-the-web-app). It fits a phone and an iPad, upright or sideways. Answer a question, approve a result or write a ticket from anywhere that reaches your server.
+Open Factory in your browser or [install it as an app](docs/guides/phone.md). It fits a phone and an iPad, upright or sideways. Answer a question, approve a result or write a ticket from anywhere that reaches your server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/phone-dark.webp">
@@ -80,7 +80,7 @@ Open Factory in your browser or [install it as an app](docs/features/rest-web-ui
 
 ## Try it
 
-You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes. If a command fails, for example because there is already a folder `factory`, the rest does not run. Run them as an ordinary user: as root, [change two numbers first](docs/features/start.md#docker).
+You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes. If a command fails, for example because there is already a folder `factory`, the rest does not run. Run them as an ordinary user: as root, [change two numbers first](docs/guides/start.md#docker).
 
 ```sh
 mkdir factory && cd factory &&
@@ -98,30 +98,30 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.
 
-**Ready to keep it?** [Start with Factory](docs/features/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. [Workers](workers/README.md) compares where your agents can run: the system, sandbox, agents and tools of each. Each setup also has its own full guide:
+**Ready to keep it?** [Start with Factory](docs/guides/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. [Workers](workers/README.md) compares where your agents can run: the system, sandbox, agents and tools of each. Each setup also has its own full guide:
 
 | Where | Guide |
 | --- | --- |
-| A server with Docker, under your own name | [Docker Compose](docs/features/docker-compose.md) |
-| A Kubernetes cluster | [Kubernetes](docs/features/kubernetes.md) |
+| A server with Docker, under your own name | [Docker Compose](docs/guides/docker-compose.md) |
+| A Kubernetes cluster | [Kubernetes](docs/guides/kubernetes.md) |
 | A NixOS machine, without Docker | [NixOS](docs/guides/nixos-server.md) |
 | Agents on another computer, such as a Mac mini | [Add a computer](docs/guides/add-a-computer.md) |
 
-Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/features/rest-web-ui.md#sign-in-with-google-or-github).
+Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/guides/team-sign-in.md).
 
 ## Questions
 
-**Is it ready for daily use?** Factory is young and changes often, and there is no numbered release yet. The commands above run the newest build, `dev`. For one that changes only once a day, set `FACTORY_VERSION=nightly` in `.env`. [Back up](docs/features/docker-compose.md#back-up) anything important.
+**Is it ready for daily use?** Factory is young and changes often, and there is no numbered release yet. The commands above run the newest build, `dev`. For one that changes only once a day, set `FACTORY_VERSION=nightly` in `.env`. [Back up](docs/guides/docker-compose.md#back-up) anything important.
 
 **Where does my data go?** Your server stores your projects. The computer running an agent gets a copy of the work. The agent sends task details to the AI service you chose.
 
 **What does it cost?** Factory costs nothing. You pay your AI service for what your agents use, and for a server if you rent one.
 
-**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/features/rest-worker.md#private-copies) for you to download.
+**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/reference/project-connections.md#github) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/reference/publishing.md#private-copies) for you to download.
 
-**Can agents do harm?** Yes. The setup above isolates each agent in a container, but Factory controls Docker. Invite only people you trust. Factory [checks for secrets](docs/features/rest-worker.md#secret-check-before-sending) before sending changes to GitHub or GitLab. It can miss things and does not check ticket replies.
+**Can agents do harm?** Yes. The setup above isolates each agent in a container, but Factory controls Docker. Invite only people you trust. Factory [checks for secrets](docs/reference/publishing.md#secret-check-before-sending) before sending changes to GitHub or GitLab. It can miss things and does not check ticket replies.
 
-**Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they [run directly on a computer you own](docs/features/rest-worker.md#use-your-own-agent-setup), without a sandbox. In a sandbox, or in the containers from the commands above, they start without them.
+**Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they [run directly on a computer you own](docs/reference/agent-adapters.md#use-your-own-agent-setup), without a sandbox. In a sandbox, or in the containers from the commands above, they start without them.
 
 **Can an agent manage Factory for me?** Yes. [Connect the one on your computer](docs/guides/connected-agents.md), and it can write tickets and keep projects, goals and the calendar in order.
 

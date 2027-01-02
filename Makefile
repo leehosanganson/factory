@@ -197,7 +197,7 @@ EXPORT_ROOT_CERT = cert=.local/factory-runtime/factory-root-ca.crt; src=ui:/data
 	if tmp="$$(mktemp "$$cert.XXXXXX")" && $(COMPOSE) cp "$$src" "$$tmp" && chmod 600 "$$tmp" && mv -f "$$tmp" "$$cert"; then \
 	    printf 'Root certificate: %s\n' "$$cert"; \
 	else rm -f "$$tmp"; printf 'Could not export the certificate. Run: docker compose cp %s %s\n' "$$src" "$$cert"; fi; \
-	printf 'To trust the certificate, see docs/features/compose-local-control-plane.md$(HASH)trust-the-certificate\n'
+	printf 'To trust the certificate, see docs/guides/share-factory.md$(HASH)trust-the-certificate\n'
 # A shared Factory keeps its own name in the address on later plain starts.
 PRINT_ADDRESS = name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^\(export \)*FACTORY_UI_HOSTNAME=//p' .env | tail -n 1)}"; \
 	port="$${FACTORY_UI_PORT:-$$(sed -n 's/^\(export \)*FACTORY_UI_PORT=//p' .env | tail -n 1)}"; \
@@ -240,7 +240,7 @@ ifeq ($(SANDBOX_LEGACY),1)
 	@printf '\nThis stack runs agents inside the Worker, with no sandbox. `make up SANDBOX=on` switches it.\n'
 endif
 ifeq ($(SANDBOX_MODE)$(filter claude,$(HARNESS)),1claude)
-	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in Factory under Users > Agents, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/roadmap/docker-sandbox-execution.md#operator-login); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
+	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in Factory under Users > Agents, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/guides/sandbox-login.md); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
 endif
 
 watch:

@@ -23,7 +23,7 @@ Dashed components are stateless; blue components hold durable state; numbers lin
 
 | Dimension | Docker Compose (one host) | NixOS (one host) | Kubernetes |
 | --- | --- | --- | --- |
-| Guide | [Docker Compose](../features/docker-compose.md) | [NixOS](../guides/nixos-server.md) | [Kubernetes](../features/kubernetes.md) |
+| Guide | [Docker Compose](../guides/docker-compose.md) | [NixOS](../guides/nixos-server.md) | [Kubernetes](../guides/kubernetes.md) |
 | Runtime | Container | Systemd service | Pod |
 | Database | Local container | Local service | In-cluster or external PostgreSQL |
 | File store | Folder or S3 | Folder or S3 | S3 (or PVC for small installs) |

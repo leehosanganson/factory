@@ -23,17 +23,17 @@ To see your versions, run for example `claude --version` and `git --version` as 
 - **Your whole network**, also services that listen only on this computer.
 - All processor time, memory and disk space that the Worker's user may use.
 
-It cannot see your other projects, your home folder or the Worker's secret. [The full list](../../docs/features/rest-worker.md#host-sandbox) has the exceptions.
+It cannot see your other projects, your home folder or the Worker's secret. [The full list](../../docs/reference/host-sandbox.md) has the exceptions.
 
 **Without the sandbox**, an agent can also read and change everything that the Worker's user can, such as other projects, logins and the Worker's secret.
 
 `factory worker install` turns the sandbox on. With NixOS or a settings file of your own it is off until you turn it on.
 
-You cannot [limit a project to some people](../../docs/guides/server-install.md#limiting-who-can-open-a-project) while this Worker is connected, because that needs the Docker sandbox on every Worker. This sandbox does not count.
+You cannot [limit a project to some people](../../docs/reference/project-access.md) while this Worker is connected, because that needs the Docker sandbox on every Worker. This sandbox does not count.
 
 ## Set it up
 
 1. Install `git`, bubblewrap and at least one agent.
-2. Choose your guide. For the computer of your Docker server, it is [This Linux computer](../../docs/guides/add-a-computer.md#this-linux-computer). For another one, it is [Another computer](../../docs/guides/add-a-computer.md#another-computer), also when that one [uses NixOS](../../docs/guides/nix-worker.md#nixos-server).
-3. [Turn on the host sandbox](../../docs/guides/add-a-computer.md#turn-on-the-host-sandbox), if your guide has not done it.
+2. Choose your guide. For the computer of your Docker server, it is [This Linux computer](../../docs/guides/docker-host-worker.md). For another one, it is [Another computer](../../docs/guides/add-a-computer.md#another-computer), also when that one [uses NixOS](../../docs/guides/nix-worker.md#configure).
+3. [Turn on the host sandbox](../../docs/guides/host-sandbox.md), if your guide has not done it.
 4. Look for the computer in **Settings → Compute**.

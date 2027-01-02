@@ -101,7 +101,7 @@ type DockerConfig struct {
 }
 
 // Docker runs each attempt in a fresh, locked-down container through the
-// docker CLI. See docs/roadmap/docker-sandbox-execution.md for the flags.
+// docker CLI. See docs/development/sandbox.md for the isolation rules.
 type Docker struct {
 	cfg DockerConfig
 }

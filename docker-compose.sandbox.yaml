@@ -2,8 +2,8 @@
 # job's agent in its own locked-down container through the host's Docker
 # socket, and the agent reaches models only through the gateway, which holds
 # the keys saved in the Controller. `factory compose init --sandbox-image`
-# writes the gateway config and the FACTORY_* values below. See "Run agents in
-# a sandbox" in docs/features/compose-local-control-plane.md.
+# writes the gateway config and the FACTORY_* values below. See
+# docs/guides/checkout-sandbox.md.
 services:
   gateway:
     image: ${FACTORY_CONTROLLER_IMAGE:-factory-controller:local}
