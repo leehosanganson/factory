@@ -150,3 +150,44 @@ func TestPostgresTaskRunQuestion(t *testing.T) {
 		t.Fatalf("lost question: %s", snap.Thread.Status)
 	}
 }
+
+func TestPostgresTaskRunRights(t *testing.T) {
+	s, b := taskRunBook(t)
+	person := "carol"
+	text := "choose"
+	b.try("alice", TaskChange{Do: TaskAdd, Text: &text, Person: &person}, nil)
+	b.agentTask("build", "builder", nil)
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	page, err := s.ListNotificationsForPrincipal(t.Context(), person, OpenProjects{All: true}, 0, 10)
+	must(t, err)
+	if len(page.Notifications) != 1 {
+		t.Errorf("got %d notices", len(page.Notifications))
+	}
+	b.try(person, TaskChange{Do: TaskComplete, ID: b.task(text).ID, Revision: 1, Own: true}, nil)
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) > 0 {
+		t.Fatal("started for a reader")
+	}
+	var wait string
+	must(t, s.db.QueryRow("SELECT tasks_wait FROM factory_threads WHERE id=$1", b.id).Scan(&wait))
+	if wait == "" {
+		t.Fatal("no explanation")
+	}
+	b.try("bob", TaskChange{Do: "start"}, nil)
+	c := b.claim("worker", "builder", "take")
+	if c.Job.Submitter != "bob" {
+		t.Fatal("wrong submitter")
+	}
+}
+func TestPostgresTaskRunLostAccess(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("build", "builder", nil)
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	s.SetProjectPeople(ProjectPeople{IsEnabled: func(id string) bool { return id != "alice" }, IsAdmin: func(string) bool { return false }})
+	_, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "take", "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	if err != ErrNoQueuedJobs {
+		t.Fatalf("access lost: %v", err)
+	}
+}

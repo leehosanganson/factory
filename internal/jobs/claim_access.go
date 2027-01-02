@@ -36,6 +36,19 @@ func (p *projectAdmin) nextRun(ctx context.Context, tx *sql.Tx, store runRefuser
 			}
 			rule = &read
 		}
+		if _, ok := store.(*PostgresStore); ok {
+			allowed, err := taskClaimAllowed(ctx, tx, rule, id)
+			if err != nil {
+				return "", err
+			}
+			if !allowed {
+				if err := store.refuseRunTx(ctx, tx, id); err != nil {
+					return "", err
+				}
+				after = sequence
+				continue
+			}
+		}
 		if rule.access.AllOpen {
 			return id, nil
 		}

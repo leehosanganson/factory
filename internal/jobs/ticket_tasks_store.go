@@ -214,7 +214,7 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 			if len(list.Tasks) == 0 {
 				return ErrInvalidTransition
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_started_by=$2,tasks_stopped=false WHERE id=$1`, id, actor); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_started_by=$2,tasks_stopped=false,tasks_wait='' WHERE id=$1`, id, actor); err != nil {
 				return err
 			}
 		}
@@ -226,7 +226,7 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 		if err := s.cancelChangedTask(ctx, tx, id, change, list.Tasks); err != nil {
 			return err
 		}
-		return s.advanceTasks(ctx, tx, id, list.Tasks)
+		return s.advanceTasks(ctx, tx, id, list.Tasks, actor)
 	})
 	return list, err
 }

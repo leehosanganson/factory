@@ -9,24 +9,36 @@ import (
 
 // Both admission and the ticket are locked. Each revision gets at most one
 // attempt: a failed run or a question must not become an automatic retry.
-func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string, tasks []TicketTask) error {
-	var starter string
-	err := tx.QueryRowContext(ctx, `SELECT tasks_started_by FROM factory_threads WHERE id=$1 AND NOT tasks_stopped AND completed_at IS NULL`, id).Scan(&starter)
+func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string, tasks []TicketTask, actor string) error {
+	var starter, owner, submitter string
+	err := tx.QueryRowContext(ctx, `SELECT tasks_started_by,COALESCE(owner,''),submitter FROM factory_threads WHERE id=$1 AND NOT tasks_stopped AND completed_at IS NULL`, id).Scan(&starter, &owner, &submitter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil || starter == "" {
 		return err
 	}
+	blocked, err := blockedTx(ctx, tx, id)
+	if err != nil || blocked {
+		return err
+	}
+	rule, open, err := s.threadReader(ctx, tx, id, true)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if task.Person != "" && task.State == TaskOpen && len(openWaits(tasks, task)) == 0 && open(task.Person) {
+			if err := notifyReadyTask(ctx, tx, id, task); err != nil {
+				return err
+			}
+		}
+	}
 	var busy bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id LEFT JOIN factory_job_provider_attempts p ON p.job_id=j.id
  WHERE m.thread_id=$1 AND (j.status IN ('queued','running') OR p.attempt_json::jsonb->>'uncertain'='true' AND NOT EXISTS(SELECT FROM factory_job_provider_outcomes WHERE job_id=j.id)))`, id).Scan(&busy); err != nil || busy {
 		return err
 	}
-	blocked, err := blockedTx(ctx, tx, id)
-	if err != nil || blocked {
-		return err
-	}
+
 	var closed bool
 	err = tx.QueryRowContext(ctx, `SELECT g.closed_at IS NOT NULL FROM factory_goal_threads m JOIN factory_goals g ON g.id=m.goal_id WHERE m.thread_id=$1 FOR SHARE OF g`, id).Scan(&closed)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -45,6 +57,10 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 		}
 		if ran {
 			continue
+		}
+		if !open(starter) || !rule.people.mayStart(starter, submitter, owner) || actor != "" && (!open(actor) || !rule.people.mayStart(actor, submitter, owner)) {
+			_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_stopped=true,tasks_wait='A person who can start agents must start these tasks.' WHERE id=$1`, id)
+			return err
 		}
 		current, err := s.threadMembersTx(ctx, tx, id, "")
 		if err != nil {
@@ -84,7 +100,7 @@ func (s *PostgresStore) finishTask(ctx context.Context, tx *sql.Tx, id, job stri
 	if err != nil {
 		return err
 	}
-	return s.advanceTasks(ctx, tx, id, tasks)
+	return s.advanceTasks(ctx, tx, id, tasks, "")
 }
 
 // A late finish cannot satisfy a task reopened or changed since admission.
@@ -119,4 +135,25 @@ func (s *PostgresStore) cancelChangedTask(ctx context.Context, tx *sql.Tx, id st
 		_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET revision=revision+1 WHERE id=$1`, task)
 	}
 	return err
+}
+
+func notifyReadyTask(ctx context.Context, tx *sql.Tx, id string, task TicketTask) error {
+	_, err := tx.ExecContext(ctx, `WITH ready AS (
+ UPDATE factory_ticket_tasks SET notified=revision WHERE id=$1 AND notified<>revision RETURNING person
+ ), cycle AS (
+ UPDATE factory_threads SET done_cycle=done_cycle+1 WHERE id=$2 AND EXISTS(SELECT FROM ready) RETURNING done_cycle
+ ) INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) SELECT $2,done_cycle,person,'needs_answer' FROM ready,cycle`, task.ID, id)
+	return err
+}
+
+func taskClaimAllowed(ctx context.Context, tx *sql.Tx, rule *projectRule, job string) (bool, error) {
+	var starter, submitter, owner string
+	err := tx.QueryRowContext(ctx, `SELECT j.submitter,t.submitter,COALESCE(t.owner,'') FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id WHERE r.job_id=$1`, job).Scan(&starter, &submitter, &owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return rule.people.mayStart(starter, submitter, owner), nil
 }
