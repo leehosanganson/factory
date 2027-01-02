@@ -35,12 +35,13 @@ var (
 )
 
 type pull struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-	Head   string `json:"head"`
-	Base   string `json:"base"`
-	Body   string `json:"body"`
-	SHA    string `json:"sha"`
+	Number   int        `json:"number"`
+	Title    string     `json:"title"`
+	Head     string     `json:"head"`
+	Base     string     `json:"base"`
+	Body     string     `json:"body"`
+	SHA      string     `json:"sha"`
+	MergedAt *time.Time `json:"merged_at"`
 }
 
 func envOr(name, fallback string) string {
@@ -168,6 +169,13 @@ func repos(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, matchingPulls(head))
 	case r.URL.Path == prefix+"/pulls" && r.Method == http.MethodPost:
 		createPull(w, r)
+	case strings.HasPrefix(r.URL.Path, prefix+"/pulls/"):
+		onePull(w, r, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/pulls/"), "/"))
+	case strings.HasPrefix(r.URL.Path, prefix+"/compare/") && r.Method == http.MethodGet:
+		compare(w, strings.TrimPrefix(r.URL.Path, prefix+"/compare/"))
+	case r.URL.Path == prefix+"/branches/main" && r.Method == http.MethodGet:
+		// Without branch protection there are no required checks to wait for.
+		writeJSON(w, http.StatusOK, map[string]any{"name": "main", "protected": false})
 	case strings.HasPrefix(r.URL.Path, prefix+"/issues"):
 		issues(w, r, prefix+"/issues")
 	default:
@@ -190,15 +198,92 @@ func matchingPulls(head string) []map[string]any {
 }
 
 func pullJSON(item pull) map[string]any {
-	return map[string]any{
-		"number":   item.Number,
-		"state":    "open",
-		"title":    item.Title,
-		"body":     item.Body,
-		"html_url": fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repoName, item.Number),
-		"head":     map[string]any{"ref": item.Head, "sha": item.SHA},
-		"base":     map[string]any{"ref": item.Base, "repo": map[string]string{"full_name": owner + "/" + repoName}},
+	repo := map[string]string{"full_name": owner + "/" + repoName}
+	sha, state := item.SHA, "open"
+	if item.MergedAt != nil {
+		state = "closed"
+	} else if moved, err := refSHA(item.Head); err == nil {
+		// An open pull request follows its branch.
+		sha = moved
 	}
+	base, _ := refSHA(item.Base)
+	return map[string]any{
+		"number":    item.Number,
+		"state":     state,
+		"merged":    item.MergedAt != nil,
+		"merged_at": item.MergedAt,
+		"mergeable": true,
+		"title":     item.Title,
+		"body":      item.Body,
+		"html_url":  fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repoName, item.Number),
+		"head":      map[string]any{"ref": item.Head, "sha": sha, "repo": repo},
+		"base":      map[string]any{"ref": item.Base, "sha": base, "repo": repo},
+	}
+}
+
+// onePull serves what a correction and an approval need: the pull request, its new text, its reviews (always none) and the merge.
+func onePull(w http.ResponseWriter, r *http.Request, parts []string) {
+	mu.Lock()
+	defer mu.Unlock()
+	number, err := strconv.Atoi(parts[0])
+	if err != nil || number < 1 || number > len(pulls) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	item := &pulls[number-1]
+	switch action := strings.Join(parts[1:], "/"); {
+	case action == "" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, pullJSON(*item))
+	case action == "" && r.Method == http.MethodPatch:
+		// Only the fields that are sent change, so the stored text is the start.
+		request := struct{ Title, Body *string }{&item.Title, &item.Body}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "invalid body"})
+			return
+		}
+		writeJSON(w, http.StatusOK, pullJSON(*item))
+	case action == "reviews" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, []any{})
+	case action == "merge" && r.Method == http.MethodPut:
+		mergePull(w, r, item)
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+	}
+}
+
+// mergePull moves the base to the head, and refuses a head that is not the one the caller checked, as GitHub does.
+func mergePull(w http.ResponseWriter, r *http.Request, item *pull) {
+	var request struct {
+		SHA string `json:"sha"`
+	}
+	head, err := refSHA(item.Head)
+	if json.NewDecoder(r.Body).Decode(&request) != nil || err != nil || item.MergedAt != nil {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"message": "Pull Request is not mergeable"})
+		return
+	}
+	if request.SHA != "" && request.SHA != head {
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Head branch was modified. Review and try the merge again."})
+		return
+	}
+	if out, err := exec.Command("git", "-C", bareRepo(), "update-ref", "refs/heads/"+item.Base, head).CombinedOutput(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": string(out)})
+		return
+	}
+	now := time.Now().UTC()
+	item.SHA, item.MergedAt = head, &now
+	writeJSON(w, http.StatusOK, map[string]any{"merged": true, "sha": head})
+}
+
+// compare says how many commits the head lacks. Factory reads the files only when there are some.
+func compare(w http.ResponseWriter, span string) {
+	base, head, found := strings.Cut(span, "...")
+	out, err := exec.Command("git", "-C", bareRepo(), "rev-list", "--count", "--end-of-options", head+".."+base).Output()
+	behind, convErr := strconv.Atoi(strings.TrimSpace(string(out)))
+	if !found || err != nil || convErr != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"behind_by": behind, "files": []any{}})
 }
 
 func createPull(w http.ResponseWriter, r *http.Request) {
@@ -432,15 +517,27 @@ func inspect(w http.ResponseWriter) {
 	branches := strings.Fields(string(out))
 	mu.Lock()
 	defer mu.Unlock()
-	requests := []map[string]string{}
+	requests := []map[string]any{}
 	for _, item := range pulls {
-		requests = append(requests, map[string]string{"head": item.Head, "base": item.Base, "title": item.Title})
+		requests = append(requests, map[string]any{"head": item.Head, "base": item.Base, "title": item.Title, "body": item.Body, "merged": item.MergedAt != nil, "files": filesAt(item.Head)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"branches":             branches,
+		"main":                 filesAt("main"),
 		"pull_requests":        requests,
 		"wrong_token_requests": wrong,
 	})
+}
+
+// filesAt reads every file of a branch, so a spec can see what was published and what was merged.
+func filesAt(branch string) map[string]string {
+	files := map[string]string{}
+	names, _ := exec.Command("git", "-C", bareRepo(), "ls-tree", "-r", "-z", "--name-only", "refs/heads/"+branch).Output()
+	for _, name := range strings.FieldsFunc(string(names), func(r rune) bool { return r == 0 }) {
+		content, _ := exec.Command("git", "-C", bareRepo(), "show", "refs/heads/"+branch+":"+name).Output()
+		files[name] = string(content)
+	}
+	return files
 }
 
 // gitBackend serves smart HTTP through git http-backend. The token was checked already.

@@ -7,9 +7,11 @@
 //   "Reply only OK."                       -> "OK" (the Worker readiness check)
 //   'create FILE containing "TEXT"'        -> the agent's write tool, then "Created FILE."
 //   "what did you create?"                 -> recalls the file from earlier turns
+//   "Add the sample greeting"              -> sample-model.mjs, over the Anthropic API only
 //   anything else                          -> "Done. No files changed."
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
+import { requests as sampleRequests, sampleTurn } from './sample-model.mjs';
 
 const text = (message) => typeof message?.content === 'string'
   ? message.content
@@ -75,6 +77,8 @@ const writeTool = (tools) => tools.find((tool) => tool.name === 'Write')
   ?? tools.find((tool) => ['file_path', 'content'].every((key) => key in (tool.input_schema?.properties ?? {})));
 
 function anthropicTurn(body) {
+  const sample = sampleTurn(body);
+  if (sample) return sample;
   const messages = body.messages ?? [];
   const last = messages.at(-1);
   const result = Array.isArray(last?.content) ? last.content.find((part) => part.type === 'tool_result') : undefined;
@@ -320,6 +324,8 @@ async function gemini(request, response, path) {
 
 createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') return response.end('ok');
+  // What the agents really got, so the spec can say what was not in it.
+  if (request.method === 'GET' && request.url === '/sample/requests') return response.end(JSON.stringify(sampleRequests));
   if (request.method === 'POST' && request.url.startsWith('/v1beta/models/')) return gemini(request, response, request.url.split('?')[0]);
   if (request.url.startsWith('/alerts/')) return alert(request, response);
   if (request.method === 'POST' && request.url.startsWith('/v1/messages')) return anthropic(request, response);

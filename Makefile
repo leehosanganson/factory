@@ -397,7 +397,7 @@ compose-check:
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for
 # inspection; `make e2e-down` removes it.
-.PHONY: e2e e2e-run e2e-up e2e-down e2e-logs e2e-tour
+.PHONY: e2e e2e-run e2e-up e2e-down e2e-logs e2e-tour e2e-sample
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
@@ -409,7 +409,15 @@ E2E_RECORDED_SANDBOX = $(filter 1,$(call sandbox_recorded,$(E2E_DIR)/.env))
 E2E_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' $(E2E_DIR)/.env 2>/dev/null | tail -n 1)
 E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml$(if $(filter 1,$(E2E_SANDBOX)), -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml)
 # Its own tag, so rebuilding it never replaces the image another stack pinned.
-E2E_SANDBOX_IMAGE = factory-sandbox-agent-e2e:local
+E2E_SANDBOX_IMAGE = $(if $(E2E_SAMPLE),$(E2E_SAMPLE_IMAGE),factory-sandbox-agent-e2e:local)
+# Factory believes the agent versions of an image only under its published name. This one is built here from the same
+# Dockerfile, so a run of the sample feature can record them.
+E2E_SAMPLE_IMAGE = ghcr.io/leehosanganson/factory-sandbox-agent:e2e-sample
+# Which agents are on the Worker. The sample feature needs both.
+E2E_HARNESSES = $(HARNESS)
+ifdef E2E_SAMPLE
+E2E_HARNESSES = claude,pi
+endif
 # The sandboxed stack's Worker labels its sandbox containers and networks with its ID.
 E2E_SANDBOX_LABEL = label=factory.sandbox.worker=$$(sed -n 's/^ *"worker_id": "\(.*\)",*$$/\1/p' $(E2E_DIR)/runtime/worker/remote-worker.json)
 # Most specs exercise account setup and sign-in; @sign-in-off runs last with the Compose default.
@@ -431,6 +439,11 @@ e2e:
 	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: make e2e-logs. Clean up: make e2e-down' >&2; exit 1; }
 	@$(MAKE) --no-print-directory e2e-down
 
+# One ticket through build, check, correction and approval. Claude Code and Pi are both on the Worker: HARNESS builds and
+# the other one checks.
+e2e-sample:
+	@$(MAKE) --no-print-directory e2e SANDBOX=on E2E_SAMPLE=1
+
 # The same suite, saving a screenshot of each step to .local/tour for review.
 e2e-tour:
 	rm -rf .local/tour && mkdir -p .local/tour
@@ -446,17 +459,18 @@ ifeq ($(E2E_SANDBOX),1)
 	@# Every agent run starts a sandbox container, and none is left after its job.
 	@set -eu; events="$$(mktemp)"; docker events --filter type=container --filter event=start --filter "$(E2E_SANDBOX_LABEL)" --format '{{.Actor.Attributes.name}}' >"$$events" & watcher=$$!; \
 	  trap 'kill $$watcher 2>/dev/null || true; rm -f "$$events"' EXIT; \
-	  $(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test 01 02 03 --grep-invert "@after-restart|@github|@sign-in-off"'; \
-	  $(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep @github; \
+	  $(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test $(if $(E2E_SAMPLE),01,01 02 03) --grep-invert "@after-restart|@github|@sign-in-off"'; \
+	  $(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep $(if $(E2E_SAMPLE),@sample,@github); \
+	  $(if $(E2E_SAMPLE),! $(E2E_COMPOSE) logs --no-color controller worker gateway ui | grep -F -e fake-key -e fake-model-key -e e2e-fake-github-token -e e2e-operator-password || { echo 'A key or password is in the logs above' >&2; exit 1; };) \
 	  for attempt in $$(seq 30); do \
 	    left="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)") $$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
 	    if [ -z "$$(echo $$left)" ]; then break; fi; sleep 1; \
 	  done; \
 	  kill $$watcher; wait $$watcher 2>/dev/null || true; \
-	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge 3 || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
+	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge $(if $(E2E_SAMPLE),6,3) || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
 	  test -z "$$(echo $$left)" || { echo "Sandbox containers or networks left after their jobs: $$left" >&2; exit 1; }
 else
-	$(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test --grep-invert "@after-restart|@github|@sign-in-off"'
+	$(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test --grep-invert "@after-restart|@github|@sign-in-off|@sample"'
 	$(E2E_COMPOSE) restart controller worker
 	$(E2E_COMPOSE) up --detach --wait
 	$(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep @after-restart
@@ -472,7 +486,7 @@ e2e-up:
 	$(if $(filter 1,$(E2E_SANDBOX)),$(MAKE) --no-print-directory sandbox-agent-image SANDBOX_AGENT_IMAGE=$(E2E_SANDBOX_IMAGE))
 	$(if $(filter 1,$(E2E_SANDBOX)),set -e; $(call sandbox_init_args,$(E2E_SANDBOX_IMAGE), --gateway-upstream http://model:8080);) docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-agent-worker:local \
-		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) $$sandbox_args >/dev/null
+		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(E2E_HARNESSES) $(if $(E2E_SAMPLE)$(filter pi,$(HARNESS)),--pi-dir e2e/pi) $$sandbox_args >/dev/null
 	$(E2E_COMPOSE) up --build --detach --wait
 	@$(call unpin,$(E2E_PINNED))
 

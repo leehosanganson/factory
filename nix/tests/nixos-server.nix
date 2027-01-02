@@ -43,7 +43,7 @@ pkgs.testers.runNixOSTest {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         DynamicUser = true;
-        ExecStart = "${pkgs.nodejs}/bin/node ${../../e2e/fake-model.mjs}";
+        ExecStart = "${pkgs.nodejs}/bin/node ${../../e2e}/fake-model.mjs";
       };
     };
     specialisation.off.configuration.networking.firewall.enable = false;
