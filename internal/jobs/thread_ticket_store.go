@@ -70,6 +70,14 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	tasks, err := ticket.initialTasks(principalID, false)
+	if err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	if err := writeTasks(ctx, tx, threadID, nil, tasks); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+
 	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -357,6 +365,21 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
+	}
+	tasks, err := ticket.initialTasks(principalID, true)
+	if err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	if err := writeTasks(ctx, tx, threadID, nil, tasks); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	if ticket.StartTasks {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_started_by=$2 WHERE id=$1`, threadID, principalID); err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		if err := s.advanceTasks(ctx, tx, threadID, tasks, principalID); err != nil {
+			return ThreadSnapshot{}, false, err
+		}
 	}
 	if err := s.linkGoalTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err

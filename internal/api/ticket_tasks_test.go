@@ -652,3 +652,97 @@ func TestPostgresTaskActions(t *testing.T) {
 		t.Fatalf("no question in the history: %s", body)
 	}
 }
+
+func TestCreateWithTasks(t *testing.T) {
+	w := newListWorld(t)
+	const path = "/v1/threads"
+	key := w.key()
+	post := func(rows string) *httptest.ResponseRecorder {
+		return w.askWith(bobHere, "POST", path, `{"repository":"widget","task":"Travel","start":false,"tasks":`+rows+"}", key, 0)
+	}
+	for _, rows := range []string{`[]`, `null`, `[{"text":"One","person":"gone"}]`, `[{"text":"One","owner":"bob"}]`, `[{"text":"One","waits_for":[1]}]`, `[{"text":"One"},{"text":"  "}]`} {
+		if res := post(rows); res.Code < 400 || res.Code >= 500 {
+			t.Fatalf("%s: %d %s", rows, res.Code, res.Body)
+		}
+	}
+	const rows = `[{"text":"Choose","waits_for":[2],"person":"dana"},{"text":"Look","waits_for":[]}]`
+	var created ticketCreated
+	for _, replay := range []bool{false, true} {
+		res := post(rows)
+		if res.Code != 202 || json.Unmarshal(res.Body.Bytes(), &created) != nil || created.Replayed != replay {
+			t.Fatalf("%d %s", res.Code, res.Body)
+		}
+	}
+	list := readTasks(t, w.ask(bobHere, "GET", path+"/"+created.Thread.ID+"/tasks", ""), 200)
+	if taskLines(list) != "Choose waiting, Look ready" || list.Tasks[0].Person.ID != "dana" {
+		t.Fatal(list)
+	}
+	assertError(t, post(`[{"text":"Other"}]`), 409, "idempotency_conflict")
+}
+
+// The in-memory store keeps tasks for people only, also when the server has remote Workers.
+func TestCreateWithAgentTasksUnavailable(t *testing.T) {
+	w := newListWorld(t)
+	ask := func(path, body string) string {
+		t.Helper()
+		res := w.ask(bobHere, "POST", path, body)
+		assertError(t, res, 409, "agent_tasks_unavailable")
+		return res.Body.String()
+	}
+	tasks := "/v1/threads/" + w.todo("bob", "widget", "Plan") + "/tasks"
+	for _, remote := range []*RemoteWorkerAPIConfig{nil, {Secret: []byte(remoteTestSecret)}} {
+		w.handler.config.RemoteWorkerAPI = remote
+		want := ask(tasks, `{"text":"Look","agent":"automatic"}`)
+		for _, start := range []string{"false", "true"} {
+			if got := ask("/v1/threads", `{"repository":"widget","task":"Travel","start":`+start+`,"tasks":[{"text":"Look","agent":"automatic"}]}`); got != want {
+				t.Fatalf("remote %v: %s, want %s", remote != nil, got, want)
+			}
+		}
+	}
+}
+
+func TestCreateWithTaskForSomeoneWithoutAccess(t *testing.T) {
+	w := newLeakWorld(t)
+	w.limit("alice")
+	create := func(person string) *httptest.ResponseRecorder {
+		return w.ask(aliceHere, "POST", "/v1/threads", `{"repository":"`+limitedProject+`","task":"Plan","start":false,"tasks":[{"text":"Paint","person":"`+person+`"}]}`)
+	}
+	assertError(t, create("dana"), 400, "invalid_person")
+	if res := create("alice"); res.Code != 202 {
+		t.Fatal(res.Code, res.Body)
+	}
+}
+
+func TestPostgresCreateWithTasks(t *testing.T) {
+	s, _ := newPostgresAPIDatabase(t, 2, restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
+	h := newPostgresRemoteWorkerHandler(t, s)
+	h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}}
+	h.harness.agents = map[string]*agentHarness{"builder": {}}
+	create := func(fields string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Travel","tasks":[{"text":"Look","agent":"builder"},{"text":"Choose","person":"alice"}],`+fields+`}`))
+		req.Header.Set("Idempotency-Key", "plan")
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(res, req, alice)
+		return res
+	}
+	for _, field := range []string{`"owner":""`, `"owner":"alice"`, `"agent":""`, `"agent":"builder"`, `"no_publish":false`, `"no_publish":true`} {
+		for _, start := range []string{`"start":true,`, `"start":false,`} {
+			if res := create(start + field); res.Code != 400 || !strings.Contains(res.Body.String(), `"invalid_request"`) {
+				t.Fatalf("%s%s: %d %s", start, field, res.Code, res.Body)
+			}
+		}
+	}
+	var created ticketCreated
+	for _, replay := range []bool{false, true} {
+		res := create(`"start":true`)
+		if res.Code != 202 || json.Unmarshal(res.Body.Bytes(), &created) != nil || created.Replayed != replay {
+			t.Fatalf("%d %s", res.Code, res.Body)
+		}
+	}
+	assertError(t, create(`"start":false`), 409, "idempotency_conflict")
+	tasks := readTasks(t, teammateGet(t, h, "/v1/threads/"+created.Thread.ID+"/tasks", alice), 200).Tasks
+	if len(tasks) != 2 || len(tasks[0].Runs) != 1 || tasks[1].State != "waiting" {
+		t.Fatal(tasks)
+	}
+}

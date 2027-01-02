@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { confirmLayer } from './layer';
 import { announce } from './announcer';
 import { notify } from './actions';
+import { taskRequest } from './task-plan';
 import { startPair } from './ticket-steps';
 import type { ThreadRequest } from './thread-board';
 import type { Thread } from './thread-card';
@@ -12,7 +13,7 @@ import { startNextRequestFrom, takeNextStart, type RequestTemplate } from './req
 import { notebookRoute } from './notebooks';
 import { startFolder, type ProjectDirectory } from './project-directory';
 import { recentFolders } from './repository-field';
-import { attachTicketDetails, loadCompose } from './draft-storage';
+import { attachTicketDetails, loadCompose, loadComposeFor } from './draft-storage';
 import { api } from './api';
 import { shorten } from './recent-requests';
 import { pageOf } from './route';
@@ -30,10 +31,10 @@ export function useNewTickets({ session, mounted, loginGeneration }: SignedIn, {
   // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
   const [firstRequestID, setFirstRequestID] = useState('');
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
-  async function queueDraft({ details, checker, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
+  async function queueDraft({ details, checker, plan, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread; job: Job }>('/v1/threads', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(checker ? { ...request, agent: undefined, start: false } : request),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(plan ? { ...request, tasks: taskRequest(plan) } : checker ? { ...request, agent: undefined, start: false } : request),
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
     if (checker) {
@@ -64,11 +65,11 @@ export function useNewTickets({ session, mounted, loginGeneration }: SignedIn, {
     readBoard();
     return result.thread.id;
   }
-  // addTicket creates a plain ticket in Todo, without a run. Once signal ends it, it rejects and reports nothing itself.
-  async function addTicket({ details, ...ticket }: TicketRequest, key: string, goalID?: string, signal?: AbortSignal, quiet = false) {
+  // addTicket creates a ticket without a direct run. Once signal ends it, it rejects and reports nothing itself.
+  async function addTicket({ details, plan, ...ticket }: TicketRequest, key: string, goalID?: string, signal?: AbortSignal, quiet = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread }>('/v1/threads', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }), signal,
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(plan ? { ...ticket, tasks: taskRequest(plan) } : { ...ticket, start: false }), signal,
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
     let attached = true;
@@ -91,6 +92,7 @@ export function useNewTickets({ session, mounted, loginGeneration }: SignedIn, {
     else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
     readBoard();
+    if (plan && ticket.start) selectThread(result.thread.id);
   }
   useEffect(() => {
     if (!newRequest) return;
@@ -109,7 +111,8 @@ export function useNewTickets({ session, mounted, loginGeneration }: SignedIn, {
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
     const unsent = loadCompose();
-    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent ticket?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
+    const replaces = unsent.trim() && unsent !== template.task || loadComposeFor().plan?.some(task => task.text.trim());
+    if (replaces && !(await confirmLayer({ title: 'Replace your unsent ticket?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
     startNextRequestFrom(template);
     openNewRequest();
   }

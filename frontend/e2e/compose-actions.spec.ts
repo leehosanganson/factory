@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page, TestInfo } from '@playwright/test';
+import { openAccount } from './controls.js';
 import { expect, reopen, test } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { agents, mockTickets, signIn, todoRow } from './tickets-mock.js';
@@ -40,6 +41,269 @@ for (const width of [320, 390, 1440]) {
     }
   });
 }
+
+
+test('a task plan survives reload, double Start now and a lost reply', async ({ page }, info) => {
+  await mockTickets(page, []);
+  const attempts: { key: string; body: unknown }[] = [];
+  await page.route('**/ui/api/v1/threads', async route => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    attempts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
+    if (attempts.length === 1) return route.abort();
+    return route.fulfill({ status: 400, json: { error: { code: 'invalid_request', message: 'Choose an available agent.' } } });
+  });
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  const field = form.getByPlaceholder('Task', { exact: true });
+  await field.fill('Find hotels');
+  await form.getByLabel('Who', { exact: true }).click();
+  await page.locator('.task-menu').getByRole('button', { name: 'Codex', exact: true }).click();
+  await expect(form.getByRole('button', { name: /^Assignee:/ })).toHaveCount(0);
+  const start = form.getByRole('button', { name: 'Start now' });
+  await start.evaluate(el => { if (el instanceof HTMLButtonElement) { el.click(); el.click(); } });
+  await expect(form).toContainText('Could not reach Factory.');
+  expect(attempts).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true }).first()).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(field).toHaveValue('Find hotels');
+  await start.click();
+  await expect(form).toContainText('Choose an available agent.');
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect(attempts[0].body).toEqual({ repository: 'fixture', task: 'Plan', start: true, tasks: [{ text: 'Find hotels', agent: 'codex', waits_for: [] }] });
+});
+
+for (const who of ['Bob Lee', 'Codex']) test('a task plan keeps its words when the choice disappears: ' + who, async ({ page }, info) => {
+  const choices = [...agents];
+  const state = await mockTickets(page, [], 'alice', choices);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  const field = form.getByPlaceholder('Task', { exact: true });
+  await field.fill('Find hotels');
+  await form.getByLabel('Who', { exact: true }).click();
+  await page.locator('.task-menu').getByRole('button', { name: who, exact: true }).click();
+  if (who === 'Codex') choices.shift();
+  else await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }] } }));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true }).first()).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(field).toHaveValue('Find hotels');
+  await expect(form).toContainText('Choose someone available for each task.');
+  await expect(form.getByRole('button', { name: /Start now|Add to Todo/ })).toBeDisabled();
+  expect(state.created).toEqual([]);
+});
+
+test('a task plan without agents can be changed, moved and removed without sending', async ({ page }, info) => {
+  const state = await mockTickets(page, [], 'alice', []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  const add = form.getByRole('button', { name: 'Add a task' });
+  const fields = form.getByPlaceholder('Task', { exact: true });
+  await add.click();
+  await fields.first().fill('First');
+  await form.getByLabel('Who', { exact: true }).click();
+  await expect(page.locator('.task-menu')).not.toContainText('Any agent');
+  await page.locator('.task-menu').getByRole('button', { name: 'You', exact: true }).click();
+  await fields.first().press('Enter');
+  await fields.last().fill('Second');
+  await fields.last().press('Enter');
+  await fields.last().fill('Third');
+  await fields.last().press('Alt+ArrowUp');
+  await expect(fields.nth(1)).toHaveValue('Third');
+  await form.getByLabel('Options for Second').click();
+  await page.getByRole('button', { name: 'Remove task' }).click();
+  await fields.last().fill('Last');
+  await fields.last().press('Alt+ArrowUp');
+  await expect(form.getByText('Start now')).toHaveCount(0);
+  expect(state.created).toEqual([]);
+  await form.getByText('Add to Todo').click();
+  await expect(form).toBeHidden();
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Plan', start: false, tasks: [{ text: 'Last', waits_for: [2] }, { text: 'First', person: 'alice', waits_for: [] }] }]);
+});
+
+test('a task plan holds 30 tasks and rejects overlong text on a phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  const add = form.getByRole('button', { name: 'Add a task' });
+  const fields = form.getByPlaceholder('Task', { exact: true });
+  await add.click();
+  await fields.first().fill('a'.repeat(501));
+  await expect(form).toContainText('Keep each task to 500 characters.');
+  await expect(form.getByText('Add to Todo')).toBeDisabled();
+  for (let i = 1; i <= 30; i++) {
+    await fields.last().fill(i === 1 ? 'x'.repeat(500) : 'Task ' + i);
+    await fields.last().press('Enter');
+  }
+  await expect(add).toHaveCount(0);
+  await expect(fields).toHaveCount(30);
+  expect(await form.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test('signing out forgets a task plan', async ({ page }, info) => {
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  await form.getByPlaceholder('Task', { exact: true }).fill('Private words');
+  const kept = () => page.evaluate(() => JSON.stringify(sessionStorage));
+  await expect.poll(kept).toContain('Private words');
+  await page.keyboard.press('Escape');
+  await openAccount(page);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  expect(await kept()).not.toContain('Private words');
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  await expect(form.getByRole('button', { name: 'Add a task' })).toBeVisible();
+  await expect(form.getByPlaceholder('Task', { exact: true })).toHaveCount(0);
+});
+
+test('pasted line breaks become spaces in a planned task', async ({ page }, info) => {
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  const field = form.getByPlaceholder('Task', { exact: true });
+  await field.fill('Book\vthe\u2028train\nhome');
+  await expect(field).toHaveValue('Book the train home');
+});
+
+// savePlanDraft saves a draft with one task, opens it for editing and returns its card.
+async function savePlanDraft(page: Page, who: string) {
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  await form.getByPlaceholder('Task', { exact: true }).fill('Find hotels');
+  await form.getByLabel('Who', { exact: true }).click();
+  await page.locator('.task-menu').getByRole('button', { name: who, exact: true }).click();
+  await form.getByRole('button', { name: 'Save draft' }).click();
+  await page.locator('.drafts-tray summary').click();
+  return page.locator('.draft-ticket');
+}
+
+async function editDraft(page: Page) {
+  const card = page.locator('.draft-ticket');
+  await card.getByRole('button', { name: 'More', exact: true }).click();
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+}
+
+for (const pick of ['', 'Codex', 'Any agent']) test('a draft without its tasks starts only a picked agent: ' + (pick || 'nobody'), async ({ page }, info) => {
+  const state = await mockTickets(page, [], 'alice');
+  await signIn(page, info);
+  const card = await savePlanDraft(page, 'You');
+  await editDraft(page);
+  await card.getByLabel('Options for Find hotels').click();
+  await page.getByRole('button', { name: 'Remove task' }).click();
+  const save = card.getByRole('button', { name: 'Save changes' });
+  await expect(card.getByRole('button', { name: /^Assignee:/ })).toHaveAccessibleName('Assignee: No one');
+  await save.click();
+  // A second edit keeps the choice.
+  await editDraft(page);
+  await card.getByLabel('Edit specification').fill('Plan a trip');
+  const picker = card.getByRole('button', { name: /^Assignee:/ });
+  await expect(picker).toHaveAccessibleName('Assignee: No one');
+  if (pick) {
+    await picker.click();
+    await page.getByRole('menuitemradio', { name: pick, exact: true }).click();
+  }
+  await save.click();
+  await card.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Plan a trip', ...(pick === 'Codex' ? { agent: 'codex' } : pick ? {} : { start: false }) }]);
+});
+
+test('editing a draft refuses an empty or overlong task', async ({ page }, info) => {
+  await mockTickets(page, [], 'alice');
+  await signIn(page, info);
+  const card = await savePlanDraft(page, 'You');
+  await editDraft(page);
+  const save = card.getByRole('button', { name: 'Save changes' });
+  const field = card.getByPlaceholder('Task', { exact: true });
+  await expect(save).toBeEnabled();
+  await field.fill(' ');
+  await expect(save).toBeDisabled();
+  await field.fill('a'.repeat(501));
+  await expect(save).toBeDisabled();
+  await expect(card).toContainText('Keep each task to 500 characters.');
+  await field.fill('a'.repeat(500));
+  await save.click();
+  await expect(save).toHaveCount(0);
+});
+
+test('editing a draft refuses a task for someone who is gone', async ({ page }, info) => {
+  await mockTickets(page, [], 'alice');
+  await signIn(page, info);
+  const card = await savePlanDraft(page, 'Bob Lee');
+  await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }] } }));
+  await page.reload();
+  await editDraft(page);
+  const save = card.getByRole('button', { name: 'Save changes' });
+  await expect(card).toContainText('Choose someone available for each task.');
+  await expect(save).toBeDisabled();
+  await card.getByLabel('Who', { exact: true }).click();
+  await page.locator('.task-menu').getByRole('button', { name: 'You', exact: true }).click();
+  await save.click();
+  await expect(save).toHaveCount(0);
+});
+
+test.describe('touch plan', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const width of [390, 820]) test('a slow tap opens the controls of a planned task and a hold still moves it at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockTickets(page, []);
+    await signIn(page, info);
+    await page.keyboard.press('c');
+    const form = page.getByRole('dialog', { name: 'New ticket' });
+    await form.getByRole('button', { name: 'Add a task' }).click();
+    const fields = form.getByPlaceholder('Task', { exact: true });
+    await fields.fill('First');
+    await fields.press('Enter');
+    await fields.last().fill('Second');
+    const client = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchEnd' | 'touchMove', x = 0, y = 0) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    async function hold(name: string) {
+      const control = form.getByLabel(name, { exact: true }).last();
+      await control.scrollIntoViewIfNeeded();
+      const box = (await control.boundingBox())!;
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await touch('touchStart', x, y);
+      await page.waitForTimeout(600);
+      return { x, y };
+    }
+    const menu = page.locator('.task-menu');
+    await hold('Options for Second');
+    await touch('touchEnd');
+    await expect(menu.getByRole('button', { name: 'Move up' })).toBeVisible();
+    // The menu is still there once the browser has sent everything that follows a touch.
+    await page.waitForTimeout(100);
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    const { x, y } = await hold('Options for Second');
+    const top = (await fields.first().boundingBox())!;
+    await touch('touchMove', x, y - 20);
+    await touch('touchMove', x, top.y + 10);
+    await expect(page.locator('.task-lift')).toBeVisible();
+    await touch('touchEnd');
+    await expect(fields.first()).toHaveValue('Second');
+    await expect(menu).toHaveCount(0);
+  });
+});
 
 test('Add unassigned never assigns a selected agent, even on a double press', async ({ page }, info) => {
   const state = await mockTickets(page, []);

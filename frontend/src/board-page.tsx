@@ -100,7 +100,7 @@ export function BoardPage({ auth: { session, checkSession }, directory, people: 
         <EmptyRequests onNewRequest={openNewRequest} searching={searching} />
         {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}
       </>}
-      people={people}
+      me={session.principal_id} people={people}
       peopleLoaded={peopleLoaded}
       peopleError={peopleError}
       morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}

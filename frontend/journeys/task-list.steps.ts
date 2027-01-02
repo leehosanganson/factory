@@ -48,3 +48,33 @@ Then('I see the dates task finish without reloading', async ({ page }) => {
   await expect(list(page)).toContainText('1 of 2');
   await expect(button(page, 'Start')).toBeVisible();
 });
+
+When('I plan two searches and my choice and start the ticket', async ({ page }) => {
+  await page.getByLabel('Ticket title', { exact: true }).fill('Plan a trip to Lyon');
+  for (const [text, who] of [['Find hotels', 'Scout'], ['Find restaurants', 'Guide'], ['Pick our favourites', 'You']]) {
+    await button(page, 'Add a task').click();
+    await page.getByPlaceholder('Task', { exact: true }).last().fill(text);
+    await button(page, 'Who').last().click();
+    await page.locator('.task-menu').getByRole('button', { name: who, exact: true }).click();
+    if (who === 'Guide') {
+      await button(page, 'When').last().click();
+      await button(page, 'No wait').click();
+    }
+  }
+  await button(page, 'Start now').click();
+});
+Then('I see Scout taking the first turn or its result', async ({ page }) => {
+  await expect(list(page).locator('.task-row').first()).toContainText('Find hotelsScout');
+  await expect(list(page).locator('.task-row').first()).toHaveAttribute('data-state', /running|done/, { timeout: 45000 });
+});
+When('I drag {string} before {string}', async ({ page }, from: string, to: string) => {
+  const rows = list(page).locator('.task-row');
+  await expect(rows.filter({ hasText: from }).getByRole('button')).toBeEnabled();
+  await rows.filter({ hasText: from }).dragTo(rows.filter({ hasText: to }), { targetPosition: { x: 50, y: 3 } });
+  await expect(rows.first()).toContainText(from);
+  await expect(rows.first().getByRole('button')).toBeEnabled();
+});
+Then('{string} stays first when I reload', async ({ page }, text: string) => {
+  await page.reload();
+  await expect(list(page).locator('.task-row').first()).toContainText(text);
+});

@@ -17,7 +17,7 @@
 .task-line, .task-foot, .task-menu button, .task-menu label { display: flex; align-items: center; gap: var(--space-2); }
 .task-foot { color: var(--bad); justify-content: space-between; font: var(--type-small); margin: var(--space-1) var(--space-2) var(--space-2) calc(var(--space-6) + var(--space-1)); }
 .task-editor { margin-top: var(--space-2); }
-.task-editor > input { width: 100%; min-height: var(--button-height); }
+.task-fields > input { width: 100%; min-height: var(--button-height); }
 .task-line { flex-wrap: wrap; margin-top: var(--space-2); }
 .ticket-tasks .task-line button { display: flex; align-items: center; min-width: 0; max-width: 100%; white-space: normal; gap: var(--space-1); padding-inline: var(--space-2); font: var(--type-small); }
 .task-line .quiet { margin-left: auto; }
@@ -34,6 +34,28 @@
 .task-menu .danger-text { color: var(--bad); }
 .task-menu .ticket-face, .ticket-tasks button .ticket-face { background: var(--line); font-size: calc(var(--face-size) * .56); }
 .assignee-sheet.task-menu kbd { display: none; }
-.ticket-tasks[data-phone] .task-editor > input { font: var(--type-read); }
+.ticket-tasks[data-phone] .task-fields > input { font: var(--type-read); }
 .ticket-tasks[data-phone] .task-row { min-height: var(--button-height); padding-block: 0; }
 .ticket-tasks[data-phone] .task-group { margin-top: var(--space-2); }
+
+.task-row[data-movable] { cursor: grab; user-select: none; -webkit-touch-callout: none; }
+.task-held { opacity: .24; }
+.task-item[data-drop]::after { content: ''; position: absolute; inset-inline: 0; top: 0; height: 2px; background: var(--accent); }
+.task-item[data-drop=below]::after { top: auto; bottom: 0; }
+.task-item.task-lift { position: fixed; inset: 0 auto auto 0; margin: 0; padding: 0; pointer-events: none; background: var(--raised); color: var(--ink); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow); cursor: grabbing; }
+.task-plan.ticket-tasks { margin: 0; }
+.task-plan .task-item, .task-columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1.12fr) auto; align-items: center; gap: var(--space-1); }
+.task-plan .task-item { margin-block: var(--space-1); }
+.task-plan .task-fields, .task-plan .task-line { display: contents; }
+.task-plan .task-line button { width: 100%; justify-content: flex-start; overflow-wrap: anywhere; }
+.task-plan .task-line button svg { margin-left: auto; flex-shrink: 0; }
+.task-plan .task-item > .icon-action { cursor: grab; }
+.task-columns { color: var(--muted); font: var(--type-small); padding-right: var(--button-height); }
+.task-plan .task-menu:not(.assignee-sheet) { position: static; grid-row: 2; grid-column: 1 / -1; justify-self: end; width: min(236px, 100%); }
+.task-plan button[aria-expanded=true], .task-plan .task-menu button:has(svg:last-child:not(:first-child)) { color: var(--accent); background: var(--accent-tint); }
+.task-plan .task-fields > textarea { field-sizing: content; min-height: var(--button-height); min-width: 0; max-height: 20dvh; resize: none; padding: var(--space-1) 0; font: var(--type-item); border: 0; background: transparent; overflow-wrap: anywhere; }
+.task-plan[data-phone] .task-fields > textarea { font: var(--type-read); }
+.task-plan[data-phone] .task-item, .task-plan[data-phone] .task-columns { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1.25fr) auto; }
+.task-plan .task-item > .icon-action { grid-row: 1; grid-column: 4; }
+.task-plan[data-phone] .task-line .ticket-face { display: none; }
+.task-plan[data-phone] .task-line button { padding-inline: var(--space-1); }

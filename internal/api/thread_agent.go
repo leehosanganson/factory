@@ -15,16 +15,15 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// ticketInput is what POST /v1/threads adds for a Thread created without a run.
+// ticketInput describes a ticket created without a direct run.
 type ticketInput struct {
-	backlog bool
-	owner   string
+	tasks      []restjobs.InitialTask
+	startTasks bool
+	backlog    bool
+	owner      string
 }
 
-// ticketFields reads "start", "backlog" and "owner" from a Thread creation body. It returns nil for a
-// Thread created with a run, the default, and writes the error itself when the body is invalid.
-// A ticket takes a task, a repository and an optional owner; it never names an agent, since
-// assigning one is what starts the first Job.
+// ticketFields returns nil for a direct run. A list starts through the ticket store instead.
 func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person viewer, fields map[string]json.RawMessage) (*ticketInput, bool) {
 	start := true
 	if raw, ok := fields["start"]; ok {
@@ -39,7 +38,12 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 		return nil, false
 	}
 	_, hasOwner := fields["owner"]
-	if start {
+	rawTasks, planned := fields["tasks"]
+	if planned && (hasOwner || fields["agent"] != nil || fields["start"] == nil || fields["no_publish"] != nil || fields["sources"] != nil || fields["web_research"] != nil || person.connectedAgent) {
+		h.writeManagerError(w, restjobs.ErrInvalidInput)
+		return nil, false
+	}
+	if start && !planned {
 		if hasOwner {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Owner can be set only on a Thread created with start false.")
 			return nil, false
@@ -67,6 +71,14 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 	if alias = strings.TrimSpace(alias); !person.CanOpen(alias) {
 		alias = "" // The answer about the owner must not tell that the project exists.
 	}
+	if planned {
+		var ok bool
+		input.tasks, ok = h.initialTasks(w, r, rawTasks, restjobs.Thread{Repository: alias, Submitter: person.caller.ID})
+		if !ok {
+			return nil, false
+		}
+		input.startTasks = start
+	}
 	if hasOwner {
 		if json.Unmarshal(fields["owner"], &input.owner) != nil {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -84,8 +96,7 @@ type ticketLinksDTO struct {
 	Self string `json:"self"`
 }
 
-// createTicket creates a todo Thread with no Job. The response has the shape of a Thread
-// created with a run, with a null job.
+// A task run belongs to its task, not the direct job field of this response.
 func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store threadWriter, key string, caller restserver.Principal, ticket restjobs.Ticket) {
 	snapshot, replayed, err := store.CreateTicketAs(key, caller.ID, ticket)
 	if err != nil {

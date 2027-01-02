@@ -5,18 +5,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
 
-// Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
+// Ticket creates a Todo without a run, except when PlanAgent or StartTasks starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
-	GitHub     *GitHubIssue `json:"-"`
-	Backlog    bool         `json:"backlog,omitempty"`
-	Criteria   []string     `json:"criteria,omitempty"`
-	Repository string       `json:"repository"`
-	Task       string       `json:"task"`
+	Tasks      []InitialTask `json:"tasks,omitempty"`
+	StartTasks bool          `json:"start_tasks,omitempty"`
+	GitHub     *GitHubIssue  `json:"-"`
+	Backlog    bool          `json:"backlog,omitempty"`
+	Criteria   []string      `json:"criteria,omitempty"`
+	Repository string        `json:"repository"`
+	Task       string        `json:"task"`
 	// Owner is the person responsible; empty leaves the ticket unassigned.
 	Owner string `json:"owner,omitempty"`
 	// Via names the connected agent that filed the ticket for its submitter; see Thread.Via.
@@ -156,7 +159,7 @@ func (m *LocalManager) retainedRecordsLocked() int {
 	return count
 }
 
-// CreateTicketAs creates a Thread with no Job. Its key shares the namespace of AdmitThreadAs,
+// CreateTicketAs creates a Thread without a direct run. Its key shares the namespace of AdmitThreadAs,
 // so replaying a key with the other kind of request is an idempotency conflict.
 func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error) {
 	key, principalID, ticket, err := normalizeTicket(idempotencyKey, principalID, ticket, m.config.MaxTaskBytes)
@@ -211,7 +214,15 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	thread := &threadRecord{issueChecked: now, backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
+	tasks, err := ticket.initialTasks(principalID, false)
+	if err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	input.Tasks = slices.Clone(ticket.Tasks)
+	for i, row := range input.Tasks {
+		input.Tasks[i].WaitsFor = slices.Clone(row.WaitsFor)
+	}
+	thread := &threadRecord{tasks: tasks, issueChecked: now, backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)

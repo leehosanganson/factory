@@ -14,6 +14,7 @@ import { CheckPicker } from './ticket-steps';
 import { Face } from './face';
 import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
+import { checkPlan, planOptions, TaskPlan, type PlannedTask } from './task-plan';
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
 import { lastPair, loadCompose, loadComposeFor, loadDrafts, saveCompose, saveComposeFor, saveDrafts, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
@@ -41,7 +42,7 @@ export function assignmentBlock({ repositories, agents, queueBlocked }: Availabi
 }
 
 // TicketRequest is a ticket no agent works on yet: its project, its text and, when a person was picked, its owner.
-export type TicketRequest = { backlog?: boolean; criteria?: string[]; repository: string; task: string; owner?: string; details?: TicketDetails };
+export type TicketRequest = { plan?: PlannedTask[]; start?: boolean; backlog?: boolean; criteria?: string[]; repository: string; task: string; owner?: string; details?: TicketDetails };
 
 // The composer starts with an agent picked, as one would usually do the work: Any agent, or the only one there is.
 const startingAgent = (agents?: AgentChoice[]) => agentValue(agents?.length === 1 ? agents[0].name : anyAgent);
@@ -49,12 +50,12 @@ const startingAgent = (agents?: AgentChoice[]) => agentValue(agents?.length === 
 type UnsentDraft = StoredDraft & { error?: string };
 
 // formOf is everything the window holds that makes its ticket, so an answer can tell whether it still shows those words.
-const formOf = (task: string, criteria = '', project = '', goal = '', details: TicketDetails = {}, owner = '') => JSON.stringify([task, criteria, project, goal, details, owner]);
+const formOf = (task: string, criteria = '', project = '', goal = '', details: TicketDetails = {}, owner = '', plan?: PlannedTask[]) => JSON.stringify([task, criteria, project, goal, details, owner, ...(plan?.length ? [plan] : [])]);
 // Older records did not keep the choice, so only those borrow it from the attempt.
 const matchesStored = (attempt: TicketAttempt) => {
-  const { criteria, project, goal, details, assignee } = loadComposeFor();
+  const { criteria, project, goal, details, assignee, plan } = loadComposeFor();
   return (assignee === undefined || assignee === attempt.assignee)
-    && attempt.form === formOf(loadCompose(), criteria, project, goal, details, ownerOf(attempt.assignee));
+    && attempt.form === formOf(loadCompose(), criteria, project, goal, details, ownerOf(attempt.assignee), plan);
 };
 const ownerOf = (assignee: string) => {
   const choice = parseAssignee(assignee);
@@ -93,8 +94,8 @@ async function addTicketOnce(sent: TicketAttempt, draft: StoredDraft, add: (sign
   return false;
 }
 
-export function RequestComposer({ repositories, agents, people, peopleLoaded, peopleError, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
-  people: Person[];
+export function RequestComposer({ me, repositories, agents, people, peopleLoaded, peopleError, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
+  me?: string; people: Person[];
   peopleLoaded: boolean;
   peopleError?: { retry: () => void; pending: boolean };
   labels?: string[];
@@ -112,13 +113,19 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const [title, setTitle] = useState(() => loadCompose().split('\n', 1)[0]);
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
   const [saved] = useState(loadComposeFor);
+  const [plan, setPlan] = useState<PlannedTask[]>(saved.plan ?? []);
+  const planned = plan.length > 0;
+  const taskOptions = planOptions(people, agents, me);
+  const startPlan = !backlog && plan.some(t => t.who.startsWith('agent:'));
+  const planCheck = checkPlan(plan, taskOptions);
   const [details, setDetails] = useState<TicketDetails>(saved.details ?? {});
   const [chosenChecker, setChecker] = useState(saved.checker ?? '');
   const [criteriaText, setCriteriaText] = useState(saved.criteria ?? '');
   const [showCriteria, setShowCriteria] = useState(!!criteriaText);
   const criteria = criterionLines(criteriaText);
-  const checker = criteria.length ? chosenChecker : '';
+  const checker = !planned && criteria.length ? chosenChecker : '';
   const invalid = criteriaError(criteria);
+  const incomplete = !!invalid || planCheck.incomplete;
   useAnnounce(invalid, 'assertive');
   const task = body ? title + '\n' + body : title;
   function write(nextTitle: string, nextBody: string) {
@@ -134,7 +141,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   }
   const [project, setProject] = useState(saved.project);
   const [goal, setGoal] = useState(saved.goal);
-  const hasWords = !!(task + criteriaText).trim();
+  const hasWords = planned || !!(task + criteriaText).trim();
   const attempt = useTicketAttempt();
   // Only a matching attempt can restore its assignee. A later pick belongs to the unsent words.
   const [assignee, setAssignee] = useState(() => {
@@ -156,7 +163,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   // A list that is not read yet says nothing about who is gone, so until then the pick stays.
   const choice = parseAssignee(assignee);
   const unread = choice.kind === 'person' ? !peopleLoaded : choice.kind === 'agent' && !agents;
-  const verifyingPerson = unread && choice.kind === 'person';
+  const verifyingPerson = !planned && unread && choice.kind === 'person';
   const savedName = (saved.assignee === assignee ? saved.assigneeName : undefined)
     || (attempt?.assignee === assignee ? attempt.assigneeName : undefined);
   const options = assigneeOptions(people, agents, { keep: unread ? [{ value: assignee, name: savedName || 'Loading…', agent: choice.kind === 'agent' }] : [] });
@@ -166,13 +173,13 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
     setAssignee(!hasWords && assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
   }
   const assigneeName = unread ? savedName : selected?.name;
-  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined, hasWords ? assigneeName : undefined, checker),
-    [project, goal, details, criteriaText, hasWords, assignee, assigneeName, checker]);
+  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined, hasWords ? assigneeName : undefined, checker, planned ? plan : undefined),
+    [project, goal, details, criteriaText, hasWords, assignee, assigneeName, checker, plan, planned]);
   useAnnounce(open && missing && !assignee && 'Assignee unavailable. No one selected.');
   const loadFailure = 'Could not load people.';
   useAnnounce(open && verifyingPerson && peopleError && !peopleError.pending && loadFailure + ' Try again.', 'assertive');
   const formElement = useRef<HTMLFormElement>(null);
-  const form = formOf(task, criteriaText, project, goal, details, ownerOf(assignee));
+  const form = formOf(task, criteriaText, project, goal, details, ownerOf(assignee), plan);
   // An answer shows only under the words it is about.
   const own = attempt?.form === form && attempt.assignee === assignee ? attempt : null;
   const waiting = !!attempt?.sending;
@@ -180,9 +187,9 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const ticketError = own?.error ?? '';
   useAnnounce(open && ticketError, 'assertive');
   // Only Start now assigns an agent. Todo cannot name one, even if the picker shows one.
-  const agentPicked = choice.kind === 'agent';
+  const agentPicked = planned ? startPlan : choice.kind === 'agent';
   // Any agent, or the only agent, leaves the choice to Factory, so the request names none.
-  const agent = choice.kind === 'agent' && choice.name !== anyAgent && agents?.length !== 1 ? choice.name : '';
+  const agent = !planned && choice.kind === 'agent' && choice.name !== anyAgent && agents?.length !== 1 ? choice.name : '';
   // Without success criteria there is nothing to check, so the assignee keeps its place and the form stands still.
   const pairing = !!criteria.length && !!(agent || checker);
   const checkIssue = checker && (!agent || checker === agent ? 'Choose two different agents.' : !agents?.some(item => item.name === checker && item.ready) ? 'Choose an available checker.' : '');
@@ -231,6 +238,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
     setMissing(false);
     write('', '');
     setCriteriaText('');
+    setPlan([]);
     setChecker('');
     setShowCriteria(false);
     setDetails({});
@@ -259,26 +267,27 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
       return;
     }
     const add = action === 'add-ticket';
-    if (invalid || adding || projectMissing || ((start || add) && (waiting || verifyingPerson || projectReason)) || (start && (!agentPicked || reason))) return;
+    if (incomplete || adding || projectMissing || ((start || add) && (ticketAttempt()?.sending || waiting || verifyingPerson || projectReason)) || (start && (!agentPicked || reason))) return;
     const fields = { details, repository: repository.trim(), task, ...(criteria.length ? { criteria } : {}) };
-    if (add) {
-      const ticket: TicketRequest = { ...fields, ...(backlog ? { backlog } : {}), ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
+    const list = planned ? { plan, start: start || !add && startPlan } : {};
+    if (add || planned && start) {
+      const ticket: TicketRequest = { ...fields, ...list, ...(backlog ? { backlog } : {}), ...(!planned && choice.kind === 'person' ? { owner: choice.id } : {}) };
       // A retried ticket keeps its key, so a lost answer cannot add it twice.
       const fingerprint = JSON.stringify([ticket, goal]);
       const key = attempt?.fingerprint === fingerprint ? attempt.key : crypto.randomUUID();
-      const draft = { key: crypto.randomUUID(), requestKey: key, request: fields, goalID: goal || undefined };
+      const draft = { key: crypto.randomUUID(), requestKey: key, request: { ...fields, ...list }, goalID: goal || undefined };
       const added = await addTicketOnce({ form, fingerprint, key, assignee, assigneeName: assigneeName ?? '', sending: true, error: '' }, draft, signal => onAddTicket(ticket, key, goal || undefined, signal));
       if (added && label(repository).project) remember(repository);
       return;
     }
-    const request = { ...fields, ...(agent ? { agent } : {}), ...(checker ? { checker } : {}) };
-    onCreate({ key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request, goalID: goal || undefined }, start);
+    const request = { ...fields, ...list, ...(agent ? { agent } : {}), ...(checker ? { checker } : {}) };
+    onCreate({ key: crypto.randomUUID(), requestKey: planned && own ? own.key : crypto.randomUUID(), request, goalID: goal || undefined }, start);
     if (label(repository).project) remember(repository);
     finish();
   }
 
   // A button that only waits for an answer stays focusable, so a refusal does not leave a keyboard on the page itself.
-  const saveDraft = <button key="save" type="submit" id="save-draft" className="secondary" aria-disabled={adding || undefined} disabled={!!invalid}>Save draft</button>;
+  const saveDraft = <button key="save" type="submit" id="save-draft" className="secondary" aria-disabled={adding || undefined} disabled={incomplete}>Save draft</button>;
   const templates = <StartFromTemplate key="templates" id="draft-template" project={repository} onPick={template => {
     fill(template.task);
     setChecker('');
@@ -306,6 +315,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
         if (start.project) setProject(start.project);
         setGoal('');
         fill(start.task);
+        setPlan([]);
         setChecker('');
         setCriteriaText('');
         setShowCriteria(false);
@@ -342,11 +352,13 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
             aria-invalid={!!invalid} aria-describedby={invalid ? 'criteria-error' : undefined}/>
           {invalid && <p id="criteria-error" className="draft-error" data-message="error">{invalid}</p>}
         </div>}
+        <TaskPlan plan={plan} options={taskOptions} change={setPlan} busy={adding}/>
+        {planCheck.error && <p className="draft-error" data-message="error">{planCheck.error}</p>}
         <div className="draft-chips">
           <div className="composer-project" data-state={!projectReason ? 'set' : gone || task.trim() ? 'needed' : 'empty'}>
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); if (!agent && !checker && agentPicked) restorePair(value); }}/>
           </div>
-          {!pairing && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={pickAssignee}/>}
+          {!planned && !pairing && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={pickAssignee}/>}
           {!showCriteria && <IconButton icon="checklist" label="Add success criteria" onClick={() => {
             setShowCriteria(true);
             requestAnimationFrame(() => document.getElementById('draft-criteria')?.focus());
@@ -373,10 +385,10 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
         <div className="request-foot"><div className="composer-actions request-send">
           {/* Templates get their own row above on a phone, so Tab reaches them first there. */}
           {phone ? [templates, saveDraft] : [saveDraft, templates]}
-          <button type="submit" id="add-ticket" className={agentPicked ? 'secondary' : undefined} aria-keyshortcuts={agentPicked ? undefined : shortcut}
-            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={verifyingPerson || !!projectReason || !!invalid}>{backlog ? 'Add to Backlog' : agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>
-          <button type="submit" id="assign-request" aria-keyshortcuts={agentPicked ? shortcut : undefined} aria-describedby={`${projectReason && 'project-reason '}${reason && reason !== projectReason ? 'assign-reason ' : ''}draft-assignee`}
-            disabled={!agentPicked || waiting || !!reason || !!invalid}>Start now</button>
+          {(!planned || !startPlan) && <button type="submit" id="add-ticket" className={agentPicked ? 'secondary' : undefined} aria-keyshortcuts={agentPicked ? undefined : shortcut}
+            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={verifyingPerson || !!projectReason || incomplete}>{backlog ? 'Add to Backlog' : agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>}
+          {(!planned || startPlan) && <button type="submit" id="assign-request" aria-keyshortcuts={agentPicked ? shortcut : undefined} aria-describedby={`${projectReason && 'project-reason '}${reason && reason !== projectReason ? 'assign-reason ' : ''}${planned ? '' : 'draft-assignee'}`}
+            disabled={!agentPicked || waiting || !!reason || incomplete}>Start now</button>}
         </div></div>
       </form>
     </Sheet>

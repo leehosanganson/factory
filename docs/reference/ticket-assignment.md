@@ -4,12 +4,15 @@ Requests that create a ticket, give it to someone, or split it into tasks, and t
 
 ## Create
 
-`POST /v1/threads` creates a ticket, starts its first run and answers 202. With `"start": false` it starts nothing and returns `"job": null`.
+`POST /v1/threads` creates a ticket and answers 202. By default it starts a run. With `"start": false` it starts nothing and returns `"job": null`.
+
+To create the ticket and its tasks together, send `tasks` and an explicit `start`. Use `true` to start the list (requires an agent task) or `false` to save it. Both return `"job": null`. Do not send `owner`, `agent`, `no_publish`, `sources` or `web_research`. Connected agents cannot create a list this way. A task for an agent needs PostgreSQL and remote Workers; otherwise 409 `agent_tasks_unavailable`.
 
 | Field with `"start": false` | Rule |
 | --- | --- |
 | `repository`, `task` | Required; the size limits of a Job apply |
 | `criteria` | Up to 30 lines |
+| `tasks` | 1–30 objects with `text`, optionally `person` or `agent`, and optionally `waits_for` (task numbers starting at 1; `[]` means no wait) |
 | `owner` | An enabled person who can open the project, or `""` for nobody; otherwise 400 `invalid_owner` |
 | `backlog` | `true` keeps the ticket out of Todo |
 | Non-empty `agent`, or any `sources` or `web_research` | 400 `invalid_request` |

@@ -38,3 +38,17 @@ Feature: Take turns on a ticket
     And I add the task "Find hotels" for "Scout"
     Then "Sam" can complete their task but cannot start the search
     And I see the dates task finish without reloading
+
+  Scenario: Plan and start three tasks in a new ticket
+    When I start a new ticket
+    And I plan two searches and my choice and start the ticket
+    Then I see Scout taking the first turn or its result
+    And "Find hotels" and "Find restaurants" are done in order
+
+  Scenario: Drag a task before another
+    Given the ticket "Change the plan"
+    When I open the ticket "Change the plan"
+    And I add the task "Find hotels" for "Scout"
+    And I add the task "Find restaurants" for "Guide" without a wait
+    And I drag "Find restaurants" before "Find hotels"
+    Then "Find restaurants" stays first when I reload

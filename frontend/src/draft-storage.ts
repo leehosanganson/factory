@@ -2,6 +2,7 @@ import { api } from './api';
 import type { Thread } from './thread-card';
 import { clearQuickTickets } from './quick-tickets';
 import { setTicketAttempt } from './ticket-attempt';
+import type { PlannedTask } from './task-plan';
 import type { ThreadRequest } from './thread-board';
 import type { Criterion } from './ticket-criteria';
 
@@ -80,10 +81,16 @@ function validDetails(value: unknown): value is TicketDetails {
     && (!labels || Array.isArray(labels) && labels.every(label => typeof label === 'string'));
 }
 
+function validPlan(value: unknown): value is PlannedTask[] {
+  return Array.isArray(value) && value.length <= 30 && value.every(t => t && typeof t.id === 'string' && typeof t.text === 'string' && typeof t.who === 'string'
+    && Array.isArray(t.waits) && t.waits.every((id: unknown) => typeof id === 'string'));
+}
+
 function isDraft(value: unknown): value is StoredDraft {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<StoredDraft>;
   return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
+    && (row.request.plan === undefined || validPlan(row.request.plan))
     && (row.request.checker === undefined || typeof row.request.checker === 'string' && !!row.request.agent)
     && (row.request.criteria === undefined || Array.isArray(row.request.criteria) && row.request.criteria.every(line => typeof line === 'string'))
     && (row.request.details === undefined || validDetails(row.request.details))
@@ -132,21 +139,21 @@ export function saveCompose(task: string) {
 }
 
 // The picker value is person:<id>, agent:<name>, or an explicit empty string for No one.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; checker?: string; assignee?: string; assigneeName?: string } {
+export function loadComposeFor(): { project: string; goal: string; plan?: PlannedTask[]; details?: TicketDetails; criteria?: string; checker?: string; assignee?: string; assigneeName?: string } {
   try {
-    const { project, goal, details, criteria, assignee, assigneeName, checker } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
-    if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
-      return { project, goal, checker: typeof checker === 'string' ? checker : undefined, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
+    const { project, goal, details, criteria, assignee, assigneeName, checker, plan } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || validPlan(plan) && plan.length || loadCompose().trim())) {
+      return { project, goal, plan: validPlan(plan) ? plan : undefined, checker: typeof checker === 'string' ? checker : undefined, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
   // Only a valid older record can borrow a choice from a previous send attempt.
   return { project: '', goal: '', assignee: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string, checker?: string) {
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string, checker?: string, plan?: PlannedTask[]) {
   if (assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length)) {
     try {
-      window.sessionStorage.setItem(composeForKey, JSON.stringify({ project, goal, details, criteria, assignee, assigneeName, checker }));
+      window.sessionStorage.setItem(composeForKey, JSON.stringify({ project, goal, details, criteria, assignee, assigneeName, checker, plan }));
       return;
     } catch { /* A full tab must not leave an older assignee with the new text. */ }
   }

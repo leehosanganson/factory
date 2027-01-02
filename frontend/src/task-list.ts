@@ -11,6 +11,7 @@ export type TaskList = { tasks: Task[]; wait_reason?: string };
 export type Access = { me?: string; edit: boolean; locked: boolean };
 export type Action = 'edit' | 'when' | 'up' | 'down' | 'complete' | 'skip' | 'remove' | 'reopen' | 'retry';
 export type Change = { text?: string; person?: string; agent?: string; waits_for?: string[]; above?: string; below?: string; issue_version?: string };
+export const taskLine = (text: string) => text.replace(/[\0\r\n\v\f\u0085\u2028\u2029]+/g, ' ');
 export const finished = (t: Task) => t.state === 'done' || t.state === 'skipped';
 export const mine = (t: Task, me?: string) => !!me && t.person?.id === me;
 
@@ -42,7 +43,7 @@ export function taskActions(t: Task, tasks: Task[], { me, edit, locked }: Access
   return actions;
 }
 
-export function after(ids: string[], tasks: Task[]) {
+export function after(ids: string[], tasks: Pick<Task, 'id' | 'text'>[]) {
   if (!ids.length) return 'No wait';
   if (ids.length === 1) return `After ${tasks.find(t => t.id === ids[0])?.text ?? 'removed task'}`;
   return ids.length === 2 ? 'After both' : `After ${ids.length} tasks`;

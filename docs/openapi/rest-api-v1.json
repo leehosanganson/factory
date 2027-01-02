@@ -4326,7 +4326,7 @@
         "operationId": "createThread",
         "summary": "Create a Thread with or without an initial Job",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "Create a ticket with repository, task and optional criteria. By default the Thread and first Job are admitted together. With start=false no Job is queued, job is null and owner may be set. A non-empty agent, sources and web_research are not allowed in that mode. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and any initial Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
+        "description": "Create a ticket with repository, task and optional criteria. With tasks, save the whole list together and return job=null. Otherwise by default the Thread and first Job are admitted together. With start=false no Job is queued, job is null and owner may be set. A non-empty agent, sources and web_research are not allowed in that mode. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and any initial Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/IdempotencyKey" } ],
         "requestBody": {
@@ -4338,7 +4338,7 @@
           "202": { "description": "The Thread was created with or without an initial Job, or an identical retained retry was replayed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateThreadResponse" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "409": { "description": "The principal-scoped Thread idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "idempotency_conflict: the principal-scoped Thread key was used for a different request. agent_tasks_unavailable: a task names an agent, and this server has no PostgreSQL and remote Workers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "The service is not ready, shutting down, or has reached queue/registry capacity, or the selected Store does not yet support Threads.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -7633,8 +7633,21 @@
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
           "agent": { "$ref": "#/components/schemas/AgentName" },
           "criteria": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/CriterionText" } },
+          "tasks": {
+            "type": "array", "minItems": 1, "maxItems": 30,
+            "description": "Requires explicit start. Not for connected agents or with owner, agent, sources, web_research or no_publish. True starts the list and requires an agent task; false saves it without starting.",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["text"], "not": { "required": ["person", "agent"] },
+              "properties": {
+                "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+                "person": { "type": "string" },
+                "agent": { "type": "string" },
+                "waits_for": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 30 }, "description": "Task numbers starting at 1. Defaults to all preceding tasks. Send [] for no wait. No cycles." }
+              }
+            }
+          },
           "backlog": { "type": "boolean", "description": "Only with start false. Default false." },
-          "start": { "type": "boolean", "default": true, "description": "True makes the caller the ticket owner. False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task, criteria, backlog and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
+          "start": { "type": "boolean", "default": true, "description": "Without tasks, true makes the caller the ticket owner. False creates a todo ticket with no Job: the response job is null. With false a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
           "owner": { "type": "string", "description": "Only with start false: an enabled submitter or operator to own the ticket (invalid_owner otherwise), or an empty string for none." },
           "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready notebook only, in a Projects folder or in the database. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. See NotebookSourceListing.web_research for dashboard availability. Defaults to false." },
           "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook only: file names in the notebook's sources/ folder, or uploaded to its database notes, that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }

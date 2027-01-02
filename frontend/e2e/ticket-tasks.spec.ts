@@ -293,3 +293,106 @@ test('words typed for a new task wait while another task is opened, and Cancel d
   await button(page, 'Add a task').click();
   await expect(field).toHaveValue('');
 });
+
+test('pasted line breaks become spaces in a task', async ({ page }) => {
+  await open(page, route => route.fulfill({ json: { tasks: [first] } }));
+  await button(page, 'Add a task').click();
+  const field = review(page).getByPlaceholder('Task', { exact: true });
+  await field.fill('Book\vthe\u2028train');
+  await expect(field).toHaveValue('Book the train');
+});
+
+test('drag with reduced motion: Escape cancels, a pending move blocks another and a refusal restores order', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const writes: unknown[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await open(page, async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { tasks: [first, second] } });
+    writes.push(route.request().postDataJSON());
+    await wait;
+    await route.fulfill({ status: 409, json: { error: { code: 'refused', message: 'Task changed.' } } });
+  });
+  const rows = review(page).locator('.task-row');
+  await expect(rows).toHaveCount(2);
+  await rows.first().hover();
+  await page.mouse.down();
+  await rows.last().hover();
+  await expect(page.locator('.task-lift')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(rows.first()).toContainText(first.text);
+  expect(writes).toEqual([]);
+  const move = () => rows.first().dragTo(rows.last(), { targetPosition: { x: 60, y: 25 } });
+  await move();
+  await expect(rows.first()).toContainText(second.text);
+  await move();
+  expect(writes).toEqual([{ below: 'b' }]);
+  release();
+  await expect(review(page)).toContainText('Task changed.');
+  await expect(rows.first()).toContainText(first.text);
+});
+
+test('drag cancels if the list changes live', async ({ page }) => {
+  let tasks = [first, second];
+  const calls: string[] = [];
+  await open(page, route => {
+    calls.push(route.request().method());
+    return route.fulfill({ json: { tasks } });
+  });
+  const rows = review(page).locator('.task-row');
+  await rows.last().hover();
+  await page.mouse.down();
+  await rows.first().hover();
+  await expect(page.locator('.task-lift')).toBeVisible();
+  tasks = [second];
+  await expect(rows).toHaveCount(1, { timeout: 12000 });
+  await expect(page.locator('.task-lift')).toHaveCount(0);
+  await page.mouse.up();
+  expect(new Set(calls)).toEqual(new Set(['GET']));
+});
+
+test.describe('touch tasks', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const width of [390, 820]) test('drag near edge scrolls after a hold but not during an ordinary swipe at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const tasks = Array.from({ length: 30 }, (_, i) => ({ ...first, text: 'Search ' + i, id: String(i) }));
+    let moved = '';
+    await open(page, route => {
+      if (route.request().method() === 'PATCH') moved = route.request().postDataJSON().below;
+      return route.fulfill({ json: { tasks } });
+    });
+    const row = review(page).locator('.task-row').nth(4);
+    await row.scrollIntoViewIfNeeded();
+    const client = await page.context().newCDPSession(page);
+    const box = (await row.boundingBox())!;
+    const touch = (type: 'touchStart' | 'touchEnd' | 'touchMove', y = box.y + 20) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + 55, y }] });
+    await touch('touchStart');
+    await touch('touchMove', box.y - 30);
+    await touch('touchEnd');
+    await expect.poll(async () => (await row.boundingBox())!.y).toBeLessThan(box.y);
+    expect(moved).toBe('');
+    await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await row.scrollIntoViewIfNeeded();
+    const before = (await row.boundingBox())!;
+    await touch('touchStart', before.y + 18);
+    await page.waitForTimeout(560);
+    await touch('touchMove', 815);
+    await expect(page.locator('.task-lift')).toBeVisible();
+    await expect.poll(async () => (await row.boundingBox())!.y).toBeLessThan(before.y - 100);
+    await touch('touchMove', 600);
+    await touch('touchEnd');
+    await expect.poll(() => Number(moved)).toBeGreaterThan(5);
+  });
+});
+
+test('drag cannot lift a running task on an issue', async ({ page }) => {
+  await open(page, route => route.fulfill({ json: { tasks: [{ ...first, runs: [{ job_id: 'job', state: 'running' }] }, second] } }),
+    { github_number: 23, github_issue: { title: 'Travel', body: '- [ ] Find a hotel', state: 'open', number: 23, version: 'one', url: 'https://github.com/example/project/issues/23' } });
+  const rows = review(page).locator('.task-row');
+  await rows.first().hover();
+  await page.mouse.down();
+  await rows.last().hover();
+  await expect(page.locator('.task-lift')).toHaveCount(0);
+  await page.mouse.up();
+});
