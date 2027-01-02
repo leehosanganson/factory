@@ -70,12 +70,14 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 		return project, false
 	}
 	projects, _ := f.knownLocked(nil)
-	seen, twice := map[string]string{}, map[string]bool{}
+	seen, alone := map[string]string{}, map[string]bool{}
 	for _, p := range projects {
 		worker, _ := f.holderLocked(p.Name)
 		seen[p.Name] = strings.Join([]string{worker, f.workers[worker].bootID, p.State}, " ")
+		// Two Workers had it a moment ago, and the one that is gone may have the newer notes.
 		_, reason := f.moveHolderLocked(p.Name)
-		twice[p.Name] = reason == moveDuplicate
+		at, both := f.both[p.Name]
+		alone[p.Name] = both && reason != moveDuplicate && now.Sub(at) < moveDuplicatePause
 	}
 	f.mu.Unlock()
 
@@ -97,14 +99,9 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 		}
 		if try.seen != seen[p.Name] {
 			try.seen = seen[p.Name]
-			if try.reason != moveDuplicate {
-				try.early()
-			}
+			try.early()
 		}
-		if twice[p.Name] && try.reason == moveDuplicate {
-			try.next = now.Add(moveDuplicatePause) // The pause starts when one of them is gone.
-		}
-		if !try.next.After(now) && (first == nil || try.next.Before(first.next)) {
+		if !alone[p.Name] && !try.next.After(now) && (first == nil || try.next.Before(first.next)) {
 			first, project = try, p
 		}
 	}
@@ -144,9 +141,6 @@ func (n *notebookRegistry) moveWaits(name string, status transferStatus, cheap b
 	if !cheap {
 		try.pause = min(max(2*try.pause, moveMinPause), moveMaxPause)
 		pause = try.pause
-	}
-	if status.Message == moveDuplicate {
-		pause = moveDuplicatePause
 	}
 	try.next = n.now().Add(pause)
 	if !try.logged[status.Message] {

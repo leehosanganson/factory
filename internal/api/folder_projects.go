@@ -112,6 +112,8 @@ type folderRegistry struct {
 	lastKnown map[string]folderReport
 	// seen holds the names of projects that were there since this server started.
 	seen map[string]bool
+	// both is when two Workers were last seen with the same folder.
+	both map[string]time.Time
 	// settling is when a new server stops waiting for the first reports of its Workers. It is zero in a test that has them.
 	settling time.Time
 	// configured is set when the launcher names a projects folder, so a Worker with one is expected.
@@ -474,6 +476,17 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	f.workers[req.WorkerID] = report
+	maps.DeleteFunc(f.both, func(_ string, at time.Time) bool { return now.Sub(at) >= moveDuplicatePause })
+	for id, other := range f.workers {
+		for _, name := range reported {
+			if id != req.WorkerID && slices.Contains(other.reported, name) {
+				if f.both == nil {
+					f.both = map[string]time.Time{}
+				}
+				f.both[name] = now
+			}
+		}
+	}
 	if watch := f.transfer; watch != nil && watch.reason == "" {
 		watch.reason = f.checkHolderLocked(watch.name, watch.owner)
 	}

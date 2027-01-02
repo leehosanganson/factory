@@ -269,6 +269,33 @@ func TestMoveDuplicateRestart(t *testing.T) {
 	b.shows("database", "")
 }
 
+// Two Workers have it while it waits for something else, or while another notebook moves. That counts as well.
+func TestMoveDuplicateUnseen(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		b := newMoveBench(t)
+		b.handler.folders.sync(moveReport("worker-two", "boot-two"))
+		if busy {
+			b.handler.notebooks.move.Lock()
+		} else {
+			b.store.failing = "lock"
+		}
+		b.handler.folders.sync(moveReport("worker-one", "boot-one"))
+		if busy {
+			b.handler.moveFolders()
+			b.handler.notebooks.move.Unlock()
+		} else {
+			b.after(0)
+		}
+		b.pass(folderReportTTL + time.Second)
+		b.after(moveDuplicatePause - 2*folderReportTTL)
+		if b.asked > 0 || b.store.home != "" {
+			t.Fatal("moved too early", busy)
+		}
+		b.after(2 * folderReportTTL)
+		b.shows("database", "")
+	}
+}
+
 func TestMoveWorkerAway(t *testing.T) {
 	b := newMoveBench(t)
 	other := folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two"}
