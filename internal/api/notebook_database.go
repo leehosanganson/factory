@@ -38,6 +38,7 @@ var errNotebookMoving = &notebookCallError{code: "notebook_busy", respond: func(
 
 // notebookReadKinds are the Worker calls that change nothing in a notebook. A notebook being copied takes no other.
 var notebookReadKinds = []string{
+	"move_list", "move_read",
 	"list_pages", "read_page", "history", "read_version", "page_links", "export_pages", "list_sources", notebookReadPictureKind,
 	"review", "result_page", "working", "reminders", "combine_check",
 }

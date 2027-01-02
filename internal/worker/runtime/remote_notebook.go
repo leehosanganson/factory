@@ -67,6 +67,7 @@ type notebookSyncResponse struct {
 
 // notebookCall is one call the Controller hands to the Worker.
 type notebookCall struct {
+	move     *projectsfolder.MoveReader
 	ID       string          `json:"id"`
 	Kind     string          `json:"kind"`
 	Notebook string          `json:"notebook"`
@@ -78,6 +79,7 @@ type notebookCall struct {
 // It polls every few seconds, every second while the Controller is hot, and returns when ctx ends.
 // Answers that did not reach the Controller are sent again on the next sync.
 func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) {
+	var move projectsfolder.MoveReader
 	var pending []notebookResult
 	var pieceAt time.Time // when the last piece of a picture was here
 	for {
@@ -108,8 +110,9 @@ func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, 
 			pending = pending[1:]
 		}
 		for _, call := range response.Ops {
+			call.move = &move
 			pending = append(pending, runNotebookDelivery(ctx, config.ProjectsFolder, call, received))
-			if call.Kind == "add_picture" {
+			if call.Kind == "add_picture" || call.Kind == "move_read" || call.Kind == "move_list" {
 				pieceAt = time.Now()
 			}
 		}
@@ -205,6 +208,21 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 	}
 	_ = json.Unmarshal(call.Args, &names)
 	switch call.Kind {
+	case "move_list", "move_read":
+		var q projectsfolder.MoveRequest
+		if call.move == nil || json.Unmarshal(call.Args, &q) != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		var result any
+		if call.Kind == "move_list" {
+			result, err = call.move.List(ctx, folder, call.Notebook, q)
+		} else {
+			result, err = call.move.Read(ctx, folder, call.Notebook, q)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(result)
 	case "create", "create_named":
 		var args struct {
 			Title    string `json:"title"`

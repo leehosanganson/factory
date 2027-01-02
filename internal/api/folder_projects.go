@@ -129,6 +129,8 @@ type folderReport struct {
 }
 
 type workerFolderReport struct {
+	// Only the move check needs names hidden by ownFoldersOnly. Never use them to assign work.
+	reported  []string
 	bootID    string
 	at        time.Time
 	ready     restjobs.FolderEligibility
@@ -443,13 +445,17 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	// Under the same lock as the record below, so of two computers that tell of a new folder at once, one has it.
+	var reported []string
+	for _, p := range req.Projects {
+		reported = append(reported, p.Name)
+	}
 	if req.ownFoldersOnly {
 		req.Projects = slices.DeleteFunc(req.Projects, func(project FolderProject) bool {
 			holder, _ := f.holderLocked(project.Name)
 			return holder != "" && holder != req.WorkerID
 		})
 	}
-	report := workerFolderReport{at: now, bootID: req.BootID, projects: req.Projects, truncated: req.Truncated}
+	report := workerFolderReport{reported: reported, at: now, bootID: req.BootID, projects: req.Projects, truncated: req.Truncated}
 	for _, project := range req.Projects {
 		f.seen[project.Name] = true
 		if project.State != string(projectsfolder.StateReady) {

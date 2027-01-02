@@ -1,0 +1,322 @@
+package restapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+)
+
+const (
+	moveAway       = "The computer with these notes is not connected."
+	moveDuplicate  = "Two computers have a folder with this name. Disconnect one first."
+	moveChanged    = "The notes changed during the move. Nothing was moved. Try again."
+	moveIncomplete = "The check stopped before it could finish. Try again."
+	moveFailed     = "Factory cannot read these files."
+)
+
+type moveCheck struct {
+	Complete   bool     `json:"complete"`
+	Notes      int      `json:"notes"`
+	Versions   int      `json:"versions"`
+	Pictures   int      `json:"pictures"`
+	Uploads    int      `json:"uploads"`
+	Bytes      int64    `json:"bytes"`
+	ReadMS     int64    `json:"read_ms"`
+	Head       string   `json:"head,omitempty"`
+	SHA256     string   `json:"sha256,omitempty"`
+	Blockers   []string `json:"blockers"`
+	Changed    []string `json:"changed,omitempty"`
+	Other      []string `json:"other,omitempty"`
+	Unreadable []string `json:"unreadable,omitempty"`
+	Skipped    []string `json:"skipped,omitempty"`
+	Waiting    []string `json:"waiting,omitempty"`
+	Reviews    []string `json:"reviews,omitempty"`
+}
+
+func (m *moveCheck) block(reason string) {
+	if !slices.Contains(m.Blockers, reason) {
+		m.Blockers = append(m.Blockers, reason)
+	}
+}
+
+type moveHolder struct{ worker, boot string }
+
+func (f *folderRegistry) moveHolder(name string) (moveHolder, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	worker, _ := f.holderLocked(name)
+	report, ok := f.workers[worker]
+	if !ok {
+		return moveHolder{}, moveAway
+	}
+	for id, other := range f.workers {
+		if f.now().Sub(other.at) > folderReportTTL {
+			continue
+		}
+		if id != worker && slices.Contains(other.reported, name) {
+			return moveHolder{}, moveDuplicate
+		}
+		if other.truncated {
+			return moveHolder{}, moveIncomplete
+		}
+	}
+	return moveHolder{worker, report.bootID}, ""
+}
+
+func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	if !projectsfolder.ValidName(name) || h.folders == nil || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeNotFound(w)
+		return
+	}
+	homes, err := notebookHomes(ctx, h.notes, name)
+	if err != nil {
+		writePageAnswer(w, nil, locationFailure(ctx, err))
+		return
+	}
+	if len(homes) > 0 {
+		writeNotFound(w)
+		return
+	}
+	// The usual scan omits kind for a blocked folder. Let the Worker check its notebook metadata.
+	projects, _ := h.folders.known(nil)
+	if !slices.ContainsFunc(projects, func(p FolderProject) bool {
+		return p.Name == name && (p.Kind == projectsfolder.NotebookKind || p.State != "ready")
+	}) {
+		writeNotFound(w)
+		return
+	}
+	m := moveCheck{Blockers: []string{}}
+	start := time.Now()
+	if h.config.FileStore == nil {
+		m.block("Factory has no place for pictures and files yet.")
+	}
+	if h.notes == nil {
+		m.block("Moving notes requires PostgreSQL.")
+	}
+	jobs, err := h.manager.UnfinishedJobs(ctx)
+	if err != nil {
+		m.block(moveIncomplete)
+		writeJSON(w, http.StatusOK, m)
+		return
+	}
+	for _, job := range jobs {
+		if job.Request.Repository != name {
+			continue
+		}
+		if job.Request.Combine != nil {
+			m.block(projectsfolder.MoveUnfinished)
+		}
+		if job.Status == restjobs.StatusRunning {
+			m.block("An agent is working in this notebook. Move it when the agent is done.")
+		}
+	}
+	holder, reason := h.folders.moveHolder(name)
+	if reason != "" {
+		m.block(reason)
+	} else if !h.notebooks.move.TryLock() {
+		m.block(notebookBusyMessage)
+	} else {
+		defer h.notebooks.move.Unlock()
+		reason = m.read(ctx, h, holder, name)
+		if reason == "not_found" {
+			writeNotFound(w)
+			return
+		}
+		if reason != "" {
+			m.block(reason)
+		} else {
+			m.Complete = true
+		}
+	}
+	m.ReadMS = time.Since(start).Milliseconds()
+	if len(m.Waiting) > 0 {
+		m.Reviews = moveReviewLinks(ctx, h.manager, name, m.Waiting)
+	}
+	if ctx.Err() != nil {
+		m.Complete = false
+		m.block(moveIncomplete)
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+// A branch can outlive its ticket. Keep all short IDs, but link only to a matching retained job.
+func moveReviewLinks(ctx context.Context, jobs restjobs.Manager, name string, waiting []string) []string {
+	pending := map[string]bool{}
+	for _, id := range waiting {
+		pending[id] = true
+	}
+	var after, snapshot uint64
+	var links []string
+	for len(pending) > 0 && ctx.Err() == nil {
+		page, err := jobs.ListJobs(ctx, after, snapshot, restjobs.MaxJobListLimit)
+		if err != nil {
+			break
+		}
+		for _, summary := range page.Jobs {
+			if summary.Status != restjobs.StatusSucceeded || len(summary.ID) < 8 || !pending[summary.ID[:8]] {
+				continue
+			}
+			job, err := jobs.Get(summary.ID)
+			if err == nil && job.Request.Repository == name {
+				links = append(links, notebookReviewHash(name, summary.ID))
+				delete(pending, summary.ID[:8])
+			}
+		}
+		if !page.HasMore || page.NextSequence <= after {
+			break
+		}
+		after, snapshot = page.NextSequence, page.SnapshotSequence
+	}
+	return links
+}
+
+func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string, q projectsfolder.MoveRequest, out any) string {
+	data, err := (workerPages{h: h}).callWorker(ctx, owner.worker, kind, name, q)
+	now, reason := h.folders.moveHolder(name)
+	if reason != "" {
+		return reason
+	}
+	if now != owner {
+		return moveChanged
+	}
+	if err != nil {
+		var failure *notebookCallError
+		if errors.Is(err, errNoNotebookWorker) || errors.Is(err, errNotebookTimeout) {
+			return moveAway
+		}
+		if errors.As(err, &failure) {
+			switch failure.code {
+			case "worker_outdated":
+				return "Update Factory's helper to move these notes."
+			case "not_notebook":
+				return "not_found"
+			case "page_changed":
+				return moveChanged
+			case "timeout":
+				return moveAway
+			case "failed", "unsupported":
+				return moveFailed
+			}
+		}
+		return moveIncomplete
+	}
+	if json.Unmarshal(data, out) != nil {
+		return moveIncomplete
+	}
+	return ""
+}
+
+func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name string) string {
+	var q projectsfolder.MoveRequest
+	notes, pictures := map[string]bool{}, map[string]bool{}
+	sum := sha256.New()
+	for {
+		var list projectsfolder.MoveList
+		if reason := owner.call(ctx, h, name, "move_list", q, &list); reason != "" {
+			return reason
+		}
+		if q.Index == 0 {
+			m.Other, m.Changed, m.Waiting, m.Unreadable = list.Other, list.Changed, list.Waiting, list.Unreadable
+			if len(list.Blockers) > 16 {
+				return moveIncomplete
+			}
+			for _, reason := range list.Blockers {
+				m.block(reason)
+			}
+		}
+		if !projectsfolder.ValidVersionID(list.Head) || q.Head != "" && list.Head != q.Head {
+			return moveIncomplete
+		}
+		if list.Items == nil || len(list.Items) > projectsfolder.MovePageSize || list.More && len(list.Items) == 0 || len(list.Skipped) > len(list.Items) {
+			return moveIncomplete
+		}
+		m.Head, q.Head = list.Head, list.Head
+		for _, s := range list.Skipped {
+			if len(s) > 1100 {
+				return moveIncomplete
+			}
+			m.Skipped = append(m.Skipped, s)
+		}
+		for _, item := range list.Items {
+			if q.Index >= projectsfolder.MaxMoveItems || ctx.Err() != nil {
+				return moveIncomplete
+			}
+			if item.Commit != "" && !projectsfolder.ValidVersionID(item.Commit) {
+				return moveIncomplete
+			}
+			if item.Skipped {
+				q.Index++
+				continue
+			}
+			switch {
+			case projectsfolder.ValidPagePath(item.Path):
+				notes[item.Path] = true
+				m.Versions++
+			case projectsfolder.ValidPicturePath(item.Path):
+				pictures[item.Path] = true
+			case strings.HasPrefix(item.Path, "sources/") && projectsfolder.ValidSourceName(strings.TrimPrefix(item.Path, "sources/")):
+				m.Uploads++
+			default:
+				return moveIncomplete
+			}
+			m.Notes, m.Pictures = len(notes), len(pictures)
+			if !item.Removed {
+				if item.Size < 0 || item.Size > projectsfolder.MaxSourceBytes || !sha256HexPattern.MatchString(item.SHA256) {
+					return moveIncomplete
+				}
+				if reason := owner.verifyFile(ctx, h, name, q, item); reason != "" {
+					return reason
+				}
+				m.Bytes += int64(item.Size)
+			}
+			fmt.Fprintf(sum, "%s\x00%s\x00%t\x00%s\n", item.Path, item.Commit, item.Removed, item.SHA256)
+			q.Index++
+		}
+		if !list.More {
+			break
+		}
+	}
+	q.Verify = true
+	var final projectsfolder.MoveList
+	if reason := owner.call(ctx, h, name, "move_list", q, &final); reason != "" {
+		return reason
+	}
+	if !final.Verified || final.Head != m.Head || ctx.Err() != nil || len(final.Blockers) > 16 {
+		return moveIncomplete
+	}
+	for _, reason := range final.Blockers {
+		m.block(reason)
+	}
+	m.SHA256 = fmt.Sprintf("%x", sum.Sum(nil))
+	return ""
+}
+
+func (owner moveHolder) verifyFile(ctx context.Context, h *Handler, name string, q projectsfolder.MoveRequest, item projectsfolder.MoveItem) string {
+	sum := sha256.New()
+	for q.Offset < item.Size {
+		var piece projectsfolder.MovePiece
+		if reason := owner.call(ctx, h, name, "move_read", q, &piece); reason != "" {
+			return reason
+		}
+		if len(piece.Data) != min(item.Size-q.Offset, projectsfolder.MaxPictureReadBytes) || fmt.Sprintf("%x", sha256.Sum256(piece.Data)) != piece.SHA256 {
+			return moveChanged
+		}
+		sum.Write(piece.Data)
+		q.Offset += len(piece.Data)
+	}
+	if fmt.Sprintf("%x", sum.Sum(nil)) != item.SHA256 {
+		return moveChanged
+	}
+	return ""
+}

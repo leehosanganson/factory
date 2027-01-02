@@ -20,7 +20,9 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 
 ## PostgreSQL notebooks
 
-Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. There is no command or route to move a folder notebook here yet.
+Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. Factory cannot move existing folders yet.
+
+An admin or dashboard operator can check one folder without changing it: `GET /v1/folder/notebooks/{name}/move-check`. The report counts distinct note and picture paths (including removed ones), readable note versions including removals and direct edits, uploads and bytes, and gives read time, a checksum, skipped old versions and blockers. Only trust a complete report with no blockers: one check runs at a time per Controller, for up to 5 minutes and 20,000 entries.
 
 - **Names:** The name is a slug of the title and a random suffix, such as `garden-k3wq7z`. A clash with a folder on a Worker is unlikely, but possible. Then the database notebook wins and **Settings** > **Code** > **Projects folder** asks to rename the folder. Factory sets up no Git in a folder with such a name.
 - **File store:** Pictures and source uploads live in the Controller's [file store](server-storage.md#files). If unavailable, text still opens and saves; file operations return `503 file_unavailable`.

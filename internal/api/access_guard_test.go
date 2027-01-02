@@ -73,6 +73,7 @@ var rawReadsAllowed = map[string]string{
 	"notebook_projects.go":               "holds that check, and defines the notebook calls",
 	"notebook_choose.go":                 "review of a result",
 	"notebook_combine.go":                "combine of a result",
+	"notebook_move.go checkNotebookMove": "operator token or dashboard admin only; checks notebook location before reading jobs",
 	"notebook_docx.go":                   "download of a page",
 	"notebook_sources.go":                "sources of a notebook, and the check of a hand-off's sources",
 	"notebook_files.go withPictures":     "pictures in the page list, after the check in serveNotebook",

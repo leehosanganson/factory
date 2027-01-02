@@ -88,6 +88,7 @@ type notebookOpResult struct {
 // notebookRegistry holds pending notebook calls in memory. Nothing is persisted: the
 // notebook folder is the source of truth, and each call is answered once.
 type notebookRegistry struct {
+	move       sync.Mutex
 	mu         sync.Mutex
 	now        func() time.Time
 	reportedAt time.Time
@@ -1294,6 +1295,9 @@ func (p workerPages) callWorker(ctx context.Context, worker, kind, notebook stri
 	}
 	if !op.result.ok {
 		code := op.result.code
+		if (kind == "move_list" || kind == "move_read") && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			code = "worker_outdated"
+		}
 		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && code == "invalid" && op.result.message == notebookKindUnknownMessage {
 			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusBadRequest, "worker_outdated", sourceUploadOutdatedMessage)
