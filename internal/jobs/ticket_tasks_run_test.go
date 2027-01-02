@@ -220,6 +220,14 @@ func TestPostgresTaskQuestionsInOrder(t *testing.T) {
 				if got := SummarizeThread(snap).Question; got != want || (snap.Thread.Status == ThreadStatusNeedsAnswer) != (want != "") {
 					t.Fatalf("status %s, question %q, want %q", snap.Thread.Status, got, want)
 				}
+				ref := AssetRef{Kind: "ticket", Ref: b.id}
+				ids, err := s.AssetNumbers(t.Context(), []AssetRef{ref})
+				must(t, err)
+				found, err := s.AssetsByNumber(t.Context(), []int64{ids[ref]})
+				must(t, err)
+				if got := found[ids[ref]].Ticket.Thread.Status; (got == ThreadStatusNeedsAnswer) != (want != "") {
+					t.Fatalf("a link to the ticket says %s, want question %q", got, want)
+				}
 			}
 			comment := func(body string) {
 				entry, err := s.AddComment(t.Context(), Comment{ThreadID: b.id, Author: "alice", Body: body, Key: body, CanStart: true})

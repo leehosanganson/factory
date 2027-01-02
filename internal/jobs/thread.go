@@ -1240,5 +1240,10 @@ func DeriveThreadStatus(jobs []Snapshot, recoveryNeeded func(string) bool) Threa
 // person a question. A follow-up Job replaces it as the latest Job of its line of work, so
 // the flag stops applying once the person sends an answer.
 func (s Snapshot) AwaitingAnswer() bool {
-	return !s.staleQuestion && s.Status == StatusSucceeded && s.Verification != nil && s.Verification.AwaitingAnswer != nil
+	return !s.staleQuestion && s.Asked()
+}
+
+// Asked reports whether this Job ended with a question, also when it no longer needs an answer. The history of a ticket keeps it.
+func (s Snapshot) Asked() bool {
+	return s.Status == StatusSucceeded && s.Verification != nil && s.Verification.AwaitingAnswer != nil
 }

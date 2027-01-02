@@ -627,5 +627,19 @@ func TestPostgresTaskActions(t *testing.T) {
 	if !post(retry, "", "retry", 200).Replayed {
 		t.Fatal("retry not replayed")
 	}
+	claim, err = s.ClaimRemoteAttemptWithFolders(t.Context(), "two", "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketTasks: true}, true, []string{"builder"}, []restjobs.HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRemoteAttempt(claim.Attempt, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Blue?", AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Blue?"}}); err != nil {
+		t.Fatal(err)
+	}
 	post("/stop", "", "stop", 200)
+	if _, err := s.AddComment(t.Context(), restjobs.Comment{ThreadID: ticket.Thread.ID, Author: "alice", Body: "Green", Key: "answer", CanStart: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The history keeps a question after its answer.
+	if body := teammateGet(t, h, "/v1/threads/"+ticket.Thread.ID+"/entries", alice).Body.String(); !strings.Contains(body, `"kind":"question"`) {
+		t.Fatalf("no question in the history: %s", body)
+	}
 }
