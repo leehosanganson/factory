@@ -45,7 +45,8 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	if claim.Review != nil {
 		limit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
 	}
-	result, err := client.runInNotes(ctx, claim.Attempt, output, readOnly, func(dir string, report *sandbox.NoteReport) error {
+	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
+	result, err := client.runInNotes(ctx, claim.Attempt, output, readOnly, redact, func(dir string, report *sandbox.NoteReport) error {
 		agent, sandboxed := runner.(sandboxAgent)
 		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
@@ -112,7 +113,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: limit, Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
 		reply, agentErr = runHarnessTask(ctx, runner, task)
 		evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
-		evidence.Run = runSummary(task, sandboxed, func(text string) string { return redactAttemptSecrets(text, client, claim) })
+		evidence.Run = runSummary(task, sandboxed, redact)
 		return agentErr
 	})
 	switch {

@@ -1,12 +1,16 @@
 package runtime
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -615,6 +619,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, checkDir, claim.ChecksPreset, notebook), checkDir)
+		plan.redact = redact
 		plan.since = checkBase
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, checkDir, plan, cacheRoot)
 	default:
@@ -666,7 +671,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. An upload can succeed even when its receipt is lost.
 	if !job.Request.NoPublish && (err == nil || !client.delivery.Load()) && harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
-		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{Base: since}) {
+		if !client.saveDownload(scanAttempt(ctx, client, claim), claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{Base: since}) {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 	}
@@ -756,7 +761,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		commit, err = prepare(change)
 		if err == nil {
 			var report secretscan.Result
-			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, true)
+			commit, report = restworker.CheckPublication(scanAttempt(ctx, client, claim), ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, true)
 			if !report.Clean() {
 				blocked = true
 				publication, err = client.holdChanges(ctx, claim, ws.WorktreePath, commit, change, report)
@@ -805,7 +810,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// The publication ref may name a push that never arrived.
 		copyCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		info := copyInfo{Base: ws.SourceRevision.Commit, Commit: commit, Unfinished: commit == ""}
-		if !client.saveDownload(copyCtx, claim.Attempt, ws.WorktreePath, job.Request.Task, info) {
+		if !client.saveDownload(scanAttempt(copyCtx, client, claim), claim.Attempt, ws.WorktreePath, job.Request.Task, info) {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 		stop()
@@ -961,49 +966,114 @@ func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, 
 	return harness.Reply{Text: text, Truncated: reply.Truncated && text != ""}
 }
 
-// redactAttemptSecrets hides every secret this Worker holds for claim.
+// redactAttemptSecrets hides every secret this Worker holds for claim, and its own sign-in values.
 func redactAttemptSecrets(text string, client *remoteWorkerClient, claim remoteWorkerClaim) string {
-	for _, secret := range attemptSecrets(client, claim) {
-		text = redactSecret(text, secret)
-	}
-	return text
+	return hideSecrets(text, attemptSecrets(client, claim))
 }
 
-func attemptSecrets(client *remoteWorkerClient, claim remoteWorkerClaim) []string {
-	secrets := []string{client.secret, client.providerToken, claim.Attempt.OwnerToken}
+// hideAttemptChanges hides the same in the list of changed files.
+func hideAttemptChanges(changes []restjobs.ChangedFile, client *remoteWorkerClient, claim remoteWorkerClaim) []restjobs.ChangedFile {
+	secrets := slices.DeleteFunc(attemptSecrets(client, claim), func(secret knownSecret) bool {
+		return len(secret.value) < len(redactedText) // the list has a size limit, so it must not grow
+	})
+	changes = slices.Clone(changes)
+	for i := range changes {
+		changes[i].Path, changes[i].Preview = hideSecrets(changes[i].Path, secrets), hideSecrets(changes[i].Preview, secrets)
+	}
+	return changes
+}
+
+// scanAttempt makes the secret check before a push or a download also look for these values.
+func scanAttempt(ctx context.Context, client *remoteWorkerClient, claim remoteWorkerClaim) context.Context {
+	var starts []string
+	for _, secret := range attemptSecrets(client, claim) {
+		if len(secret.value) >= minOwnSecret {
+			starts = append(starts, secret.value[:min(len(secret.value), max(secret.start, ownSecretStart))])
+		}
+	}
+	return secretscan.WithKnown(ctx, starts)
+}
+
+// knownSecret is a value to hide, and also any start of it with at least start bytes: the harness cuts long replies,
+// possibly inside a secret.
+type knownSecret struct {
+	value string
+	start int
+}
+
+func attemptSecrets(client *remoteWorkerClient, claim remoteWorkerClaim) []knownSecret {
+	var secrets []knownSecret
+	add := func(value string, start int) {
+		if value == "" {
+			return
+		}
+		secrets = append(secrets, knownSecret{value, min(len(value), start)})
+		if escaped := url.QueryEscape(value); escaped != value {
+			secrets = append(secrets, knownSecret{escaped, min(len(escaped), start)})
+		}
+	}
+	add(client.secret, minSecretPrefix)
+	add(client.providerToken, minSecretPrefix)
+	add(claim.Attempt.OwnerToken, minSecretPrefix)
 	if claim.Harness != nil {
-		secrets = append(secrets, claim.Harness.APIKey)
+		add(claim.Harness.APIKey, minSecretPrefix)
 	}
 	if claim.GitHubProject != nil {
-		secrets = append(secrets, claim.GitHubProject.Token)
+		add(claim.GitHubProject.Token, minSecretPrefix)
+	}
+	for _, value := range client.ownSignInValues() {
+		add(value, ownSecretMatch(value))
 	}
 	return secrets
 }
 
-// minSecretPrefix is long enough to skip ordinary words that share a token's public prefix, such as github_pat_.
-const minSecretPrefix = 12
+const (
+	// minSecretPrefix is long enough to skip ordinary words that share a token's public prefix, such as github_pat_.
+	minSecretPrefix = 12
+	redactedText    = "[redacted]"
+)
 
-// redactSecret hides secret, and any long enough start of it: the harness cuts long replies, possibly inside a secret.
-func redactSecret(text, secret string) string {
-	if secret == "" {
+// hideSecrets finds all secrets before it hides one: two tokens of one kind can start with the same text.
+func hideSecrets(text string, secrets []knownSecret) string {
+	type span struct{ from, to int }
+	var spans []span
+	for _, secret := range secrets {
+		for from := 0; secret.start > 0; {
+			at := strings.Index(text[from:], secret.value[:secret.start])
+			if at < 0 {
+				break
+			}
+			at += from
+			from = at + secret.start
+			for n := secret.start; n < len(secret.value) && from < len(text) && text[from] == secret.value[n]; n++ {
+				from++
+			}
+			spans = append(spans, span{at, from})
+		}
+	}
+	if len(spans) == 0 {
 		return text
 	}
-	start := secret[:min(len(secret), minSecretPrefix)]
+	slices.SortFunc(spans, func(a, b span) int { return cmp.Compare(a.from, b.from) })
 	var clean strings.Builder
-	for {
-		at := strings.Index(text, start)
-		if at < 0 {
-			clean.WriteString(text)
-			return clean.String()
+	end := 0
+	for _, next := range spans {
+		if next.from >= end {
+			clean.WriteString(text[end:next.from])
+			clean.WriteString(redactedText)
 		}
-		end := len(start)
-		for end < len(secret) && at+end < len(text) && text[at+end] == secret[end] {
-			end++
-		}
-		clean.WriteString(text[:at])
-		clean.WriteString("[redacted]")
-		text = text[at+end:]
+		end = max(end, next.to)
 	}
+	clean.WriteString(text[end:])
+	return clean.String()
+}
+
+func redactSecret(text, secret string) string {
+	return hideSecrets(text, []knownSecret{{secret, min(len(secret), minSecretPrefix)}})
+}
+
+func (s knownSecret) in(data []byte) bool {
+	return bytes.Contains(data, []byte(s.value[:s.start]))
 }
 
 // runHarnessTask runs task. When a resume finds no retained session, it starts

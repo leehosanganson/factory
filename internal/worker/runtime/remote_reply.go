@@ -73,7 +73,7 @@ func answerRemoteReply(parent, jobCtx context.Context, cancel context.CancelFunc
 	if claim.ProjectReply != nil {
 		reply, handIn, err = runProjectReply(ctx, config, client, claim, runner)
 	} else {
-		reply, err = runThreadReply(ctx, runner, claim, config.Limits.HarnessOutputBytes)
+		reply, err = runThreadReply(ctx, client, runner, claim, config.Limits.HarnessOutputBytes)
 	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -262,7 +262,7 @@ func removeReplyCopy(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWorkerClaim, limit int) (harness.Reply, error) {
+func runThreadReply(ctx context.Context, client *remoteWorkerClient, runner harness.Runner, claim remoteWorkerClaim, limit int) (harness.Reply, error) {
 	base, err := ServerResultsBase()
 	if err != nil {
 		return harness.Reply{}, err
@@ -285,7 +285,7 @@ func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWork
 	if err != nil {
 		return harness.Reply{}, err
 	}
-	return threadReply(reply)
+	return threadReply(cleanTaskReply(reply, task.ReplyLimit, client, claim))
 }
 
 func checkReportLimit(bytes int) string {

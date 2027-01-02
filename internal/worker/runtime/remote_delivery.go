@@ -84,7 +84,8 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 			return
 		}
 		if ready && !d.Allowed {
-			_, r := restworker.CheckPublication(ctx, worktree, sentBase(ctx, ws, d.Published), d.Commit, change, false)
+			claim := remoteWorkerClaim{Attempt: remoteWorkerAttempt{OwnerToken: d.OwnerToken}, GitHubProject: &remoteWorkerGitHubProject{Token: reply.Token}}
+			_, r := restworker.CheckPublication(scanAttempt(ctx, c, claim), worktree, sentBase(ctx, ws, d.Published), d.Commit, change, false)
 			if !r.Clean() {
 				report = &r
 			}
