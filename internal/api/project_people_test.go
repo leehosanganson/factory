@@ -431,7 +431,7 @@ func TestKnownFolders(t *testing.T) {
 		names = append(names, project.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"blog", "notes", "site"}; !slices.Equal(names, want) || !complete {
+	if want := []string{"blog", "site"}; !slices.Equal(names, want) || !complete {
 		t.Errorf("known = %q %v, want %q", names, complete, want)
 	}
 	if _, complete := registry.known([]string{"three"}); complete {

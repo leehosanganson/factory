@@ -25,8 +25,6 @@ type noteServer struct {
 	store   *restjobs.PostgresStore
 	db      *sql.DB
 	handler *Handler
-	// worker is there only for newMixedNoteServer.
-	worker *leakWorker
 }
 
 const (
@@ -273,7 +271,7 @@ func TestPostgresASaveFollowsARenamedNote(t *testing.T) {
 		s.rename("a.md", "b.md")
 		s.want(200, "", "PUT", planPage, saveBody("another note under the old name", ""))
 	}
-	pages := databasePages{renamedMeanwhile{s.store, rename}}
+	pages := databasePages{notes: renamedMeanwhile{s.store, rename}}
 	args := map[string]string{"path": "pages/a.md", "content": "mine", "base_hash": textHash("start")}
 	if answer, err := pages.callNotebook(t.Context(), "save_page", "plan", args); err != nil || !strings.Contains(string(answer), `"file":"b.md"`) {
 		t.Errorf("save = %s %v", answer, err)
@@ -283,44 +281,6 @@ func TestPostgresASaveFollowsARenamedNote(t *testing.T) {
 	}
 	if body := s.want(200, "", "GET", planPage, ""); !strings.Contains(body, "another note") {
 		t.Errorf("the new note = %s", body)
-	}
-}
-
-// Every other route of a notebook answers one refusal. A new route needs a decision here.
-func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
-	s := newNoteServer(t)
-	s.want(200, "", "PUT", planPage, saveBody("start", ""))
-	served := []string{"", "working", "{name}/download/{docx}", "{name}/pictures", "{name}/pictures/{file}", "{name}/sources", "{name}/download", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore", "{name}/delegations", "{name}/delegations/{delegation}", "{name}/delegations/{delegation}/cancel"}
-	fill := strings.NewReplacer("{name}", "plan", "{file}", "a.md", "{docx}", "a.docx", "{version}", noteVersionID(1), "{suggestion}", "s-1", "{decision}", "keep",
-		"{comment}", "pc-1", "{message}", "m-1", "{delegation}", "d-1", "{result}", unknownID, "{action}", "keep")
-	for _, spec := range notebookRoutes {
-		if slices.Contains(served, spec.pattern) || spec.pattern == "search" || strings.Contains(spec.pattern, "/live") {
-			continue
-		}
-		path := strings.Replace(fill.Replace(spec.path()), "/pictures/a.md", "/pictures/a.png", 1)
-		for _, method := range spec.methods {
-			body := ""
-			if method != http.MethodGet {
-				body = "{}"
-			}
-			if method == "GET" && strings.Contains(spec.pattern, "/results/") {
-				s.want(404, "not_found", method, path, body)
-				continue
-			}
-			s.want(422, "not_available", method, path, body)
-		}
-	}
-	s.want(200, "", "GET", planPages+"?links=true", "")
-	for _, kind := range []string{
-		"create", "create_named", "add_picture", "read_picture", "add_source", "prepare_source_file", "review",
-		"result_page", "keep", "keep_supported", "keep_reviewed", "keep_both", "discard", "restore_before", "combine_check", "tick_line", "one of a later version",
-	} {
-		if data, err := s.handler.backend.callNotebook(t.Context(), kind, "plan", map[string]any{"path": "pages/a.md", "links": "true"}); !refusedAs(err, notebookNotAvailableCode) {
-			t.Errorf("%s = %s %v", kind, data, err)
-		}
-	}
-	if _, err := s.handler.live.ensure(t.Context(), s.handler.pages, "plan", "pages/a.md"); !refusedAs(err, notebookNotAvailableCode) {
-		t.Errorf("path-only agent session: %v", err)
 	}
 }
 
@@ -493,7 +453,7 @@ func TestPostgresAFailedDatabaseSaysNothingOfItself(t *testing.T) {
 			t.Errorf("a person reads %s", body)
 		}
 	}
-	s.want(503, "folder_unavailable", "GET", "/v1/folder/notebooks", "")
+	s.want(503, "notebook_unavailable", "GET", "/v1/folder/notebooks", "")
 	if _, complete := s.handler.knownProjects(); complete {
 		t.Error("the list of projects reads as complete")
 	}
@@ -600,8 +560,8 @@ func TestPostgresAFailedNotebookLeavesNothing(t *testing.T) {
 func TestPostgresRemindersIncludeDatabaseNotebooks(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("Pay rent @2026-12-29", ""))
-	if due, _ := s.handler.dueReminders(t.Context(), "2026-12-29"); len(due) != 1 || due[0].notebook != "plan" || due[0].line.Text != "Pay rent" {
-		t.Errorf("due = %+v", due)
+	if due, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); !complete || len(due) != 1 || due[0].notebook != "plan" || due[0].line.Text != "Pay rent" {
+		t.Errorf("due = %+v, complete = %v", due, complete)
 	}
 	if body := s.want(200, "", "GET", "/v1/digest?tz=UTC&week_start=2026-12-28", ""); !strings.Contains(body, "Pay rent") {
 		t.Errorf("digest = %s", body)
@@ -700,4 +660,25 @@ func TestPostgresDatabaseNotesSayWhenTheyChange(t *testing.T) {
 	news("a save", "plan")
 	s.want(409, "page_changed", "PUT", planPage, `{"content":"three","base_hash":"`+saved.Page.Hash+`"}`)
 	news("a refused save")
+}
+
+// When a code folder's Worker is away, a project still finds its database notebook.
+func TestPostgresNoteHomeWhileAWorkerIsAway(t *testing.T) {
+	s := newNoteServer(t)
+	s.handler.manager = s.store
+	person := s.handler.viewerOf(restserver.Principal{ID: "admin", Role: "operator"})
+	s.check(s.store.CreateNotebook(t.Context(), "alone", "Alone"))
+	s.check(s.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		id, err := tx.Create(ctx, "Only code away", "")
+		return errors.Join(err, tx.PlaceFolder(ctx, "code-two", id, true), tx.PlaceFolder(ctx, "alone", id, false))
+	}))
+	s.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
+		{Name: "code-two", State: "ready", Versioned: true},
+	}})
+	s.handler.folders.now = func() time.Time { return time.Now().Add(2 * folderReportTTL) }
+	for _, folder := range []string{"code-two", "alone"} {
+		if got, err := person.noteNotebook(t.Context(), folder); err != nil || got != "alone" {
+			t.Errorf("%s: %q, %v", folder, got, err)
+		}
+	}
 }

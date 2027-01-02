@@ -158,8 +158,6 @@ type leakWorld struct {
 	attempt restjobs.AttemptHandle
 	// notes is what the limited notebook holds. See addLimitedNotebook.
 	notes []leakTarget
-	// worker has the calls that reached the Worker, for a world with inFolders.
-	worker *leakWorker
 	// agent, when set, makes every request that of the caller's connected agent.
 	agent *ActingAgent
 }
@@ -697,8 +695,6 @@ var leakExamples = map[string][]leakCall{
 	"GET /v1/intake":                        {{}},
 	"PUT /v1/intake/{alias?}":               {{path: "/v1/intake/{project}", body: `{"enabled":true,"owner":"alice"}`}},
 	"PUT /v1/intake/{alias...}":             {{path: "/v1/intake/{project}/more", body: `{"enabled":true}`}},
-	"GET " + anyNotebook + "/move":          {{path: secretNotes + "/move"}},
-	"GET " + anyNotebook + "/move-check":    {{path: secretNotes + "/move-check"}},
 	"GET /v1/folder/projects":               {{}},
 	"POST /v1/folder/projects/{action...}":  {{path: "/v1/folder/projects/create", body: `{"name":"{project}"}`}, {path: "/v1/folder/projects/{project}/remove"}},
 	"GET /v1/folder/actions/{id...}":        {{path: "/v1/folder/actions/{job}"}},
@@ -1052,14 +1048,8 @@ var leakExamples = map[string][]leakCall{
 		{path: openNotes + "/results/{job}/pictures/after/" + leakMarker + ".png"},
 	},
 	"POST " + anyNotebook + "/results/{result}/{action}": {
-		{path: secretNotes + "/results/{job}/keep"},
 		{secretNotes + "/results/{job}/decide", `{"decisions":[]}`},
-		{secretNotes + "/results/{job}/keep", `{"skip_pages_with_problems":true}`},
-		{path: secretNotes + "/results/{job}/discard"},
-		{path: secretNotes + "/results/{job}/restore-before"},
-		{path: secretNotes + "/results/{job}/combine"},
-		{secretNotes + "/results/{job}/choose", `{"choice":"result"}`},
-		{path: openNotes + "/results/{job}/discard"},
+		{openNotes + "/results/{job}/decide", `{"decisions":[]}`},
 	},
 }
 

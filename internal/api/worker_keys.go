@@ -279,7 +279,7 @@ func (f *folderRegistry) forgetWorker(id string) {
 	defer f.mu.Unlock()
 	delete(f.workers, id)
 	delete(f.lastKnown, id)
-	f.joinReportsLocked(nil, f.now())
+	f.joinReportsLocked()
 }
 
 // joinWorker trades a code for a key. It is the only Worker route without sign-in, so it says little: a code that is wrong,

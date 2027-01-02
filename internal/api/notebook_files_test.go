@@ -338,13 +338,6 @@ func TestPostgresNoteFilesChangeDuringWrite(t *testing.T) {
 		if state != "pending" {
 			t.Fatal(state)
 		}
-		_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker',state='copying' WHERE notebook='plan'`)
-		s.check(err)
-	}}
-	s.want(409, "notebook_busy", "POST", planPictures, upload)
-	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='database',state='ready' WHERE notebook='plan'`)
-	s.check(err)
-	s.handler.config.FileStore = interruptedStore{Store: objects, after: func(string) {
 		s.limitFiles()
 	}}
 	missing := s.want(404, "not_found", "GET", planPictures+"/a.png", "")

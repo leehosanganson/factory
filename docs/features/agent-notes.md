@@ -4,12 +4,10 @@ Agents can edit notebooks on request, read a project's notes and finished ticket
 
 ## Handing work to an agent
 
-- **Whole-page or folder ticket (`POST /v1/threads`):** Creates a Thread job on the notebook. For folder notebooks, the Worker identifies a notebook from its metadata file (never from request fields), prepends a notebook preamble, skips all project checks (`checks_skipped: true`), and stores the result on branch `factory/<8-char job id>`. New material goes in `pages/<8-char job id>-<short-name>.md` (short name up to 60 chars of `[a-z0-9-]`); edits to existing text happen in place.
+- **Whole-notebook ticket (`POST /v1/threads`):** Creates a Thread job on the notebook. Any connected updated Worker that can run the agent takes a working copy from PostgreSQL (restricted projects also require a sandboxed Worker), skips all project checks (`checks_skipped: true`), and submits its edits as a proposal for review.
 - **Live-page delegation (`POST /v1/folder/notebooks/{notebook}/delegations`):** Edits a selected passage or section on a live page and returns tracked suggestions directly in the editor. Everyone who can open the page can see the delegation and its instructions. Any editor can cancel unfinished work. See [Live editing](../reference/live-editing.md).
 
-Follow-ups (`POST /v1/threads/{id}/jobs`) run in a fresh workspace from the current notebook and pass the most recent still-pending change in that Thread as a patch. Finished Threads return `409 thread_closed`.
-
-For PostgreSQL notes, any connected updated Worker that can run the agent can take the ticket without a local folder copy; restricted projects also require a sandboxed Worker.
+Follow-ups (`POST /v1/threads/{id}/jobs`) run in a fresh workspace from the current notebook and include the most recent undecided proposal in that Thread. Finished Threads return `409 thread_closed`.
 
 ## Project memory for agents
 
@@ -37,7 +35,5 @@ Agent changes never overwrite shared notes automatically, and notebook runs skip
 | Keep / Drop, or Remove / Keep note | Takes or leaves one change. Every change starts as taken, merged with what people wrote meanwhile |
 | Choose version | Your version or the agent's, when both changed the same lines. Only yours can be chosen while another note has the name the agent wants. Confirm waits for this choice |
 | Confirm | Saves all choices together. If a note changed meanwhile, nothing is saved and the note is marked **Changed** to choose again. Dropping everything leaves the ticket open |
-
-The web app has no buttons for the older results of folder notebooks; those have only API routes.
 
 See [Note results](../reference/note-results.md) for routes, fields, limits, and errors, and [Note sources](../reference/note-sources.md) for attaching source files and web research.

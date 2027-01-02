@@ -1,9 +1,7 @@
 package restapi
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -11,55 +9,6 @@ import (
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
-
-// historyAnswer runs one browser request against the notebook routes while a fake Worker
-// answers its call with the given result, and returns the browser's response and the call.
-func historyAnswer(t *testing.T, handler *Handler, method, path, body string, result notebookResultDTO) (*httptest.ResponseRecorder, notebookOpDeliver) {
-	t.Helper()
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	notebookWorkerSync(handler)
-	go func() {
-		answered <- operatorRequest(handler, method, path, body)
-	}()
-	call := awaitNotebookCall(t, handler)
-	result.ID = call.ID
-	notebookWorkerSync(handler, result)
-	return <-answered, call
-}
-
-func TestNotebookHistoryRoutesQueueTheirCalls(t *testing.T) {
-	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-	version := strings.Repeat("a", 40)
-	page := "/v1/folder/notebooks/plan/pages/welcome.md/history"
-
-	response, call := historyAnswer(t, handler, http.MethodGet, page, "", notebookResultDTO{OK: true, Message: "Listed.", Data: json.RawMessage(`{"versions":[{"id":"` + version + `","who":"You","added":2,"removed":1}],"truncated":false}`)})
-	if call.Kind != "history" || call.Notebook != "plan" || !strings.Contains(string(call.Args), `"path":"pages/welcome.md"`) {
-		t.Fatalf("history call = %+v", call)
-	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"who":"Before names were recorded"`) || !strings.Contains(response.Body.String(), `"added":2,"removed":1`) {
-		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
-	}
-
-	response, call = historyAnswer(t, handler, http.MethodGet, page+"?latest=true", "", notebookResultDTO{OK: true, Message: "Listed.", Data: json.RawMessage(`{"versions":[{"id":"` + version + `"},{"id":"old"}]}`)})
-	if response.Code != 200 || !strings.Contains(string(call.Args), `"latest":"yes"`) || strings.Contains(response.Body.String(), `"old"`) {
-		t.Fatal("latest read did not request and return one version")
-	}
-	response, call = historyAnswer(t, handler, http.MethodGet, page+"/"+version, "", notebookResultDTO{OK: true, Message: "Read.", Data: json.RawMessage(`{"content":"# Old\n"}`)})
-	if call.Kind != "read_version" || !strings.Contains(string(call.Args), version) || response.Code != http.StatusOK {
-		t.Fatalf("read version call=%+v status=%d", call, response.Code)
-	}
-
-	restoreBody := `{"base_hash":"` + strings.Repeat("b", 64) + `"}`
-	response, call = historyAnswer(t, handler, http.MethodPost, page+"/"+version+"/restore", restoreBody, notebookResultDTO{OK: false, Code: "page_changed", Message: "This page changed while you were editing. Reload it to see the new version."})
-	if call.Kind != "restore_page" || !strings.Contains(string(call.Args), `"base_hash":"`+strings.Repeat("b", 64)) || !strings.Contains(string(call.Args), version) {
-		t.Fatalf("restore call = %+v", call)
-	}
-	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Reload it to see the new version.") {
-		t.Fatalf("stale restore status=%d body=%s", response.Code, response.Body.String())
-	}
-}
 
 func TestHistoryResolvesNamesForEachReader(t *testing.T) {
 	clock := time.Now()

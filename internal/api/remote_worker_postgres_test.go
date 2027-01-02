@@ -106,24 +106,16 @@ func claimFolderJobAs(handler *Handler, id, workerID, bootID string) *httptest.R
 	return remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
 }
 
-func TestPostgresNotebookAPIHandOff(t *testing.T) {
+func TestPostgresOldFolderNotebookIsNeverClaimedAsCode(t *testing.T) {
 	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Kind: "notebook", Versioned: true}}})
-	created := principalRequest(handler, http.MethodPost, "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin"))
-	var admitted struct {
-		Thread restjobs.Thread   `json:"thread"`
-		Job    restjobs.Snapshot `json:"job"`
-	}
-	if created.Code != http.StatusAccepted || json.Unmarshal(created.Body.Bytes(), &admitted) != nil || admitted.Job.ID == "" || admitted.Thread.ID == "" {
-		t.Fatalf("hand-off: %d %s", created.Code, created.Body.String())
-	}
-	if _, err := store.AddComment(context.Background(), restjobs.Comment{ThreadID: admitted.Thread.ID, Author: "bob", Key: "note", Body: "notebook note"}); err != nil {
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "oldnotes", State: "ready", Kind: "notebook", Versioned: true},
+	}})
+	if _, _, err := store.AdmitAs("old-notebook-job", "admin", restjobs.Request{Repository: "oldnotes", Task: "Edit files"}); err != nil {
 		t.Fatal(err)
 	}
-	response := claimFolderJob(handler, "claim-notebook")
-	var claim remoteClaimResponse
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &claim) != nil || claim.Job.ID != admitted.Job.ID || claim.Job.ThreadID != admitted.Thread.ID || claim.Job.ThreadPosition != 1 || claim.Job.Comments != nil {
-		t.Fatalf("session claim: %d %s", response.Code, response.Body.String())
+	if got := claimFolderJob(handler, "claim-oldnotes"); got.Code != http.StatusNoContent {
+		t.Fatalf("Worker claimed an old notebook folder as code: %d %s", got.Code, got.Body.String())
 	}
 }
 

@@ -2,11 +2,11 @@ import { expect, test } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// The combine and choose routes are not mocked here. The request goes through the dashboard
+// The decide route is not mocked here. The request goes through the dashboard
 // proxy to the real server, so a refusal by the proxy shows as its plain 404 text, while the
 // notebook API answers with its JSON error. The notebook does not exist in this fixture, so no
 // job is admitted and no model runs.
-test('combine and choose reach the notebook API through the dashboard proxy', async ({ page }) => {
+test('deciding on a result reaches the notebook API through the dashboard proxy', async ({ page }) => {
   const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 
@@ -20,11 +20,7 @@ test('combine and choose reach the notebook API through the dashboard proxy', as
   const { csrf } = await session.json() as { csrf: string };
 
   const base = `${fixture.url}/ui/api/v1/folder/notebooks/house-plan/results/1a2b3c4d`;
-  const routes = [
-    { action: 'combine', body: {} },
-    { action: 'choose', body: { choice: 'mine' } },
-  ];
-  for (const { action, body } of routes) {
+  for (const { action, body } of [{ action: 'decide', body: { pages: [] } }]) {
     const response = await page.request.post(`${base}/${action}`, {
       headers: { Origin: fixture.url, 'X-CSRF-Token': csrf, 'Idempotency-Key': `proxy-${action}-check`, 'Content-Type': 'application/json' },
       data: body,

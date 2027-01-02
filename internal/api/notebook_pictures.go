@@ -2,11 +2,7 @@ package restapi
 
 import (
 	"archive/zip"
-	"container/list"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -17,58 +13,33 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// The Worker calls for the pictures beside a notebook's pages: add one in pieces, stop adding it, and read a piece.
 const (
-	notebookAddPictureKind   = "add_picture"
-	notebookAbortPictureKind = "abort_picture"
-	notebookReadPictureKind  = "read_picture"
-)
-
-const (
-	// maxPictureReads is how many pieces of pictures are with the Worker at once, for the whole server. More would only
-	// hold up what people type, because the Worker sends its answers one after another. Fewer would let the Worker rest
-	// between two pieces.
+	// maxPictureReads bounds how many pictures are loaded at once for a Word download.
 	maxPictureReads = 4
-	// pictureCacheBytes bounds the pictures kept in memory, for the whole server.
-	pictureCacheBytes = 64 << 20
-	// pictureFreshFor is how long a kept picture is shown without asking the Worker again. A picture that was changed or
-	// removed in the folder is shown for no longer than this.
-	pictureFreshFor = 30 * time.Second
-	// pictureReadTries is how often a picture that changes while it is read is started again.
-	pictureReadTries = 3
 	// pictureSendTime is how long a browser may take to receive one picture.
 	pictureSendTime = 2 * time.Minute
+	// zipPicturesAhead is how many pictures of a download are read while an earlier one is sent, so at most this many
+	// more are in memory.
+	zipPicturesAhead = 3
+	// zipLeftOutFile is in a download that misses pictures.
+	zipLeftOutFile = "Pictures left out.txt"
 )
 
-// pictureReadTimeout is how long everyone waits for one picture. It leaves an answer time to reach the browser. It is a
-// variable so tests can shorten it.
+// pictureReadTimeout bounds one picture read. It is a variable so tests can shorten it.
 var pictureReadTimeout = 25 * time.Second
 
-const (
-	pictureOutdatedMessage = "Factory's helper for this notebook is an older version, so it can't add or show pictures. Update it, or put the pictures in the notebook's pages folder."
-	pictureChangedMessage  = "This picture is being changed. Try again in a moment."
-)
+// errPictureAnswer is an invalid picture file name or unreadable picture.
+var errPictureAnswer = &notebookCallError{code: "picture_answer", respond: func(w http.ResponseWriter) {
+	writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+}}
 
-var (
-	errPictureChanged = &notebookCallError{code: "picture_changed", respond: func(w http.ResponseWriter) {
-		writeError(w, http.StatusConflict, "notebook_busy", pictureChangedMessage)
-	}}
-	errPictureTimeout = &notebookCallError{code: "timeout", respond: func(w http.ResponseWriter) {
-		writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-	}}
-	// errPictureAnswer is an answer from the Worker that can't be a picture it checked.
-	errPictureAnswer = &notebookCallError{code: "picture_answer", respond: func(w http.ResponseWriter) {
-		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
-	}}
-)
-
-// servePicture sends one picture. The caller was already found to have access to the notebook, and to the result.
-func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, person viewer, key pictureKey) {
-	if !projectsfolder.ValidPictureName(key.file) {
+// servePicture sends one picture. The caller was already found to have access to the notebook.
+func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, person viewer, notebook, file string) {
+	if !projectsfolder.ValidPictureName(file) {
 		writeNotFound(w)
 		return
 	}
-	data, err := h.pictureData(r.Context(), key, false, person)
+	data, err := h.pictureData(r.Context(), notebook, file, person)
 	var refusal *notebookCallError
 	switch {
 	case refusedAs(err, "not_found"):
@@ -81,7 +52,7 @@ func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, person vi
 	case err != nil:
 		return // The request ended first.
 	}
-	writePicture(w, key.file, data)
+	writePicture(w, file, data)
 }
 
 func writePicture(w http.ResponseWriter, file string, data []byte) {
@@ -101,291 +72,8 @@ func allowSlowReader(w http.ResponseWriter) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(pictureSendTime))
 }
 
-// pictureKey is one name in one notebook. With result, the short ID of a job, it is the picture as that job left it, or
-// as the job found it when before is set.
-type pictureKey struct {
-	notebook, file, result string
-	before                 bool
-}
-
-// keptPicture is a picture in memory. Its hash is the hash of data, and at seenAt or later the folder held it.
-type keptPicture struct {
-	key    pictureKey
-	hash   string
-	data   []byte
-	seenAt time.Time
-}
-
-// pictureFlight is one picture being read, for everyone who asked for it meanwhile.
-type pictureFlight struct {
-	done    chan struct{}
-	cancel  context.CancelFunc
-	waiting int
-	data    []byte
-	err     error
-}
-
-// pictureReader reads pictures from the Worker in pieces, and keeps the last ones in memory. It knows nothing of who
-// may see a picture: each request is checked before it gets here.
-type pictureReader struct {
-	call  func(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error)
-	now   func() time.Time
-	slots chan struct{}
-	limit int // of bytes kept
-
-	mu      sync.Mutex
-	kept    map[pictureKey]*list.Element
-	recent  *list.List // of *keptPicture, the last used first
-	bytes   int
-	flights map[pictureKey]*pictureFlight
-}
-
-func newPictureReader(call func(context.Context, string, string, any) (json.RawMessage, error)) *pictureReader {
-	return &pictureReader{
-		call: call, now: time.Now, slots: make(chan struct{}, maxPictureReads), limit: pictureCacheBytes,
-		kept: map[pictureKey]*list.Element{}, recent: list.New(), flights: map[pictureKey]*pictureFlight{},
-	}
-}
-
-// get returns a picture from memory when the folder held it a moment ago. Otherwise it asks the Worker, once for
-// everyone who asks at the same time. It returns a *notebookCallError, or ctx's error when ctx ended first.
-func (p *pictureReader) get(ctx context.Context, key pictureKey) ([]byte, error) {
-	p.mu.Lock()
-	if element := p.kept[key]; element != nil {
-		if picture := element.Value.(*keptPicture); p.now().Sub(picture.seenAt) < pictureFreshFor {
-			p.recent.MoveToFront(element)
-			p.mu.Unlock()
-			return picture.data, nil
-		}
-	}
-	flight := p.flights[key]
-	if flight == nil {
-		// The person who asked first may leave while others still wait.
-		reading, cancel := context.WithTimeout(context.WithoutCancel(ctx), pictureReadTimeout)
-		flight = &pictureFlight{done: make(chan struct{}), cancel: cancel}
-		p.flights[key] = flight
-		go p.fly(reading, key, flight)
-	}
-	flight.waiting++
-	p.mu.Unlock()
-	defer func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if flight.waiting--; flight.waiting == 0 {
-			flight.cancel()
-			if p.flights[key] == flight {
-				delete(p.flights, key)
-			}
-		}
-	}()
-	select {
-	case <-flight.done:
-		return flight.data, flight.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-// fly reads one picture for its flight, and keeps it.
-func (p *pictureReader) fly(ctx context.Context, key pictureKey, flight *pictureFlight) {
-	asked := p.now()
-	picture, err := p.current(ctx, key)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if err == nil {
-		flight.data = picture.data
-	}
-	flight.err = err
-	close(flight.done)
-	if p.flights[key] != flight {
-		return // Everyone left, or the name got another picture meanwhile.
-	}
-	delete(p.flights, key)
-	p.dropLocked(key)
-	if err != nil {
-		return
-	}
-	p.kept[key] = p.recent.PushFront(&keptPicture{key: key, hash: picture.hash, data: picture.data, seenAt: asked})
-	p.bytes += len(picture.data)
-	for p.bytes > p.limit {
-		p.dropLocked(p.recent.Back().Value.(*keptPicture).key)
-	}
-}
-
-// current returns the kept picture when the folder still holds it, and otherwise reads it.
-func (p *pictureReader) current(ctx context.Context, key pictureKey) (*keptPicture, error) {
-	p.mu.Lock()
-	var kept *keptPicture
-	if element := p.kept[key]; element != nil {
-		kept = element.Value.(*keptPicture)
-	}
-	p.mu.Unlock()
-	if kept != nil {
-		var piece projectsfolder.PicturePiece
-		err := p.inTurn(ctx, func() (err error) {
-			piece, err = p.piece(ctx, key, 0, 0)
-			return err
-		})
-		if err != nil {
-			return nil, pictureReadError(err)
-		}
-		if piece.Hash == kept.hash {
-			return kept, nil
-		}
-	}
-	data, hash, err := p.read(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	return &keptPicture{hash: hash, data: data}, nil
-}
-
-func (p *pictureReader) dropLocked(key pictureKey) {
-	if element := p.kept[key]; element != nil {
-		p.bytes -= len(element.Value.(*keptPicture).data)
-		p.recent.Remove(element)
-		delete(p.kept, key)
-	}
-}
-
-// forget drops what is kept under a name, and what is being read under it.
-func (p *pictureReader) forget(notebook, file string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	key := pictureKey{notebook: notebook, file: file}
-	p.dropLocked(key)
-	delete(p.flights, key)
-}
-
-// read reads a whole picture from the Worker and keeps nothing. It starts again when the picture changes meanwhile.
-func (p *pictureReader) read(ctx context.Context, key pictureKey) (data []byte, hash string, err error) {
-	for range pictureReadTries {
-		if data, hash, err = p.readOnce(ctx, key); !errors.Is(err, errPictureChanged) {
-			break
-		}
-	}
-	return data, hash, err
-}
-
-// readOnce asks for several pieces at once. All must be cut from the same picture.
-func (p *pictureReader) readOnce(ctx context.Context, key pictureKey) ([]byte, string, error) {
-	reading, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	var (
-		mu      sync.Mutex
-		whole   projectsfolder.PicturePiece
-		started bool
-		next    int64
-	)
-	// take returns where the next piece starts. The first answer tells how many there are.
-	take := func() (offset int64, more bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		if next >= projectsfolder.MaxPictureBytes || started && next >= whole.Size {
-			return 0, false
-		}
-		offset = next
-		next += projectsfolder.MaxPictureReadBytes
-		return offset, true
-	}
-	put := func(offset int64, piece projectsfolder.PicturePiece) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if !started {
-			started = true
-			whole = projectsfolder.PicturePiece{Size: piece.Size, Hash: piece.Hash, Data: make([]byte, piece.Size)}
-		}
-		if piece.Size != whole.Size || piece.Hash != whole.Hash {
-			return errPictureChanged
-		}
-		if int64(len(piece.Data)) != max(0, min(projectsfolder.MaxPictureReadBytes, whole.Size-offset)) {
-			return errPictureAnswer
-		}
-		if len(piece.Data) > 0 {
-			copy(whole.Data[offset:], piece.Data)
-		}
-		return nil
-	}
-	var asking sync.WaitGroup
-	for range maxPictureReads {
-		asking.Go(func() {
-			more := true
-			for more {
-				err := p.inTurn(reading, func() error {
-					var offset int64
-					if offset, more = take(); !more {
-						return nil
-					}
-					piece, err := p.piece(reading, key, offset, projectsfolder.MaxPictureReadBytes)
-					if err != nil {
-						return err
-					}
-					return put(offset, piece)
-				})
-				if err != nil {
-					stop(err)
-					return
-				}
-			}
-		})
-	}
-	asking.Wait()
-	if err := context.Cause(reading); err != nil {
-		return nil, "", pictureReadError(err)
-	}
-	if sum := sha256.Sum256(whole.Data); hex.EncodeToString(sum[:]) != whole.Hash || !projectsfolder.PictureMatchesName(whole.Data, key.file) {
-		return nil, "", errPictureAnswer
-	}
-	return whole.Data, whole.Hash, nil
-}
-
-// inTurn runs ask when fewer than maxPictureReads others do.
-func (p *pictureReader) inTurn(ctx context.Context, ask func() error) error {
-	select {
-	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-		return ask()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// piece asks the Worker for one piece. A limit of 0 asks only for the size and the hash.
-func (p *pictureReader) piece(ctx context.Context, key pictureKey, offset int64, limit int) (projectsfolder.PicturePiece, error) {
-	args := map[string]any{"file": key.file, "offset": offset, "limit": limit}
-	if key.result != "" {
-		args["short_id"], args["before"] = key.result, key.before
-	}
-	answer, err := p.call(ctx, notebookReadPictureKind, key.notebook, args)
-	if err != nil {
-		return projectsfolder.PicturePiece{}, err
-	}
-	var piece projectsfolder.PicturePiece
-	if json.Unmarshal(answer, &piece) != nil || piece.Size < 1 || piece.Size > projectsfolder.MaxPictureBytes || !sha256HexPattern.MatchString(piece.Hash) {
-		return projectsfolder.PicturePiece{}, errPictureAnswer
-	}
-	return piece, nil
-}
-
-func pictureReadError(err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return errPictureTimeout
-	}
-	return err
-}
-
-const (
-	// zipPicturesAhead is how many pictures of a download are read while an earlier one is sent, so at most this many
-	// more are in memory.
-	zipPicturesAhead = 3
-	// zipLeftOutFile is in a download that misses pictures.
-	zipLeftOutFile = "Pictures left out.txt"
-)
-
-// zipPictures adds the pictures to a notebook's zip, a few at a time. They are not kept in memory afterwards, so a
-// download does not push out what people look at. A picture that can't be read is named in a text file in the zip. Once
-// the Worker stops answering, the rest is named there too. It returns an error when the browser left
-// or the person may no longer open the notebook.
+// zipPictures adds the pictures to a notebook's zip, a few at a time. A picture that can't be read is named in a text
+// file in the zip. It returns an error when the browser left or the person may no longer open the notebook.
 func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archive *zip.Writer, notebook string, pictures []projectsfolder.Picture, person viewer) error {
 	ctx, stop := context.WithCancel(ctx)
 	var reading sync.WaitGroup
@@ -413,7 +101,7 @@ func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archiv
 				}
 				ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 				defer cancel()
-				data, err := h.pictureData(ctx, pictureKey{notebook: notebook, file: picture.File}, true, person)
+				data, err := h.pictureData(ctx, notebook, picture.File, person)
 				one <- read{picture.File, data, err}
 			})
 		}
@@ -454,7 +142,7 @@ func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archiv
 
 // onePictureFailed reports whether only this picture can't be read, so the next one may still be.
 func onePictureFailed(err error) bool {
-	for _, code := range []string{"not_found", "invalid", "unsupported", "picture_too_large", errPictureChanged.code, errPictureAnswer.code} {
+	for _, code := range []string{"not_found", "invalid", "unsupported", "picture_too_large", "file_unavailable", errPictureAnswer.code} {
 		if refusedAs(err, code) {
 			return true
 		}

@@ -871,39 +871,6 @@ func (failingPages) Read(context.Context, string, string) (json.RawMessage, erro
 	return nil, &notebookCallError{}
 }
 
-// A kept or restored result changes the notebook's files. The notes people have open show the new text at once, combined
-// with what they type.
-func TestLivePageShowsAKeptResultAtOnce(t *testing.T) {
-	for action, body := range map[string]string{"keep": "", "restore-before": "", "choose": `{"choice":"factory"}`} {
-		t.Run(action, func(t *testing.T) {
-			b := newKeepBench(t, newTestManager(t, managerConfig(4, 64, 8)))
-			pages := &recordingPages{fakePages: &fakePages{pages: map[string]string{"plan/pages/welcome.md": "one\ntwo\n"}}}
-			b.h.pages = pages
-			job := b.result("alice", "Plan")
-			if action == "restore-before" {
-				b.must(keepAdmin, job, "keep", "", http.StatusOK)
-			}
-			live, opened, err := b.h.live.open(t.Context(), pages, "plan", "pages/welcome.md", livepage.User{ID: "admin", Kind: livepage.KindPerson}, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			b.h.liveStreamStarted(live, opened.You.ClientID)
-			var changes livepage.ChangeSet
-			if err := json.Unmarshal([]byte(`[0,[0,"my "],8]`), &changes); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := live.session.Step(livepage.StepsRequest{Epoch: opened.Epoch, ClientID: opened.You.ClientID, StepID: "a1", Changes: changes}); err != nil {
-				t.Fatal(err)
-			}
-			pages.setDisk("one\ntwo\nthree\n")
-			b.must(keepAdmin, job, action, body, http.StatusOK)
-			if text := live.session.State().Text; text != "my one\ntwo\nthree\n" {
-				t.Fatalf("open note shows %q", text)
-			}
-		})
-	}
-}
-
 func TestLivePageIsNotSavedWhenAStreamReconnects(t *testing.T) {
 	x := newLiveHarness(t, "abc")
 	admin := x.open("admin")

@@ -241,25 +241,17 @@ func TestPostgresNoPublishHandInCannotStartCorrection(t *testing.T) {
 }
 
 func TestPostgresNoPublishNotebookHandIn(t *testing.T) {
-	for _, home := range []string{"folder", "database"} {
-		t.Run(home, func(t *testing.T) {
-			test := newHandInTest(t)
-			claim, id := test.noPublishRun()
-			// A hand-in is confined to the source alias. Change its kind before finish.
-			if home == "folder" {
-				test.h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{{Name: "widget", Title: "Widget", State: "ready", Kind: "notebook", Versioned: true}}})
-			} else {
-				if err := test.store.CreateNotebook(t.Context(), "widget", "Widget"); err != nil {
-					t.Fatal(err)
-				}
-				test.h.keepNotebooksIn(test.store)
-			}
-			answer := test.finished(claim, give("", "Product", "Take notes"))
-			made := test.tickets(id)
-			if len(made) != 1 || len(made[0].Jobs) != 1 || made[0].Jobs[0].Request.NoPublish {
-				t.Errorf("notebook must run normally: %s", answer)
-			}
-		})
+	test := newHandInTest(t)
+	claim, id := test.noPublishRun()
+	// A hand-in is confined to the source alias. Make it a database notebook before finish.
+	if err := test.store.CreateNotebook(t.Context(), "widget", "Widget"); err != nil {
+		t.Fatal(err)
+	}
+	test.h.keepNotebooksIn(test.store)
+	answer := test.finished(claim, give("", "Product", "Take notes"))
+	made := test.tickets(id)
+	if len(made) != 1 || len(made[0].Jobs) != 1 || made[0].Jobs[0].Request.NoPublish {
+		t.Errorf("notebook must run normally: %s", answer)
 	}
 }
 

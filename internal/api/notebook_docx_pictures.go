@@ -73,7 +73,7 @@ func (d *docxBuilder) picture(picture docxPicture, words string) {
 
 // docxPictureData reads the pictures a Word file can hold, a few at a time and up to its limits. One that can't be read
 // is left out.
-func (h *Handler) docxPictureData(ctx context.Context, notebook string, files []string) map[string][]byte {
+func (h *Handler) docxPictureData(ctx context.Context, notebook string, files []string, person viewer) map[string][]byte {
 	ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 	defer cancel()
 	files = slices.DeleteFunc(slices.Clone(files), func(file string) bool {
@@ -85,7 +85,7 @@ func (h *Handler) docxPictureData(ctx context.Context, notebook string, files []
 		read := make([][]byte, len(few))
 		var reading sync.WaitGroup
 		for i, file := range few {
-			reading.Go(func() { read[i], _ = h.pictures.get(ctx, pictureKey{notebook: notebook, file: file}) })
+			reading.Go(func() { read[i], _ = h.pictureData(ctx, notebook, file, person) })
 		}
 		reading.Wait()
 		for i, data := range read {

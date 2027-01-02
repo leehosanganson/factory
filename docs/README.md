@@ -30,7 +30,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Ticket board](features/board.md): lanes, assignment, filters, drafts and saved requests.
 - [Review a ticket](features/review.md): approve, send back or download work.
 - [Notes](features/notes.md): shared pages, page types, pictures, search and limits.
-- [Note history](features/note-history.md): versions, restore, and results that clash.
+- [Note history](features/note-history.md): versions and restore.
 - [Notes and agents](features/agent-notes.md): hand over work, project memory, review a result.
 - [Dated notes](features/dated-notes.md): dates in a note, weekly digest, phone reminders.
 - [Tickets](features/tickets.md): runs and waiting for other tickets.
@@ -52,7 +52,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Team sign-in](guides/team-sign-in.md): Google, GitHub or Authentik.
 - [Run a server from the binary](guides/rest-server.md): build it, make keys, send a first job.
 - [Upgrade a Worker](guides/worker-upgrade.md): the steps for each Worker, and how to go back.
-- [Notebooks move to PostgreSQL](guides/move-notebook.md): what happens by itself, and why one waits.
+- [Old folder notebooks](guides/move-notebook.md): moving pre-PostgreSQL notebook folders with revision `b4cd906`.
 - [Interrupted work](guides/interrupted-work.md): what to do when a server or Worker stopped halfway.
 - [Back up a SQLite server](guides/sqlite-backup.md): back up, restore and move it.
 - [Back up a checkout stack](guides/compose-backup-restore.md): one private file, and restore.
@@ -99,7 +99,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [REST client](reference/rest-client.md): `factory rest` commands.
 - [Worker listener](reference/worker-listener.md): client certificates for the older PostgreSQL Worker.
 - [Three-service stack](reference/three-service-compose.md): optional images for `make up`.
-- [Note storage](reference/note-storage.md): database notes, folder notes, pictures, sync.
+- [Note storage](reference/note-storage.md): PostgreSQL notes, multi-folder projects, pictures and limits.
 - [Note downloads](reference/note-downloads.md): ZIP, Word, CSV and print.
 - [Note results](reference/note-results.md): review and decide what an agent changed.
 - [Note sources](reference/note-sources.md): uploads, text extraction, web research.

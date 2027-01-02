@@ -60,7 +60,8 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 		return nil
 	}
 	agent, project := job.Request.Agent, job.Request.Repository
-	if job.Status != restjobs.StatusQueued || job.CancellationRequested || h.folders.isNotebook(project) {
+	inDB, _ := h.isDatabaseNotebook(ctx, project)
+	if job.Status != restjobs.StatusQueued || job.CancellationRequested || inDB {
 		return nil
 	}
 	dest := h.reviewDestination(project)

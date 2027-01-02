@@ -1,17 +1,14 @@
 package restapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"regexp"
 	"strconv"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -176,47 +173,6 @@ func (h *Handler) withPageIDs(notebook string, data json.RawMessage) json.RawMes
 		return data
 	}
 	return out
-}
-
-// moveAssetIDs keeps the IDs with the pages and pictures that got another file name when the result was kept or put back.
-// A page that is gone leaves its name without its ID, so another page with that name is another one, also for the tabs
-// that still show the first; it has its ID again when it comes back. The files have changed already, so a failure is only
-// logged. An older Worker does not name these files.
-func (h *Handler) moveAssetIDs(notebook, result string, data json.RawMessage) {
-	var answer struct {
-		Renamed        []projectsfolder.Rename `json:"renamed"`
-		Added, Removed []string
-	}
-	store, ok := h.manager.(restjobs.AssetIDStore)
-	if !ok || json.Unmarshal(data, &answer) != nil || len(answer.Renamed)+len(answer.Added)+len(answer.Removed) == 0 {
-		return
-	}
-	page := func(ref string) restjobs.AssetRef { return restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: ref} }
-	gone := "/removed/" + result + "/"
-	var moves []restjobs.AssetMove
-	for _, file := range answer.Removed {
-		moves = append(moves, restjobs.AssetMove{From: page(notebook + "/" + file), To: page(gone + file)})
-	}
-	for _, file := range answer.Renamed {
-		kind := restjobs.AssetPage
-		if projectsfolder.ValidPicturePath("pages/" + file.From) {
-			kind = restjobs.AssetPicture
-		}
-		moves = append(moves, restjobs.AssetMove{From: restjobs.AssetRef{Kind: kind, Ref: notebook + "/" + file.From}, To: restjobs.AssetRef{Kind: kind, Ref: notebook + "/" + file.To}})
-	}
-	for _, file := range answer.Added {
-		moves = append(moves, restjobs.AssetMove{From: page(gone + file), To: page(notebook + "/" + file)})
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), finishKeptTimeout)
-	defer cancel()
-	if err := store.MoveAssets(ctx, moves); err != nil {
-		log.Printf("notebook: the asset IDs did not move with the renamed files: %v", err)
-	}
-	for _, file := range answer.Removed {
-		if live := h.live.lookup(notebook, "pages/"+file); live != nil {
-			h.live.forget(live)
-		}
-	}
 }
 
 // writePage is writePageAnswer for a page that was read or saved, with its asset ID.

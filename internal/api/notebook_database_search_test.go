@@ -3,9 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,70 +11,90 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-func TestPostgresSearchLikeAFolder(t *testing.T) {
+func TestPostgresSearchLinksAndReminders(t *testing.T) {
 	s := newNoteServer(t)
 	ctx := t.Context()
-	root := t.TempDir()
-	f, err := projectsfolder.Open(root, projectsfolder.Limits{MaxProjects: 50, MaxFiles: 5000, MaxBytes: 200 << 20})
-	s.check(err)
-	s.check(f.NewNotebookNamed(ctx, "plan", "Plan", "blank"))
 	long := strings.Repeat("w", 200)
-	for file, body := range map[string]string{
-		"a.md": "---\ntype: decision\n---\n# Blue paint\nSee [[b]].\n",
-		"b.md": "# Walls\nBlue and **paint** [[Blue paint]] [again](a.md)\n- [ ] Finish @2026-12-29 11:00\n- [x] Buy @2026-12-28\n",
-		"c.md": "# Paint\n```\n[[a]] Fake @2026-12-20\n```\n`[[b]]`\n" + long,
+	change := restjobs.NoteChange{Actor: projectsfolder.ActorYou}
+	for _, page := range []struct{ file, body string }{
+		{"a.md", "---\ntype: decision\n---\n# Blue paint\nSee [[b]].\n"},
+		{"b.md", "# Walls\nBlue and **paint** [[Blue paint]] [again](a.md)\n- [ ] Finish @2026-12-29 11:00\n- [x] Buy @2026-12-28\n"},
+		{"c.md", "# Paint\n```\n[[a]] Fake @2026-12-20\n```\n`[[b]]`\n" + long},
 	} {
-		_, err := f.SavePage(ctx, "plan", "pages/"+file, body, "", projectsfolder.ActorYou, "")
+		_, err := s.store.CreateNote(ctx, "plan", "pages/"+page.file, page.body, change)
 		s.check(err)
 	}
-	// Copy the template page too, and give both copies the same timestamps.
-	pages, err := f.ListPages(ctx, "plan")
+
+	raw, err := s.handler.backend.callNotebook(ctx, "page_links", "plan", map[string]string{"path": "pages/a.md"})
 	s.check(err)
-	for _, page := range pages.Pages {
-		_, text, err := f.ReadPage(ctx, "plan", page.Path)
-		s.check(err)
-		note, err := s.store.CreateNote(ctx, "plan", page.Path, text, restjobs.NoteChange{Actor: projectsfolder.ActorYou})
-		s.check(err)
-		s.check(os.Chtimes(filepath.Join(root, "plan", page.Path), note.UpdatedAt, note.UpdatedAt))
+	var incoming struct {
+		Links []struct {
+			File  string `json:"file"`
+			Title string `json:"title"`
+		} `json:"links"`
 	}
-	list, links, err := f.PagesWithLinks(ctx, "plan")
-	s.check(err)
-	var rows []notePage
-	for _, page := range list.Pages {
-		rows = append(rows, notePage{File: strings.TrimPrefix(page.Path, "pages/"), Title: page.Title, Type: page.Type, Hash: page.Hash, Size: page.Size, UpdatedAt: page.UpdatedAt, Links: links[page.Path]})
+	s.check(json.Unmarshal(raw, &incoming))
+	if len(incoming.Links) != 1 || incoming.Links[0].File != "b.md" || incoming.Links[0].Title != "Walls" {
+		t.Errorf("page_links = %+v", incoming.Links)
 	}
-	incoming, err := f.PageLinks(ctx, "plan", "pages/a.md")
+
+	raw, err = s.handler.backend.callNotebook(ctx, "list_pages", "plan", map[string]string{"links": "true"})
 	s.check(err)
-	reminders, err := f.PageReminders(ctx, "plan")
+	var listed struct {
+		Pages     []notePage `json:"pages"`
+		Truncated bool       `json:"truncated"`
+	}
+	s.check(json.Unmarshal(raw, &listed))
+	if listed.Truncated || len(listed.Pages) != 3 {
+		t.Fatalf("list_pages = %+v", listed)
+	}
+	byFile := map[string]notePage{}
+	for _, p := range listed.Pages {
+		byFile[p.File] = p
+	}
+	if byFile["a.md"].Title != "Blue paint" || byFile["a.md"].Type != "decision" || !slices.Equal(byFile["a.md"].Links, []string{"b.md"}) {
+		t.Errorf("a.md = %+v", byFile["a.md"])
+	}
+	if byFile["b.md"].Title != "Walls" || !slices.Equal(byFile["b.md"].Links, []string{"a.md"}) {
+		t.Errorf("b.md = %+v", byFile["b.md"])
+	}
+	if byFile["c.md"].Title != "Paint" || len(byFile["c.md"].Links) != 0 {
+		t.Errorf("c.md = %+v", byFile["c.md"])
+	}
+
+	raw, err = s.handler.backend.callNotebook(ctx, "reminders", "plan", nil)
 	s.check(err)
-	cases := []struct {
-		kind, name string
-		args, want any
+	var reminders struct {
+		Reminders []struct {
+			Page string `json:"page"`
+			Date string `json:"date"`
+			Time string `json:"time"`
+			Text string `json:"text"`
+		} `json:"reminders"`
+		Truncated bool `json:"truncated"`
+	}
+	s.check(json.Unmarshal(raw, &reminders))
+	if reminders.Truncated || len(reminders.Reminders) != 1 || reminders.Reminders[0].Page != "b.md" || reminders.Reminders[0].Date != "2026-12-29" || reminders.Reminders[0].Time != "11:00" || reminders.Reminders[0].Text != "Finish" {
+		t.Errorf("reminders = %+v", reminders)
+	}
+
+	for _, tc := range []struct {
+		query string
+		files []string
 	}{
-		{"page_links", "plan", map[string]string{"path": "pages/a.md"}, map[string]any{"links": incoming}},
-		{"list_pages", "plan", map[string]string{"links": "true"}, map[string]any{"pages": rows, "pictures": list.Pictures, "skipped": list.Skipped, "truncated": list.Truncated}},
-		{"reminders", "plan", nil, reminders},
-	}
-	for _, tc := range cases {
-		t.Run(tc.kind, func(t *testing.T) {
-			got, err := s.handler.backend.callNotebook(ctx, tc.kind, tc.name, tc.args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, _ := json.Marshal(tc.want)
-			if string(got) != string(want) {
-				t.Errorf("database %s, folder %s", got, want)
-			}
-		})
-	}
-	for _, q := range []string{"PAINT", "blue paint", "decision", long, "missing"} {
-		want, err := f.SearchPages(ctx, q, nil)
-		s.check(err)
-		raw, _ := json.Marshal(want)
-		var expected projectsfolder.PageSearch
-		s.check(json.Unmarshal(raw, &expected))
-		if got := s.search(strings.ReplaceAll(q, " ", "+")); !reflect.DeepEqual(got, expected) {
-			t.Errorf("%s: got %+v, want %+v", q, got, expected)
+		{"PAINT", []string{"c.md", "a.md", "b.md"}},
+		{"blue+paint", []string{"a.md", "b.md"}},
+		{"decision", []string{}},
+		{long, []string{"c.md"}},
+		{"missing", []string{}},
+	} {
+		got := s.search(tc.query)
+		files := []string{}
+		for _, r := range got.Results {
+			files = append(files, r.File)
+		}
+		if got.Truncated || !slices.Equal(files, tc.files) {
+			t.Errorf("search %q = %v (truncated=%t), want %v", tc.query, files, got.Truncated, tc.files)
 		}
 	}
 }

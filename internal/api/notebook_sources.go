@@ -12,49 +12,36 @@ import (
 const webResearchOff = "Web research is not turned on. Ask an admin."
 
 func (h *Handler) webResearchError(ctx context.Context, name string) string {
-	if h.refuseInDatabase(ctx, name) == errNotebookNotAvailable {
-		if !h.noteResearchOffered(name) {
-			return webResearchOff
-		}
-		return ""
-	}
-	if !h.folders.offersWebResearch(name) {
-		return webResearchOff
-	}
-	ready, err := h.claimableFolderNames(ctx)
+	inDB, err := h.isDatabaseNotebook(ctx, name)
 	if err != nil {
 		return "This notebook cannot be reached right now. Try again in a moment."
 	}
-	if !slices.Contains(ready, name) {
+	if !inDB {
 		return "Request is invalid."
+	}
+	if !h.noteResearchOffered(name) {
+		return webResearchOff
 	}
 	return ""
 }
 
 // notebookSourcesError checks the sources a new hand-off names, and returns the plain refusal or "".
-// Sources are only for a ready notebook or for notes in the database, at most projectsfolder.MaxHandOffSources distinct flat file names.
-// The Worker checks each file again before the agent starts.
+// Sources are only for notes in the database, at most projectsfolder.MaxHandOffSources distinct flat file names.
 func (h *Handler) notebookSourcesError(ctx context.Context, request restjobs.Request) string {
 	if len(request.Sources) == 0 {
 		return ""
 	}
-	if h.refuseInDatabase(ctx, request.Repository) == errNotebookNotAvailable {
-		if message := sourceNamesError(request.Sources); message != "" {
-			return message
-		}
-		return h.storedSourcesError(ctx, request)
-	}
-	notebooks := h.readyNotebookNames(ctx)
-	if notebooks == nil {
+	inDB, err := h.isDatabaseNotebook(ctx, request.Repository)
+	if err != nil {
 		return "This notebook can't be reached right now, so its sources can't be checked. Try again in a moment."
 	}
-	if !slices.Contains(notebooks, request.Repository) {
+	if !inDB {
 		return "Sources can only be given to a hand-off on a notebook."
 	}
-	if !h.folders.takesSources() {
-		return "Factory's helper for this notebook is too old to give the agent sources. Update it, or hand off without sources."
+	if message := sourceNamesError(request.Sources); message != "" {
+		return message
 	}
-	return sourceNamesError(request.Sources)
+	return h.storedSourcesError(ctx, request)
 }
 
 // storedSourcesError checks the documents of notes in the database. A ticket waits for a Worker that can use them.
@@ -84,12 +71,3 @@ func sourceNamesError(sources []string) string {
 	}
 	return ""
 }
-
-// The Worker calls that add a file to a notebook's sources folder, one piece at a time, and stop one.
-const (
-	notebookAddSourceKind   = "add_source"
-	notebookAbortSourceKind = "abort_source"
-)
-
-// sourceUploadOutdatedMessage is the refusal when the Worker that holds the notebook can't take added files.
-const sourceUploadOutdatedMessage = "Factory's helper for this notebook is an older version, so files can't be added from here. Update it, or put the files in the notebook's sources folder."

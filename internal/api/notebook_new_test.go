@@ -212,26 +212,31 @@ func TestANewDatabaseNotebookIsItsMakers(t *testing.T) {
 	}
 }
 
-// A Worker comes back with a folder that has the name of a notebook of the database. The notebook stays the one that is
-// shown, the folder is not touched, and the list of folders says why it is not used.
+// A Worker reports an old-format folder notebook or a code folder whose name matches a database notebook.
+// The database notebook stays the one shown, the old notebook folder is reported as unsupported (naming b4cd906)
+// and never treated as a code project, and a code folder with the same name asks to be renamed.
 func TestAFolderWithTheNameOfADatabaseNotebook(t *testing.T) {
 	w, _ := newNotesWorld(t)
 	name := w.made(bobAsks, "Garden")
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
 		{Name: name, State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: "An older garden"},
+		{Name: "old-garden", State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: "An older garden"},
 	}})
-	if body := w.notebooks(bobAsks, ""); strings.Count(body, name) != 1 || strings.Contains(body, "older") {
+	if body := w.notebooks(bobAsks, ""); strings.Count(body, name) != 1 || strings.Contains(body, "older") || strings.Contains(body, "old-garden") {
 		t.Errorf("notebooks = %s", body)
 	}
 	if page := w.must(bobAsks, "GET", "/v1/folder/notebooks/"+name+"/pages/welcome.md", "").Body.String(); !strings.Contains(page, "Write here") {
 		t.Errorf("page = %s", page)
 	}
 	folders := w.must(adminAsks, "GET", "/v1/folder/projects", "").Body.String()
-	if !strings.Contains(folders, `"state":"rename","reason":"Another project already uses this name. Rename this folder."`) {
+	if !strings.Contains(folders, `"name":"old-garden"`) || !strings.Contains(folders, `"state":"unsupported"`) || !strings.Contains(folders, "b4cd906") {
 		t.Errorf("folders = %s", folders)
 	}
+	if w.handler.folders.readyProject("old-garden") || w.handler.folders.hasProject("old-garden") {
+		t.Error("an old-format notebook folder was treated as a code project")
+	}
 	assertError(t, w.ask(adminAsks, "POST", "/v1/folder/projects/new", `{"name":"`+name+`"}`), http.StatusConflict, "folder_state")
-	// A folder without Git has the button that runs "git init" in it. Not with this name, and not when that is unknown.
+	// A code folder without Git has the button that runs "git init" in it. Not with this name, and not when that is unknown.
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
 		{Name: name, State: string(projectsfolder.StateNeedsSetup)}, {Name: "site", State: string(projectsfolder.StateNeedsSetup)},
 	}})
@@ -244,12 +249,6 @@ func TestAFolderWithTheNameOfADatabaseNotebook(t *testing.T) {
 		t.Errorf("queued %+v", w.handler.folders.actions)
 	}
 	w.must(adminAsks, "POST", "/v1/folder/projects/site/setup", `{}`)
-	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
-		{Name: "old-garden", State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: "An older garden"},
-	}})
-	if body := w.notebooks(bobAsks, ""); !strings.Contains(body, "old-garden") || !strings.Contains(body, name) {
-		t.Errorf("after the folder has another name: %s", body)
-	}
 }
 
 // workerSessions is a store that knows whether a Worker was ever connected.
@@ -284,16 +283,5 @@ func TestTheFirstNotebookNeedsNoWorker(t *testing.T) {
 	all, folder, _, err := w.handler.ProjectNames(restserver.Principal{ID: "bob", Role: "submitter"})
 	if err != nil || !strings.Contains(strings.Join(all, " "), name) || strings.Join(folder, " ") != name {
 		t.Errorf("session names = %v %v %v", all, folder, err)
-	}
-}
-
-// A server whose Worker is away does not know whether it has folders, and says so.
-func TestAnAwayWorkerMayHaveFolderNotebooks(t *testing.T) {
-	w := withoutNotebooks(t)
-	w.handler.manager = workerSessions{w.store, make([]restjobs.WorkerSessionSummary, 1)}
-	assertError(t, w.ask(bobAsks, "GET", "/v1/folder/notebooks", ""), http.StatusServiceUnavailable, "folder_unavailable")
-	name := w.made(bobAsks, "Garden")
-	if body := w.notebooks(bobAsks, ""); !strings.Contains(body, name) {
-		t.Errorf("notebooks = %s", body)
 	}
 }

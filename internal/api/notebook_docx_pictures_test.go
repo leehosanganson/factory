@@ -5,12 +5,10 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func drawnPicture(t *testing.T, width, height int, encode func(*bytes.Buffer, image.Image) error) []byte {
@@ -78,44 +76,22 @@ func TestNotebookPageDocxHoldsItsPictures(t *testing.T) {
 	}
 }
 
-func TestNotebookPageDocxDownloadHoldsItsPictures(t *testing.T) {
-	plan, oven := drawnPNG(t, 300, 200), drawnPNG(t, 30, 20)
-	clock := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	page := "![Plan](plan.png) ![Oven](oven.png) ![Gone](gone.png) ![Moving](moving.gif)\n"
-	worker := &pictureWorker{page: page, files: map[string][]byte{"plan.png": plan, "oven.png": oven, "moving.gif": []byte("GIF89a")}}
-	worker.serve(t, handler)
-	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/house/download/plan.docx", "")
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body)
-	}
-	parts, paragraphs := readDocx(t, response.Body.Bytes())
-	if parts["word/media/picture1.png"] != string(plan) || parts["word/media/picture2.png"] != string(oven) {
-		t.Error("the Word file does not hold the pictures")
-	}
-	if !slices.ContainsFunc(paragraphs, func(p docxParagraphText) bool { return strings.Contains(p.text, "Gone Moving") }) {
-		t.Errorf("a picture that is not there does not show its words: %+v", paragraphs)
-	}
-}
-
-// The Word file of a database page holds none of its pictures yet: docxPictureData reads only through the Worker. This
-// pins today's answer, a finding kept open for the pull request that deletes folder notebooks; once the pictures come
-// from the database, this test wants them as TestNotebookPageDocxDownloadHoldsItsPictures does.
 func TestPostgresDatabasePageDocxShowsThePictureWordsOnly(t *testing.T) {
 	s := fileServer(t)
-	for file, data := range map[string][]byte{"plan.png": drawnPNG(t, 300, 200), "oven.png": drawnPNG(t, 30, 20)} {
+	plan, oven := drawnPNG(t, 300, 200), drawnPNG(t, 30, 20)
+	for file, data := range map[string][]byte{"plan.png": plan, "oven.png": oven, "moving.gif": []byte("GIF89a")} {
 		s.want(200, "", "POST", planPictures, notePiece(file, 0, data, true))
 	}
-	s.want(200, "", "PUT", planPage, saveBody("![Plan](plan.png) ![Oven](oven.png) ![Gone](gone.png)\n", ""))
+	s.want(200, "", "PUT", planPage, saveBody("![Plan](plan.png) ![Oven](oven.png) ![Gone](gone.png) ![Moving](moving.gif)\n", ""))
 	response := s.ask(http.MethodGet, "/v1/folder/notebooks/plan/download/a.docx", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body)
 	}
 	parts, paragraphs := readDocx(t, response.Body.Bytes())
-	if media := slices.DeleteFunc(slices.Collect(maps.Keys(parts)), func(part string) bool { return !strings.HasPrefix(part, "word/media/") }); len(media) > 0 {
-		t.Errorf("the database pictures reached the Word file %q: the finding is repaired, so want them here", media)
+	if parts["word/media/picture1.png"] != string(plan) || parts["word/media/picture2.png"] != string(oven) {
+		t.Error("the Word file does not hold the database pictures")
 	}
-	if !slices.ContainsFunc(paragraphs, func(p docxParagraphText) bool { return p.text == "Plan Oven Gone" }) {
-		t.Errorf("the pictures do not show their words: %+v", paragraphs)
+	if !slices.ContainsFunc(paragraphs, func(p docxParagraphText) bool { return strings.Contains(p.text, "Gone Moving") }) {
+		t.Errorf("a picture that is not there does not show its words: %+v", paragraphs)
 	}
 }

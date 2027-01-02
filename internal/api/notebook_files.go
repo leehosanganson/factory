@@ -73,6 +73,9 @@ func (h *Handler) readStored(ctx context.Context, file restjobs.NoteFile) ([]byt
 
 // noteFileFrom looks the name up in the notebook as it is now, and then reads the file's bytes with read.
 func (h *Handler) noteFileFrom(ctx context.Context, notebook, kind, name string, read func(context.Context, restjobs.NoteFile) ([]byte, error)) ([]byte, error) {
+	if h.notes == nil {
+		return nil, errNotesNeedPostgres
+	}
 	request := ctx
 	ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 	defer cancel()
@@ -100,37 +103,29 @@ func (h *Handler) noteFileFrom(ctx context.Context, notebook, kind, name string,
 	return nil, missingNoteFile
 }
 
-// A cached Worker picture may belong to an earlier home of this notebook.
-func (h *Handler) pictureData(ctx context.Context, key pictureKey, archive bool, person viewer) ([]byte, error) {
-	homes, err := notebookHomes(ctx, h.notes, key.notebook)
+func (h *Handler) pictureData(ctx context.Context, notebook, file string, person viewer) ([]byte, error) {
+	inDB, err := h.isDatabaseNotebook(ctx, notebook)
 	if err != nil {
 		return nil, err
 	}
-	if len(homes) > 0 && !homes[0].Copying {
-		if key.result != "" {
-			return nil, errNotebookNotAvailable
-		}
-		data, err := h.readNoteFile(ctx, key.notebook, restjobs.NotePicture, key.file)
-		if !person.fresh().CanOpen(key.notebook) {
-			return nil, missingNoteFile
-		}
-		return data, err
+	if !inDB {
+		return nil, missingNoteFile
 	}
-	if archive {
-		data, _, err := h.pictures.read(ctx, key)
-		return data, err
+	data, err := h.readNoteFile(ctx, notebook, restjobs.NotePicture, file)
+	if !person.fresh().CanOpen(notebook) {
+		return nil, missingNoteFile
 	}
-	return h.pictures.get(ctx, key)
+	return data, err
 }
 
 func (h *Handler) serveSource(w http.ResponseWriter, r *http.Request, notebook string, person viewer) {
 	file := r.URL.Query().Get("file")
-	homes, err := notebookHomes(r.Context(), h.notes, notebook)
+	inDB, err := h.isDatabaseNotebook(r.Context(), notebook)
 	if err != nil {
 		writePageAnswer(w, nil, err)
 		return
 	}
-	if len(homes) == 0 || homes[0].Copying || !projectsfolder.ValidSourceName(file) {
+	if !inDB || !projectsfolder.ValidSourceName(file) {
 		writeNotFound(w)
 		return
 	}

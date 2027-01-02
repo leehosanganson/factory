@@ -923,10 +923,7 @@ func (h *Handler) folderWorkers() (workers []string) {
 // placeWait says why no compute takes a queued run now, although its agent is ready. read gives what the run asks for,
 // as far as the person may see it. It is called only for notes in the database, and nil leaves that out.
 func (h *Handler) placeWait(job, agent, project string, read func() (restjobs.Snapshot, error)) string {
-	switch h.refuseInDatabase(context.Background(), project) {
-	case errNotebookMoving:
-		return "These notes are being moved. The ticket will start after the move."
-	case errNotebookNotAvailable:
+	if inDB, _ := h.isDatabaseNotebook(context.Background(), project); inDB {
 		limited, sandbox := h.limitedProject(project), h.sandboxWait(project)
 		var sources, research bool
 		if read != nil {

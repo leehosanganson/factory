@@ -20,12 +20,11 @@ import (
 // storedNotes is a store with one notebook in the database. Calls that a test does not expect panic.
 type storedNotes struct {
 	restjobs.NoteStore
-	copying bool
-	files   []restjobs.NoteFile
+	files []restjobs.NoteFile
 }
 
 func (s *storedNotes) NotebookHomes(context.Context, ...string) ([]restjobs.NotebookHome, error) {
-	return []restjobs.NotebookHome{{Notebook: "plan", Copying: s.copying}}, nil
+	return []restjobs.NotebookHome{{Notebook: "plan"}}, nil
 }
 
 func (s *storedNotes) ReadyNoteFiles(context.Context, string) ([]restjobs.NoteFile, error) {
@@ -44,24 +43,22 @@ func TestNoteSourcesWait(t *testing.T) {
 		name    string
 		workers []workerIsolation
 		paused  bool
-		copying bool
 		request restjobs.Request
 		want    string
 	}{
-		{"nobody is there", nil, false, false, restjobs.Request{}, "Waiting for a helper that can work on these notes."},
-		{"a Worker can take it", []workerIsolation{able}, false, false, documents, ""},
-		{"no documents need no newer Worker", []workerIsolation{plain}, false, false, restjobs.Request{}, ""},
-		{"a Worker too old for documents", []workerIsolation{plain}, false, false, documents, "Update Factory's helper to use documents with these notes."},
-		{"no Worker searches the web", []workerIsolation{{workingNotes: true, noteSources: true}}, false, false, research, "Waiting for a helper that can search the web."},
-		{"one of two can", []workerIsolation{plain, able}, false, false, documents, ""},
-		{"an old sandbox image", []workerIsolation{{oldNotesImage: true}}, false, false, documents, "Update the sandbox image for Factory's helper to work on these notes."},
-		{"a Worker that loses what the agent hands in", []workerIsolation{{oldNotes: true}}, false, false, restjobs.Request{}, "Update Factory's helper to work on these notes."},
-		{"the compute is paused", []workerIsolation{able}, true, false, documents, computePausedWait},
-		{"the notes are on their way", []workerIsolation{able}, false, true, documents, "These notes are being moved. The ticket will start after the move."},
+		{"nobody is there", nil, false, restjobs.Request{}, "Waiting for a helper that can work on these notes."},
+		{"a Worker can take it", []workerIsolation{able}, false, documents, ""},
+		{"no documents need no newer Worker", []workerIsolation{plain}, false, restjobs.Request{}, ""},
+		{"a Worker too old for documents", []workerIsolation{plain}, false, documents, "Update Factory's helper to use documents with these notes."},
+		{"no Worker searches the web", []workerIsolation{{workingNotes: true, noteSources: true}}, false, research, "Waiting for a helper that can search the web."},
+		{"one of two can", []workerIsolation{plain, able}, false, documents, ""},
+		{"an old sandbox image", []workerIsolation{{oldNotesImage: true}}, false, documents, "Update the sandbox image for Factory's helper to work on these notes."},
+		{"a Worker that loses what the agent hands in", []workerIsolation{{oldNotes: true}}, false, restjobs.Request{}, "Update Factory's helper to work on these notes."},
+		{"the compute is paused", []workerIsolation{able}, true, documents, computePausedWait},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
-			h.notes = &storedNotes{copying: test.copying}
+			h.notes = &storedNotes{}
 			h.harness.isolation = map[string]workerIsolation{}
 			for i, worker := range test.workers {
 				id := fmt.Sprintf("worker-%d", i)

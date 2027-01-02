@@ -7,7 +7,6 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 type liveNotesFake struct {
@@ -188,16 +187,16 @@ func TestRemoteLiveNotesEndpoints(t *testing.T) {
 }
 
 func TestLiveNotesEligibilityExcludesReplyCombineAndNotebookJobs(t *testing.T) {
-	h := &Handler{folders: &folderRegistry{projects: []FolderProject{{Name: "notes", Kind: projectsfolder.NotebookKind}}}}
+	h := &Handler{notes: newMemoryNotes(nil)}
 	if !h.liveNotesEligible(restjobs.Snapshot{Request: restjobs.Request{Repository: "widget", Task: "inspect"}}) {
 		t.Fatal("ordinary job is not eligible")
 	}
 	for name, job := range map[string]restjobs.Snapshot{
-		"reply":           {Request: restjobs.Request{Repository: "widget", Reply: &restjobs.ReplyRef{}}},
-		"combine":         {Request: restjobs.Request{Repository: "widget", Combine: &restjobs.Combine{}}},
-		"notebook source": {Request: restjobs.Request{Repository: "widget", Sources: []string{"notes.md"}}},
-		"folder notebook": {Request: restjobs.Request{Repository: "notes", Task: "draft"}},
-		"notebook result": {Request: restjobs.Request{Repository: "widget", Task: "draft"}, Verification: &restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}},
+		"reply":             {Request: restjobs.Request{Repository: "widget", Reply: &restjobs.ReplyRef{}}},
+		"combine":           {Request: restjobs.Request{Repository: "widget", Combine: &restjobs.Combine{}}},
+		"notebook source":   {Request: restjobs.Request{Repository: "widget", Sources: []string{"notes.md"}}},
+		"database notebook": {Request: restjobs.Request{Repository: "plan", Task: "draft"}},
+		"notebook result":   {Request: restjobs.Request{Repository: "widget", Task: "draft"}, Verification: &restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}},
 	} {
 		if h.liveNotesEligible(job) {
 			t.Errorf("%s job is eligible for live notes", name)

@@ -37,8 +37,6 @@ const (
 	liveAccessReuse = time.Second
 	// liveCheckpointIdle is how long a page goes without steps before its checkpoint.
 	liveCheckpointIdle = 60 * time.Second
-	// liveTypingQuiet is how long nobody writes in a notebook before it moves to the database.
-	liveTypingQuiet = 2 * time.Minute
 	// liveLeaveAfter is how long a client may go without a stream before it leaves the page, so a
 	// stream that ends at its lifetime can reconnect.
 	liveLeaveAfter = livepage.StreamOpenTimeout
@@ -88,9 +86,6 @@ type livePages struct {
 
 	mu       sync.Mutex
 	sessions map[string]*liveSession
-
-	// Path-only callers (delegations and agent suggestions) still require a Worker.
-	refuse func(ctx context.Context, notebook string) error
 }
 
 func newLivePages(clock livepage.Clock) *livePages {
@@ -117,9 +112,7 @@ type liveSession struct {
 	// streams counts each client's open streams.
 	streams map[string]int
 	// stepGen counts accepted steps, so an idle checkpoint knows whether steps came after it was set.
-	stepGen int
-	// typed is when the last of them came.
-	typed       time.Time
+	stepGen     int
 	answers     map[string]liveAnswer
 	answerOrder []liveAnswerKey
 
@@ -188,11 +181,6 @@ func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pag
 // imports a change made on disk since as a disk step. A new session lists the page's active
 // delegations.
 func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
-	if l.refuse != nil && !strings.HasPrefix(pagePath, liveNotePrefix) {
-		if err := l.refuse(ctx, notebook); err != nil {
-			return nil, err
-		}
-	}
 	if live := l.lookup(notebook, pagePath); live != nil {
 		return live, nil
 	}
@@ -342,16 +330,6 @@ func (l *livePages) refreshNotebook(ctx context.Context, pages notebookPages, no
 	}
 }
 
-// typing reports whether somebody wrote in the notebook a moment ago. A page that is only open does not count.
-func (l *livePages) typing(notebook string) bool {
-	now := l.clock.Now()
-	return slices.ContainsFunc(l.openPages(notebook), func(live *liveSession) bool {
-		live.mu.Lock()
-		defer live.mu.Unlock()
-		return !live.typed.IsZero() && now.Sub(live.typed) < liveTypingQuiet
-	})
-}
-
 func (l *livePages) openPages(notebook string) []*liveSession {
 	l.mu.Lock()
 	var open []*liveSession
@@ -368,6 +346,9 @@ func (l *livePages) openPages(notebook string) []*liveSession {
 // their screen already calls those words saved. After a restart nobody may have opened such a note again. A note that cannot
 // be saved now is handed out as it was stored last.
 func (h *Handler) saveOpenNotes(ctx context.Context, notebook string) {
+	if h.notes == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	defer cancel()
 	unsaved, _ := h.notes.UnsavedNotes(ctx, notebook)
@@ -475,22 +456,12 @@ func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebo
 	principal := person.caller.ID
 	address := pagePath
 	pagePath, err := h.livePageKey(r.Context(), route.name, address)
-	// Existing editors may still journal steps. The switch carries them under the home lock.
-	if errors.Is(err, errNotebookMoving) && route.live == "steps" && h.live.store != nil {
-		pagePath, err = address, nil
-	}
 	if err != nil {
 		writeLiveError(w, err)
 		return
 	}
 	switch route.live {
 	case "open":
-		if pagePath != address {
-			if _, err := h.carryLivePage(r.Context(), route.name, pagePath); err != nil {
-				writeLiveError(w, err)
-				return
-			}
-		}
 		h.openLivePage(w, r, route.name, pagePath, route.file, principal)
 		return
 	case "events":
@@ -770,7 +741,6 @@ func (h *Handler) resumeSave(live *liveSession) {
 func (h *Handler) stepAccepted(live *liveSession) {
 	live.mu.Lock()
 	live.stepGen++
-	live.typed = h.live.clock.Now()
 	gen := live.stepGen
 	live.mu.Unlock()
 	h.scheduleCheckpoint(live, gen)
@@ -1171,17 +1141,13 @@ func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	}
 	h.live.mu.Unlock()
 	_, err := h.checkpointLive(context.Background(), live, false)
-	if strings.HasPrefix(live.page, liveNotePrefix) {
-		if refusedAs(err, "not_found") {
-			// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
-			h.live.mu.Lock()
-			if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
-				delete(h.live.sessions, key)
-			}
-			h.live.mu.Unlock()
-			return
+	if refusedAs(err, "not_found") {
+		// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
+		h.live.mu.Lock()
+		if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
+			delete(h.live.sessions, key)
 		}
-	} else if h.endMovedPage(live, live.page) {
+		h.live.mu.Unlock()
 		return
 	}
 	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })

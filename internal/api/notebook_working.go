@@ -8,7 +8,6 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -60,7 +59,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, ca
 	principal, person := caller.ID, h.viewer(r, caller)
 	notebooks := person.NotebookNames()
 	if notebooks == nil {
-		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
+		writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookStorageUnavailable)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), workingScanTimeout)
@@ -199,26 +198,19 @@ func notebookNames(notebooks []FolderProject) []string {
 	return names
 }
 
-// readyNotebooks lists the notebooks of the database and the other ready ones in the folder report. It returns nil when the
-// database cannot say which it has, or when the report is stale and the database has none.
+// readyNotebooks lists the notebooks of the database. It returns nil without a note store or when the database cannot answer.
 func (h *Handler) readyNotebooks(ctx context.Context) []FolderProject {
+	if h.notes == nil {
+		return nil
+	}
 	kept, err := h.databaseNotebooks(ctx)
 	if err != nil {
 		return nil
 	}
-	f := h.folders
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !f.freshLocked() {
-		return kept
+	if kept == nil {
+		return []FolderProject{}
 	}
-	notebooks := []FolderProject{}
-	for _, project := range f.projects {
-		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) && !namesFolder(kept, project.Name) {
-			notebooks = append(notebooks, project)
-		}
-	}
-	return append(notebooks, kept...)
+	return kept
 }
 
 // hasSucceededJob reports whether one of a notebook's hand-offs in a Thread has succeeded.

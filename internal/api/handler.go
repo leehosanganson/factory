@@ -125,11 +125,6 @@ type Handler struct {
 	// joins limits how many Workers join at the same moment.
 	joins       chan struct{}
 	commentRate commentLimiter
-	// combineMu serializes combine admissions, so the run count and the admission of a new run
-	// happen together. One Controller admits all combine jobs, so one lock is enough.
-	combineMu sync.Mutex
-	// settling holds the results being kept or restored now; see lockResult.
-	settling sync.Map
 	// remembering has a lock for each project in which an agent keeps a decision; see lockDecisions.
 	remembering   sync.Map
 	startLog      startFailures
@@ -144,15 +139,11 @@ type Handler struct {
 	github   *githubConnect
 	gitLinks *gitLinks
 	folders  *folderRegistry
-	// notebooks holds the calls the Worker runs against notebook folders.
-	notebooks *notebookRegistry
 	// digestCalls holds the calls weekly digests wait for.
 	digestCalls *digestCalls
-	// pictures reads the pictures of notebooks and keeps the last ones.
-	pictures *pictureReader
 	// pictureCopies holds a stored picture while a Worker fetches its pieces.
 	pictureCopies pictureCopies
-	// backend keeps the notebooks: the Worker does, through notebooks, or routedPages picks the database.
+	// backend keeps the notebooks in PostgreSQL, or refuses when PostgreSQL is not configured.
 	backend notebookBackend
 	// notes keeps the notebooks of the database. It is nil on a server without PostgreSQL.
 	notes       restjobs.NoteStore
@@ -234,10 +225,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1), checkTimes: defaultCheckTimes}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1), checkTimes: defaultCheckTimes}
 	h.reviewWake = make(chan string, 32)
 	h.joins = make(chan struct{}, maxWorkerJoinsAtOnce)
-	h.folders.settling = h.now().Add(folderSettle)
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
@@ -334,9 +324,6 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, errors.New("job store cannot track downloads")
 		}
 		h.downloads = &jobDownloads{dir: config.DownloadsDir, objects: config.FileStore, files: files}
-	}
-	if notes != nil {
-		h.recoverTransfers()
 	}
 	if err := h.restoreLiveDelegations(); err != nil {
 		return nil, err

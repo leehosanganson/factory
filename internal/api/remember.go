@@ -288,7 +288,7 @@ func (v viewer) savedDecision(ctx context.Context, notebook, title, text, old, p
 			}
 		case "notebook_full", "notebook_too_large":
 			return "", notKept("Not kept. The project's notes have no room left.")
-		case "invalid", "unsupported", "not_notebook", "not_found", notebookNotAvailableCode:
+		case "invalid", "unsupported", "not_found":
 			return "", notKept("Not kept. The project's notes cannot take it.")
 		default:
 			return "", err

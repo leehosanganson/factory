@@ -88,47 +88,6 @@ func TestLivePageWithoutAnIdentityIsNotOpened(t *testing.T) {
 	openIdentity(t, x.handler, "welcome.md")
 }
 
-// In a folder an asset ID belongs to the file name. A page that a kept result removes takes its ID with it, so another
-// page with that name is another note, and it has its ID again when the result is put back.
-func TestAFolderPageThatReplacesARemovedOneIsAnotherNote(t *testing.T) {
-	stores := map[string]func() approvalStore{
-		"memory": func() approvalStore { return newTestManager(t, managerConfig(4, 64, 8)) },
-		"sqlite": func() approvalStore {
-			store := sqliteAt(t, privateFile(t, "removed.db"))
-			t.Cleanup(func() { store.CloseStore() })
-			return store
-		},
-	}
-	for name, store := range stores {
-		t.Run(name, func(t *testing.T) {
-			b := newKeepBench(t, store())
-			pages := &fakePages{pages: map[string]string{"plan/pages/plan.md": ""}}
-			b.h.pages = pages
-			b.renamed = `{"done":true,"changed":["new.md"],"added":["new.md"],"removed":["plan.md"]}`
-			b.restored = `{"done":true,"added":["plan.md"],"removed":["new.md"]}`
-			first, _ := openIdentity(t, b.h, "plan.md")
-			id := b.h.pageAssetID("plan", "plan.md")
-			job := b.result("admin", "Remove the plan")
-			b.must(keepAdmin, job, "keep", "", http.StatusOK)
-			if b.h.live.lookup("plan", "pages/plan.md") != nil {
-				t.Error("the removed page still has its session")
-			}
-			w := httptest.NewRecorder()
-			b.h.ServeAsDashboardOperator(w, httptest.NewRequest(http.MethodGet, "/v1/assets/"+id, nil))
-			if w.Code != http.StatusNotFound {
-				t.Errorf("the ID of the removed page: %d %s", w.Code, w.Body)
-			}
-			if second, _ := openIdentity(t, b.h, "plan.md"); second == first {
-				t.Errorf("another page at the old name is also %q", first)
-			}
-			b.must(keepAdmin, job, "restore-before", "", http.StatusOK)
-			if again, _ := openIdentity(t, b.h, "plan.md"); again != first {
-				t.Errorf("put back as %q, was %q", again, first)
-			}
-		})
-	}
-}
-
 // The address of a page is not part of what was asked, so the same request after a rename gets the same comment.
 func TestACommentSentAgainAfterARenameIsTheSameComment(t *testing.T) {
 	x := newLiveHarness(t, "Hello world\n")

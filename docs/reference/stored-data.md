@@ -4,7 +4,7 @@ Complete inventory of server records, retention limits, cookies, and browser sto
 
 ## Server storage
 
-SQLite and PostgreSQL keep records across restarts with no general expiry. Memory storage loses in-memory database state on restart (planning, calendar, Inbox, mentions, live edits, page comments), while account files, encrypted alert files on disk, and Git-backed folder notebooks remain separate.
+SQLite and PostgreSQL keep records across restarts with no general expiry. Memory storage loses in-memory database state on restart (planning, calendar, Inbox, mentions, live edits, page comments), while account files and encrypted alert files on disk remain separate. Notes require PostgreSQL and a file store.
 
 All records below survive account removal on database-backed servers unless noted.
 
@@ -13,7 +13,7 @@ All records below survive account removal on database-backed servers unless note
 | Account record | Setup account file. Removal disables sign-in, ends sessions, cancels open invites, and clears the account `email` field, but keeps username, display name, and sign-in details (a linked external sign-in may still hold an email). Failed sign-ins log client IP/prefix and keyed account digest (operator sets log retention) |
 | Used invitations | Account file keeps inviter and accepter until links expire and expired invites are purged; new accounts retain who invited them permanently |
 | Connected agent keys | Key fingerprint, account/agent name, permissions, created/last-used times. Account removal blocks keys immediately and attempts to delete records (may remain if deletion fails) |
-| Tickets, comments, notes, files, runs | Server database and/or Worker folders; no timed expiry |
+| Tickets, comments, notes, files, runs | Server database and file store (code projects may also live in Worker folders); no timed expiry |
 | Planning (schedules, templates, goals, criteria) | Database; no timed expiry. Removing a schedule stops future runs while keeping the record |
 | Schedule history | Database; append-only audit log of create, change, pause, resume, and remove actions |
 | Project memberships | Database; no timed expiry. Account removal blocks access but can leave the user ID listed until access is edited |
@@ -22,7 +22,7 @@ All records below survive account removal on database-backed servers unless note
 | Inbox notifications | Database keeps ticket notices and recipient IDs; newer notices can replace earlier ones |
 | Ticket mentions | Database keeps mentioned user/agent names and IDs per comment |
 | Canvas positions | Database stores card coordinates, last mover, and timestamp; overwritten on move and old positions may be evicted |
-| Note versions | PostgreSQL keeps versions and contributor metadata; folder notebooks store Git commits |
+| Note versions | PostgreSQL keeps versions and contributor metadata |
 | Live editing | SQLite/PostgreSQL keep saved page state and up to 1,000 steps per page (change, author, client ID, time) |
 | Agent requests on pages (delegations) | Database keeps instructions and requester; prunes oldest finished requests past 1,000 |
 | Comments on pages | Database keeps threads, replies, authors, and quoted passages |

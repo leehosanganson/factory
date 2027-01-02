@@ -210,22 +210,27 @@
 /v1/folder/notebooks/{project}/results/{job}/extra
 /v1/folder/notebooks//results/{job}
 /v1/folder/notebooks/{project}/results/
+/v1/folder/notebooks/{project}/results/{job}/keep
 /v1/folder/notebooks/{project}/results/{job}/keep/
 /v1/folder/notebooks/{project}/results/{job}/keep/extra
 /v1/folder/notebooks//results/{job}/keep
 /v1/folder/notebooks/{project}/results//keep
+/v1/folder/notebooks/{project}/results/{job}/discard
 /v1/folder/notebooks/{project}/results/{job}/discard/
 /v1/folder/notebooks/{project}/results/{job}/discard/extra
 /v1/folder/notebooks//results/{job}/discard
 /v1/folder/notebooks/{project}/results//discard
+/v1/folder/notebooks/{project}/results/{job}/restore-before
 /v1/folder/notebooks/{project}/results/{job}/restore-before/
 /v1/folder/notebooks/{project}/results/{job}/restore-before/extra
 /v1/folder/notebooks//results/{job}/restore-before
 /v1/folder/notebooks/{project}/results//restore-before
+/v1/folder/notebooks/{project}/results/{job}/combine
 /v1/folder/notebooks/{project}/results/{job}/combine/
 /v1/folder/notebooks/{project}/results/{job}/combine/extra
 /v1/folder/notebooks//results/{job}/combine
 /v1/folder/notebooks/{project}/results//combine
+/v1/folder/notebooks/{project}/results/{job}/choose
 /v1/folder/notebooks/{project}/results/{job}/choose/
 /v1/folder/notebooks/{project}/results/{job}/choose/extra
 /v1/folder/notebooks//results/{job}/choose
@@ -468,8 +473,6 @@
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/assets
 /v1/calendar
-/v1/folder/notebooks/search
-/v1/folder/notebooks/{project}/pages/plan.md/live/events
 
   admin: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET 404 not_found; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -481,18 +484,12 @@
 /v1/threads/entries
 /v1/assets/A-999999
 /v1/assets/none
-/v1/folder/notebooks/{project}/results/{job}
-/v1/folder/notebooks/{project}/pictures/plan.md
 /v1/threads/{thread}
 /v1/threads/{thread}/entries
 /v1/jobs/{job}
 /v1/assets/{asset}
 /v1/jobs/{job}/download
 /v1/jobs/{job}/files
-/v1/folder/notebooks/{project}/pages/plan.md/history/extra
-/v1/folder/notebooks/{project}/pages/plan.md/history/v1
-/v1/folder/notebooks/{project}/delegations/extra
-/v1/folder/notebooks/{project}/delegations/d-1
 
   admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -538,28 +535,30 @@
 /v1/jobs/{job}/history
 /v1/jobs/{job}/events
 
-  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
-  submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
+  admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/notebooks/{project}/results/{job}/keep
-/v1/folder/notebooks/{project}/results/{job}/discard
-/v1/folder/notebooks/{project}/results/{job}/restore-before
-/v1/folder/notebooks/{project}/results/{job}/combine
-/v1/folder/notebooks/{project}/results/{job}/choose
-/v1/goals/{goal}/plan
-/v1/goals/{goal}/proposals/accept
-/v1/threads/{thread}/comments
-/v1/goals/{goal}/plan/send-back
-/v1/goals/{goal}/proposals/dismiss
-/v1/goals/{goal}/proposals/restore
-/v1/threads/{thread}/complete
-/v1/jobs/{job}/cancel
-/v1/jobs/{job}/publish
-/v1/jobs/{job}/publication-check
-/v1/threads/{thread}/merge
-/v1/threads/{thread}/criteria
-/v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
-/v1/folder/notebooks/{project}/delegations/d-1/cancel
+/v1/folder/notebooks/{project}/results/{job}
+/v1/folder/notebooks/{project}/pictures/plan.md
+/v1/folder/notebooks/search
+/v1/folder/notebooks/{project}/pages/plan.md/live/events
+/v1/folder/notebooks/working
+/v1/folder/notebooks/{project}/pages
+/v1/folder/notebooks/{project}/download
+/v1/folder/notebooks/{project}/download/plan.docx
+/v1/folder/notebooks/{project}/pages/plan.md/links
+/v1/folder/notebooks/{project}/pages/plan.md/history
+/v1/folder/notebooks/{project}/pages/plan.md/live
+/v1/folder/notebooks/{project}/pictures/plan.png
+/v1/folder/notebooks/{project}/pages/plan.md/history/extra
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1
+/v1/folder/notebooks/{project}/delegations/extra
+/v1/folder/notebooks/{project}/delegations/d-1
+
+  admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
+  submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
+  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
+/v1/folder/notebooks/search?q=plan
 
   admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
@@ -659,23 +658,26 @@
 /v1/events/{event}?revision=1
 /v1/events/{event}/occurrences/2027-01-08?revision=1
 
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
+  submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 404 not_found
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/goals/{goal}/plan
+/v1/goals/{goal}/proposals/accept
+/v1/threads/{thread}/comments
+/v1/goals/{goal}/plan/send-back
+/v1/goals/{goal}/proposals/dismiss
+/v1/goals/{goal}/proposals/restore
+/v1/threads/{thread}/complete
+/v1/jobs/{job}/cancel
+/v1/jobs/{job}/publish
+/v1/jobs/{job}/publication-check
+/v1/threads/{thread}/merge
+/v1/threads/{thread}/criteria
+
   admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/threads/{thread}/jobs
-/v1/folder/notebooks/{project}/pictures
-/v1/folder/notebooks/{project}/pages/plan.md/live/steps
-/v1/folder/notebooks/{project}/pages/plan.md/live/presence
-/v1/folder/notebooks/{project}/pages/plan.md/live/save
-/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/keep-all
-/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/drop-all
-/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/keep
-/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/drop
-/v1/folder/notebooks/{project}/pages/plan.md/live/comments
-/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/replies
-/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/resolve
-/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/reopen
-/v1/folder/notebooks/{project}/delegations
 
   admin: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
   submitter: GET 200; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
@@ -795,49 +797,39 @@
 /v1/folder/projects/{project}/setup
 /v1/folder/projects/new/setup
 
-  admin: GET 503 folder_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
-  submitter: GET 503 folder_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  admin: GET POST 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused
+  submitter: GET POST 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/notebooks
-
-  admin: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  submitter: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/notebooks/working
-
-  admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/notebooks/{project}/pages
-/v1/folder/notebooks/{project}/download
-/v1/folder/notebooks/{project}/download/plan.docx
-/v1/folder/notebooks/{project}/pages/plan.md/links
-/v1/folder/notebooks/{project}/pages/plan.md/history
-/v1/folder/notebooks/{project}/pages/plan.md/live
-/v1/folder/notebooks/{project}/pictures/plan.png
-
-  admin: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
-  submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 400
-  no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
-/v1/folder/notebooks/search?q=plan
-
-  admin: GET PUT 400 invalid_request; HEAD POST PATCH DELETE OPTIONS 404 refused
-  submitter: GET PUT 400 invalid_request; HEAD POST PATCH DELETE OPTIONS 404 refused
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/notebooks/{project}/pages/extra
-
-  admin: GET 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
-  submitter: GET 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/notebooks/{project}/sources
 
-  admin: GET 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 invalid_request
-  submitter: GET 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 refused; PUT 400 invalid_request
+  admin: GET PUT 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 refused
+  submitter: GET PUT 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/pages/extra
 /v1/folder/notebooks/{project}/pages/plan.md
 
-  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
-  submitter: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 404 not_found
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 notebook_unavailable
+  submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 notebook_unavailable
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/folder/notebooks/{project}/pictures
+/v1/folder/notebooks/{project}/pages/plan.md/live/steps
+/v1/folder/notebooks/{project}/pages/plan.md/live/presence
+/v1/folder/notebooks/{project}/pages/plan.md/live/save
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/keep-all
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/drop-all
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/keep
+/v1/folder/notebooks/{project}/pages/plan.md/live/suggestions/s-1/drop
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/replies
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/resolve
+/v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/reopen
+/v1/folder/notebooks/{project}/delegations
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
+/v1/folder/notebooks/{project}/delegations/d-1/cancel
+
+  admin: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 notebook_unavailable
+  submitter: GET HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 notebook_unavailable
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/messages/cm-1
 

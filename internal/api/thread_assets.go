@@ -482,7 +482,7 @@ func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data j
 	if len(refs) == 0 {
 		return
 	}
-	threadID, err := store.JobThreadID(ctx, ticketRun(result))
+	threadID, err := store.JobThreadID(ctx, result.ID)
 	if err == nil {
 		name := agentCreditName(agentLabel(result.ClaimedAgent, h.agentStatuses()))
 		err = h.linkMade(ctx, threadID, restjobs.ThreadAsset{AddedBy: result.ClaimedAgent, AddedByName: name, JobID: result.ID}, refs...)

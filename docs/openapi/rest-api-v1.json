@@ -156,11 +156,11 @@
     "/v1/worker/notebook/sync": {
       "post": {
         "operationId": "syncWorkerNotebook",
-        "summary": "Return note results and collect pending calls",
+        "summary": "Worker compatibility endpoint for legacy notebook polling (always returns no calls)",
         "security": [{"remoteWorkerBearer": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSyncRequest"}}}},
         "responses": {
-          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSyncResponse"}}}},
+          "200": {"description": "OK (always {\"hot\":false,\"ops\":[]})", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSyncResponse"}}}},
           "400": {"$ref": "#/components/responses/BadInput"},
           "401": {"$ref": "#/components/responses/AuthenticationRequired"},
           "404": {"$ref": "#/components/responses/HiddenOrMissing"},
@@ -1019,56 +1019,6 @@
             }
           },
           "504": {"$ref": "#/components/responses/NotebookTimeout"}
-        }
-      }
-    },
-    "/v1/folder/notebooks/{name}/move": {
-      "get": {
-        "operationId": "notebookMoveStatus",
-        "summary": "Read where a notebook is, and why it has not moved to PostgreSQL yet (admin or dashboard operator only)",
-        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
-        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
-        "responses": {
-          "200": {"description": "Current state and last report since startup", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookMove"}}}},
-          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
-          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
-          "405": {"description": "Method not allowed"},
-          "503": {"description": "Cannot read the notebook location"}
-        }
-      }
-    },
-    "/v1/folder/notebooks/{name}/move-check": {
-      "get": {
-        "operationId": "checkNotebookMove",
-        "summary": "Check a Worker folder without moving it (admin or dashboard operator only)",
-        "description": "Counts distinct note and picture paths, readable note versions including removals and direct edits, uploads and verified bytes. A complete check may still have blockers. Incomplete counts are partial. No file contents are returned.",
-        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
-        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
-        "responses": {
-          "200": {"description": "Check report", "content": {"application/json": {"schema": {
-            "type": "object",
-            "required": ["complete", "notes", "versions", "pictures", "uploads", "bytes", "read_ms", "blockers"],
-            "properties": {
-              "complete": {"type": "boolean"},
-              "notes": {"type": "integer"}, "versions": {"type": "integer"},
-              "pictures": {"type": "integer"}, "uploads": {"type": "integer"},
-              "bytes": {"type": "integer", "format": "int64"}, "read_ms": {"type": "integer", "format": "int64"},
-              "head": {"type": "string"}, "sha256": {"type": "string", "description": "Checksum of the ordered, verified inventory"},
-              "blockers": {"type": "array", "items": {"type": "string"}},
-              "changed": {"type": "array", "items": {"type": "string"}},
-              "other_omitted": {"type": "integer", "description": "Additional entries not shown"},
-              "other": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 1100}, "description": "Tracked files left in the folder"},
-              "unreadable": {"type": "array", "items": {"type": "string"}},
-              "skipped_omitted": {"type": "integer", "description": "Additional entries not shown"},
-              "skipped": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 1100}, "description": "Unreadable old versions, commit:path"},
-              "waiting": {"type": "array", "items": {"type": "string"}, "description": "Short IDs of results awaiting review"},
-              "reviews": {"type": "array", "items": {"type": "string"}, "description": "Review links for matching retained jobs"}
-            }
-          }}}},
-          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
-          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
-          "405": {"description": "Method not allowed"},
-          "503": {"description": "Notebook location unavailable"}
         }
       }
     },
@@ -2233,8 +2183,8 @@
     "/v1/folder/notebooks/{name}/results/{result}/{action}": {
       "post": {
         "operationId": "actOnNoteResult",
-        "summary": "Act on note result",
-        "description": "Only decide applies to PostgreSQL proposals. Supply decisions for every page once. The same set replays the saved response and can finish an interrupted ticket update only if the ticket and its latest run have not changed. Pending live edits can require a fresh review. All other actions are for folder notebooks.",
+        "summary": "Decide a note proposal",
+        "description": "Applies decide to a PostgreSQL proposal. Supply decisions for every page once. The same set replays the saved response and can finish an interrupted ticket update only if the ticket and its latest run have not changed. Pending live edits can require a fresh review.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
@@ -2243,29 +2193,18 @@
             "name": "action",
             "in": "path",
             "required": true,
-            "schema": {"type": "string", "enum": ["keep", "discard", "restore-before", "combine", "choose", "decide"]}
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "description": "Required exactly once for choose and combine. Reuse only for the same decision.",
-            "schema": {"type": "string", "minLength": 1}
+            "schema": {"type": "string", "enum": ["decide"]}
           }
         ],
         "responses": {
           "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettledAnswer"}}}},
-          "202": {
-            "description": "Combined result requested.",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateJobResponse"}}}
-          },
           "400": {"$ref": "#/components/responses/BadInput"},
           "401": {"$ref": "#/components/responses/AuthenticationRequired"},
           "403": {"$ref": "#/components/responses/DashboardForbidden"},
           "404": {"$ref": "#/components/responses/HiddenOrMissing"},
           "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
           "409": {
-            "description": "Result settled or superseded, no clash left, combine limit, conflicting key, outdated Worker or busy notebook. notebook_changes_clash and notebook_pages_changed include affected pages. For decide, notes_changed lists IDs in notes; result_decided includes the first receipt in result.",
+            "description": "For decide, notes_changed lists stale page IDs in notes; result_decided includes the first receipt in result.",
             "content": {
               "application/json": {
                 "schema": {"anyOf": [{"$ref": "#/components/schemas/NotebookConflictDetails"}, {"$ref": "#/components/schemas/ErrorEnvelope"}]}
@@ -2274,42 +2213,28 @@
           },
           "413": {"$ref": "#/components/responses/PayloadTooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
-          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
           "500": {"$ref": "#/components/responses/InternalError"},
           "503": {
-            "description": "Notebook Worker unavailable or backend not ready.",
+            "description": "Notes need PostgreSQL or database unavailable.",
             "content": {
               "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
               "text/plain": {"schema": {"type": "string"}}
             }
-          },
-          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+          }
         },
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "required": ["decisions"],
-                    "properties": {"decisions": {"type": "array", "items": {"$ref": "#/components/schemas/NoteDecision"}}},
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "required": ["choice"],
-                    "properties": {"choice": {"type": "string", "enum": ["mine", "factory", "both"]}},
-                    "additionalProperties": false
-                  },
-                  {"type": "object", "properties": {"skip_pages_with_problems": {"type": "boolean"}}, "additionalProperties": false}
-                ]
+                "type": "object",
+                "required": ["decisions"],
+                "properties": {"decisions": {"type": "array", "items": {"$ref": "#/components/schemas/NoteDecision"}}},
+                "additionalProperties": false
               }
             }
           }
-        },
-        "description": "choose requires a JSON choice. keep accepts an optional skip_pages_with_problems flag. Send no body for discard, restore-before or combine. combine queues a Job (202); other decisions return 200. On restore, ticket_reopened=false means the pages were restored but the ticket stayed closed."
+        }
       }
     },
     "/v1/webhooks/github/issues": {
@@ -5602,18 +5527,6 @@
       }
     },
     "schemas": {
-      "NotebookMove": {
-        "type": "object",
-        "required": ["state"],
-        "properties": {
-          "state": {"type": "string", "enum": ["folder", "checking", "copying", "database", "unknown"]},
-          "message": {"type": "string", "description": "Why the notebook waits, or a warning about the old folder"},
-          "reviews": {"type": "array", "items": {"type": "string"}},
-          "changed": {"type": "array", "items": {"type": "string"}},
-          "unreadable": {"type": "array", "items": {"type": "string"}},
-          "skipped": {"type": "integer", "description": "Older versions that Factory could not read and left in the folder"}
-        }
-      },
       "DashboardSession": {
         "type": "object",
         "description": "Browser dashboard only: GET /ui/session and successful sign-in. Unlinking an identity or removing a provider ends only sessions started through it. Each principal can have 10 live sessions; the next sign-in replaces its oldest. The overall limit is 1,000. Not a bearer-token REST route.",
@@ -5622,19 +5535,6 @@
           "account_name": { "type": "string", "description": "The signed-in person's own shown name. Only sent when they can change it with POST /ui/api/v1/account/name, whose body is {\"name\"} and which always changes the signed-in account. A name another person or an agent already uses is refused with 409 name_taken." },
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
-      },
-      "NotebookKeepRequest": {
-        "type": "object",
-        "description": "Dashboard only: POST /ui/api/v1/folder/notebooks/{notebook}/results/{job}/keep. No body means keep all. With expected_paths, a different set at save time returns 409 result_paths_changed without keeping anything. Reload the review and ask again. A Worker without this check gives 409 worker_outdated.",
-        "additionalProperties": false,
-        "properties": {
-          "skip_pages_with_problems": { "type": "boolean", "default": false },
-          "expected_paths": { "type": "array", "items": { "type": "string" }, "description": "Exact paths offered for a partial Keep, including pictures, in any order. Omit to use the set available at save time." }
-        },
-        "oneOf": [
-          { "not": { "required": ["expected_paths"] } },
-          { "required": ["expected_paths", "skip_pages_with_problems"], "properties": { "skip_pages_with_problems": { "enum": [true] } } }
-        ]
       },
       "NotebookCreated": {
         "type": "object",
@@ -5651,7 +5551,7 @@
       },
       "NotebookPageSearch": {
         "type": "object",
-        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/search?q=... finds pages in notebooks the caller may open, across Workers and the database. q is 1 to 200 characters after trimming; every word must be in the page's title or text, in any case. Pages with every word in the title come first, then the newest change. Each Worker reads at most 8 MB of pages for about 2 seconds. Workers are asked in parallel, once per holder, with a shared wait of up to 10 seconds. If a Worker fails, other answers are returned with truncated true. If only a Worker too old to search answers, the search fails with 409 worker_outdated.",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/search?q=... finds pages in PostgreSQL notebooks the caller may open. q is 1 to 200 characters after trimming; every word must be in the page's title or text, in any case. Pages with every word in the title come first, then the newest change. Scans up to 8 MB of pages and returns up to 20 results (truncated true when capped).",
         "required": ["results", "truncated"],
         "properties": {
           "results": {
@@ -6586,10 +6486,7 @@
           "truncated_reason": {"type": "string"},
           "agent": {"type": "string"},
           "run": {"$ref": "#/components/schemas/OwnerRun"},
-          "checks_skipped": {"type": "boolean"},
-          "combined": {"type": "object", "additionalProperties": {"type": "string"}},
-          "sources": {"type": "array", "items": {"type": "string"}},
-          "combine_job": {"type": "string"}
+          "checks_skipped": {"type": "boolean"}
         }
       },
       "SkippedPage": {"type": "object", "required": ["file", "problem"], "properties": {"file": {"type": "string"}, "problem": {"type": "string"}}},
@@ -7086,12 +6983,10 @@
           "github_project": { "$ref": "#/components/schemas/RemoteWorkerGitHubProject" },
           "git_project": { "$ref": "#/components/schemas/RemoteWorkerGitLinkProject" },
           "folder_project": { "type": "object", "additionalProperties": false, "required": [ "alias" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$", "description": "Name of the project folder under the Worker's projects folder." } }, "description": "A project in the Worker's projects folder. The job works in that folder and its result is stored there as a branch." },
-          "notebook_combine": { "type": "object", "additionalProperties": false, "required": [ "result", "request" ], "properties": { "result": { "type": "string", "minLength": 1, "description": "Full job ID of the agent result this job combines." }, "request": { "type": "string", "minLength": 1, "description": "The original request the combined result answers." } }, "description": "Set only on a combine job in a notebook folder project. It tells the Worker to write its helper files before the agent starts." },
           "notebook_followup": { "type": "object", "additionalProperties": false, "required": [ "previous" ], "properties": { "previous": { "type": "string", "minLength": 1, "description": "Full job ID of the earlier job in the same notebook Thread whose change this follow-up builds on." } }, "description": "Set only on a follow-up in a notebook Thread whose earlier job made changes. For a Check with files, open the complete result of this job in a disposable copy. If the result is missing, fail the Check. Ordinary follow-ups start from the current notes and read the earlier change as a separate patch." },
           "checks_preset": { "type": "string", "enum": [ "automatic", "website", "none" ], "description": "The project's check preset for this job. A missing value means automatic." },
           "working_notes": { "type": "boolean", "description": "Use the working copy protocol, never a Worker folder." },
           "database_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["alias", "title"], "properties": { "alias": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "With Factory-Database-Notes: 1 only, the project's other database notebooks open to every reader of the ticket. Access is checked again on every read." },
-          "project_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": [ "alias", "title" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "The other notebooks of the job's project on this Worker, for the agent to read. A notebook is named only when everyone who can open the job's folder can open it too, as decided at this claim. Missing when there is none, on text-only replies, and for a Worker that did not set project_notes. When the Controller cannot read the projects, the claim answers 503 and the Worker asks again with the same claim_id." },
           "past_tickets": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": [ "id", "title", "finished" ], "properties": { "id": { "type": "string", "pattern": "^A-[1-9][0-9]{0,17}$" }, "title": { "type": "string" }, "finished": { "type": "string", "format": "date-time" }, "request": { "type": "string", "description": "What was asked, up to 4 KiB. Missing when the person the job is for sees only the title and the answer of this ticket." }, "answer": { "type": "string", "description": "The answer of the ticket's last run that succeeded, up to 4 KiB. Missing when there is none." } } }, "description": "The finished tickets of the job's project for the agent to read, the newest first and at most 256 KiB together. They are of the job's folder and of folders that everyone who can open the job's folder can open too, as decided at this claim. Missing when there is none, on text-only replies, for a Worker that did not set past_tickets, and on a server without PostgreSQL. When the Controller cannot read them, the claim answers 503 and the Worker asks again with the same claim_id." },
           "project_reply": { "type": "object", "additionalProperties": false, "properties": { "thread_id": { "type": "string", "description": "The ticket whose earlier work the agent's copy may start from. Missing while a run of the ticket is waiting or going on, and when the ticket has no run or is done." } }, "description": "Set only on a reply whose agent gets its own copy of the project. The claim then names the project but has no publication and no checks_preset, and only text may come back." },
           "review": { "type": "object", "description": "Read-only ticket check. For published work, the Controller pins the latest pull request commit when the Check starts. Claim retries and the report use that same commit. A failed lookup or fetch fails the Check. At position one, an empty review checks the project without needing earlier files. A Check of changed notes reads the result named by notebook_followup and discards its own edits. Use the exact commit on the named branch when supplied. Return the requested JSON as the reply. No publication or write hand-in.", "properties": { "branch": {"type":"string"}, "commit": {"type":"string"}, "files": {"type":"boolean"} } },
@@ -9380,7 +9275,7 @@
           "note": { "type": "string", "description": "ID of the PostgreSQL note whose selected text the job changes. Only the Controller sets it. Public job admission refuses this field." },
           "combine": {
             "type": "object",
-            "description": "Set only on a notebook combine job that the Controller admits for a clashing result. Public job admission refuses this field.",
+            "description": "Only on an old notebook combine job queued before notes moved to the database. The Controller no longer makes such jobs and ends a queued one with failure old_combine. Public job admission refuses this field.",
             "required": [ "result", "original", "request" ],
             "properties": {
               "result": { "type": "string" },

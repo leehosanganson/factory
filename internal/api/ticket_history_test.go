@@ -28,6 +28,10 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 			t.Fatal(err)
 		}
 	}
+	if repo == "notes" {
+		must(s.CreateNotebook(t.Context(), "notes", "Notes"))
+		h.keepNotebooksIn(s)
+	}
 	ticket, _, err := s.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: repo, Task: "Draft", Sessions: true, Criteria: []string{"Works"}})
 	must(err)
 	id := ticket.Thread.ID
@@ -37,7 +41,7 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 	finish := func(agent string, e restjobs.VerificationEvidence) {
 		t.Helper()
 		seq++
-		c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("run-%d", seq), worker, "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true, Names: []string{"notes"}, Notebooks: []string{"notes"}}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+		c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("run-%d", seq), worker, "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true, WorkingNotes: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 		must(err)
 		must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusSucceeded, e))
 		if len(e.Changes) > 0 {
@@ -114,7 +118,6 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 		_, err = s.AddComment(t.Context(), restjobs.Comment{ThreadID: id, Key: "mention", RecordOnly: true, Author: "alice", Body: "@writer advise", Directory: restjobs.MentionDirectory{{Mention: restjobs.Mention{Kind: "agent", ID: "writer"}}}, Reply: &restjobs.ReplyPolicy{Repository: repo, ReadyAgents: []string{"writer"}}})
 		must(err)
 	}
-	h.folders.sync(folderSyncRequest{WorkerID: worker, BootID: "boot", Projects: []FolderProject{{Name: "notes", State: "ready", Kind: "notebook", Versioned: true}}})
 	h.applyHarnessReport(harnessReport{moveAgents: true, WorkerID: worker, BootID: "boot", Agents: []harnessAgentReport{{Name: "builder", Adapter: "pi", Result: "idle"}, {Name: "tester", Adapter: "pi", Result: "idle"}, {Name: "writer", Adapter: "pi", Result: "idle"}}})
 	if before == "moved" {
 		for name, a := range h.harness.agents {
@@ -125,7 +128,7 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"final","worker_id":"one","boot_id":"boot","repositories":["widget"],"thread_sessions":true,"folder_projects":true,"execution_ready":true,"ready_agents":["builder","tester","writer"],"project_replies":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
-	for _, key := range []string{"Ticket-Steps", "Ticket-Start", "Agent-Sessions", "Ticket-Files"} {
+	for _, key := range []string{"Ticket-Steps", "Ticket-Start", "Agent-Sessions", "Ticket-Files", "Working-Notes", "Notes-Hand-In"} {
 		req.Header.Set("Factory-"+key, "1")
 	}
 	w := httptest.NewRecorder()
@@ -138,7 +141,7 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 	if !strings.Contains(prompt, question) || !strings.Contains(prompt, answer) {
 		t.Errorf("question=%t answer=%t", strings.Contains(prompt, question), strings.Contains(prompt, answer))
 	}
-	if (c.FolderProject != nil) != (repo == "notes") || c.Job.Request.Repository != repo {
+	if c.WorkingNotes != (repo == "notes") || c.Job.Request.Repository != repo {
 		t.Fatal("wrong project")
 	}
 	if kind == "mention" {

@@ -82,12 +82,6 @@ func TestPostgresReviewPicture(t *testing.T) {
 	f.h.config.FileStore = filestore.NewFolder(t.TempDir())
 	f.review("alice", id, after, 503)
 	f.h.config.FileStore = files
-	_, err = f.db.Exec("UPDATE factory_notebook_homes SET home='worker',state='copying'")
-	f.check(err)
-	f.review("alice", id, "", 409)
-	f.review("alice", id, after, 409)
-	_, err = f.db.Exec("UPDATE factory_notebook_homes SET home='database',state='ready'")
-	f.check(err)
 	_, err = f.s.SetProjectAccess(ctx, restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"bob"}, KnownAliases: []string{"widget"}, ChangedBy: "admin"})
 	f.check(err)
 	checkHidden("alice")

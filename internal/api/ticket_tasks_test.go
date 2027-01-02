@@ -465,17 +465,6 @@ func TestMergedElsewhereWaitsForTasks(t *testing.T) {
 	}
 }
 
-func TestKeptPagesLeaveTicketOpenForTasks(t *testing.T) {
-	b := newKeepBench(t, newTestManager(t, managerConfig(4, 64, 8)))
-	kept := b.result("alice", "Plan")
-	text := "Tell the team"
-	if _, err := b.store.ChangeTicketTaskAs(b.ticket, "alice", false, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Key: "add"}); err != nil {
-		t.Fatal(err)
-	}
-	b.must(alice, kept, "keep", "", 200)
-	b.expect(restjobs.ThreadStateReview, "")
-}
-
 func TestPostgresTaskIssueReview(t *testing.T) {
 	fake := newIntakeIssueFake(t)
 	var edited atomic.Bool
