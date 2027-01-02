@@ -60,7 +60,7 @@ func TestAMentionedAgentIsToldWhatItIsFor(t *testing.T) {
 			claim.ProjectReply = &remoteWorkerProjectReply{}
 			_, _, err = runProjectReply(t.Context(), config, &remoteWorkerClient{folderProjects: true}, claim, runner)
 		} else {
-			_, err = runThreadReply(t.Context(), runner, claim, 1024)
+			_, err = runThreadReply(t.Context(), &remoteWorkerClient{}, runner, claim, 1024)
 		}
 		if err != nil || !strings.HasPrefix(got, brief.Prompt()) || !strings.HasSuffix(got, claim.Job.Request.Task+claim.AgentPrompt) {
 			t.Errorf("in the project %v: %q, %v", inProject, got, err)

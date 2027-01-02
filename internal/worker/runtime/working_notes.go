@@ -50,7 +50,8 @@ func removeWorkingTree(root string) error {
 
 // The caller supplies a private parent outside the agent's writable tree. Only the
 // agent's turn sees the copy; the attempt must stay live through the final counts.
-func (c *remoteWorkerClient) runInNotes(ctx context.Context, a remoteWorkerAttempt, parent string, readOnly bool, run func(string, *sandbox.NoteReport) error) (result *workingResult, err error) {
+func (c *remoteWorkerClient) runInNotes(ctx context.Context, job remoteWorkerClaim, parent string, readOnly bool, run func(string, *sandbox.NoteReport) error) (result *workingResult, err error) {
+	a := job.Attempt
 	claim := remoteWorkerClaim{Attempt: a, noteClient: c}
 	ids := map[string]string{}
 	list, contents, pictures, err := claim.fetchPages(ctx, "", ids, "", false)
@@ -109,6 +110,7 @@ func (c *remoteWorkerClient) runInNotes(ctx context.Context, a remoteWorkerAttem
 	if err != nil {
 		return nil, err
 	}
+	result.hide(func(text string) string { return redactWholeSecrets(text, c, job) })
 	if err = c.submitWorkingNotes(ctx, a, result); err != nil {
 		return nil, err
 	}
@@ -155,6 +157,28 @@ func (r *workingResult) omit(name string) {
 		r.omitted = append(r.omitted, strings.Join(strings.Fields(workflow.TerminalSafeText(strings.ToValidUTF8(name, "?"))), " "))
 	} else if len(r.omitted) == 12 {
 		r.omitted = append(r.omitted, "...")
+	}
+}
+
+// hide removes known secrets from the notes. A note or picture with one in its name stays behind.
+func (r *workingResult) hide(redact func(string) string) {
+	r.changes = slices.DeleteFunc(r.changes, func(change restjobs.ProposedNote) bool {
+		if redact(change.Path) == change.Path {
+			return false
+		}
+		r.omit(change.Path)
+		return true
+	})
+	for i, change := range r.changes {
+		if clean := redact(string(change.Text)); clean != string(change.Text) {
+			r.changes[i].Text = []byte(clean)
+		}
+	}
+	for name := range r.pictures {
+		if redact(name) != name {
+			delete(r.pictures, name)
+			r.omit(name)
+		}
 	}
 }
 

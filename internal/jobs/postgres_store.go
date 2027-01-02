@@ -552,6 +552,15 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if json.Unmarshal([]byte(savedHarness), &settings) != nil {
 				return AttemptClaim{}, ErrInvalidInput
 			}
+			if !folders.TicketTasks {
+				var task bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_task_runs WHERE job_id=$1)`, claim.Job.ID).Scan(&task); err != nil {
+					return AttemptClaim{}, err
+				}
+				if task {
+					return AttemptClaim{}, ErrNoQueuedJobs
+				}
+			}
 			if settings.Step != nil && !folders.TicketSteps {
 				return AttemptClaim{}, ErrRemoteClaimConflict
 			}
@@ -662,7 +671,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if claimID == "" {
 			// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, '' FROM factory_jobs j WHERE j.status='queued' AND j.queue_sequence>$1
-				AND COALESCE(j.request_json::jsonb->>'agent','')=''
+				AND NOT EXISTS(SELECT 1 FROM factory_ticket_task_runs WHERE job_id=j.id)
+ AND COALESCE(j.request_json::jsonb->>'agent','')=''
 				AND COALESCE(j.request_json::jsonb->>'web_research','false')='false'
                 AND NOT EXISTS (SELECT 1 FROM factory_notebook_homes home WHERE home.notebook=j.request_json::jsonb->>'repository' AND (home.home='database' OR home.state<>'ready'))
 				AND j.request_json::jsonb->>'update_of' IS NULL
@@ -681,6 +691,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                 CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings) destination
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
+ AND ($22 OR NOT EXISTS(SELECT 1 FROM factory_ticket_task_runs WHERE job_id=j.id))
  AND ($16 OR NOT EXISTS(SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id))
 				AND ($21 OR j.request_json::jsonb->>'no_publish' IS DISTINCT FROM 'true')
 				AND ($17 OR j.request_json::jsonb->>'update_of' IS NULL)
@@ -708,7 +719,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     AND result.provider_json::jsonb->>'provider'='github')))
                  OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions, folders.NoteSources, folders.NoteResearch, folders.NoPublish).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions, folders.NoteSources, folders.NoteResearch, folders.NoPublish, folders.TicketTasks && threadSessions).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
 		}
 		return id, sequence, err
 	})
@@ -945,6 +956,7 @@ type FolderEligibility struct {
 	NoteSources        bool
 	NoteResearch       bool
 	TicketSteps        bool
+	TicketTasks        bool
 	TicketFiles        bool
 	TicketStart        bool
 	MovedAgents        []string
@@ -1754,6 +1766,10 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
+	taskRun, err := lockTaskAdmission(ctx, tx, a.JobID)
+	if err != nil {
+		return err
+	}
 	// Match beginAttempt's job-then-ownership lock order, but do not require a
 	// live lease yet: an exact retry arrives after the first result releases it.
 	var replyJob, ticket, noPublish bool
@@ -1993,6 +2009,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
+	if taskRun {
+		if err := s.finishTask(ctx, tx, threadID, a.JobID, status, evidence); err != nil {
+			return err
+		}
+	}
 	if settings.Step != nil {
 		if err := s.advanceStep(ctx, tx, threadID, a.JobID, settings, status, &evidence, cancellationRequested); err != nil {
 			return err
@@ -2142,6 +2163,17 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 	return tx.Commit()
 }
 
+// Stop holds admission and the ticket before canceling the job. Never wait
+// for either while holding a task job. Other finishes still lock the job first.
+func lockTaskAdmission(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	var task bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_task_runs WHERE job_id=$1)`, id).Scan(&task)
+	if err == nil && task {
+		_, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1)
+	}
+	return task, err
+}
+
 func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return Snapshot{}, err
@@ -2153,6 +2185,9 @@ func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
+	if _, err := lockTaskAdmission(ctx, tx, id); err != nil {
+		return Snapshot{}, err
+	}
 	if err := s.cancelTx(ctx, tx, id); err != nil {
 		return Snapshot{}, err
 	}

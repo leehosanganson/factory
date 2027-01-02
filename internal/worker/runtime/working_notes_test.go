@@ -26,7 +26,7 @@ import (
 )
 
 func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string, *sandbox.NoteReport) error) (*workingResult, error) {
-	return c.runInNotes(ctx, a, parent, false, run)
+	return c.runInNotes(ctx, remoteWorkerClaim{Attempt: a}, parent, false, run)
 }
 
 // Exercise the transfer protocol even when the Worker also reports the name.

@@ -107,6 +107,27 @@ func (b *taskBook) want(lines ...string) {
 	}
 }
 
+func TestPostgresTaskAgentStorage(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		b := newTaskBook(t, s, "agent-task")
+		text, agent, person := "build", "builder", "bob"
+		add := TaskChange{Do: TaskAdd, Text: &text, TaskAgent: &agent}
+		if _, ok := s.(*PostgresStore); !ok {
+			b.try("alice", add, ErrAgentTasks)
+			b.want()
+			return
+		}
+		b.try("alice", add, nil)
+		if task := b.task(text); task.Agent != agent || task.Person != "" {
+			t.Fatalf("agent: %+v", task)
+		}
+		b.do(TaskEdit, text, TaskChange{Person: &person}, nil)
+		if task := b.task(text); task.Agent != "" || task.Person != person {
+			t.Fatalf("person: %+v", task)
+		}
+	})
+}
+
 func TestPostgresTicketTasks(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Paint the hall")

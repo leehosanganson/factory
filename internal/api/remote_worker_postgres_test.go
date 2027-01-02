@@ -211,6 +211,41 @@ func TestPostgresFolderClaimReplay(t *testing.T) {
 	}
 }
 
+func TestPostgresTaskRunReviewWake(t *testing.T) {
+	s, h := newPostgresRemoteWorkerHTTPFixture(t)
+	h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}}
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", restjobs.Ticket{Task: "Build", Repository: "widget", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ticket.Thread.ID
+	agent, text := "builder", "build"
+	for _, change := range []restjobs.TaskChange{{Do: restjobs.TaskAdd, Key: "add", TaskAgent: &agent, Text: &text}, {Do: restjobs.TaskStart, Key: "start"}} {
+		if _, err := s.ChangeTicketTaskAs(id, "alice", false, change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "one", "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketTasks: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claim postgresHTTPWorkerClaim
+	claim.Job.ID = c.Job.ID
+	claim.Attempt.Generation, claim.Attempt.OwnerToken = c.Attempt.Generation, c.Attempt.OwnerToken
+	claim.Attempt.WorkerID, claim.Attempt.BootID = c.Attempt.WorkerID, c.Attempt.BootID
+	if res := finishPostgresHTTPWorkerJob(t, h, claim); res.Code != http.StatusOK {
+		t.Fatal(res.Code, res.Body.String())
+	}
+	select {
+	case got := <-h.reviewWake:
+		if got != id {
+			t.Fatal("wrong ticket")
+		}
+	default:
+		t.Fatal("no immediate merge check")
+	}
+}
+
 func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *testing.T) {
 	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 

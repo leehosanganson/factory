@@ -166,6 +166,9 @@ func TestWorkerNegotiatesSteps(t *testing.T) {
 				if r.Header.Get("Factory-Criteria") != "2" {
 					t.Error("missing criteria capability")
 				}
+				if r.Header.Get("Factory-Ticket-Tasks") != "1" {
+					t.Error("missing task capability")
+				}
 				if offer && r.Header.Get("Factory-Steps") == "1" {
 					w.Header().Set("Factory-Steps", "1")
 				}

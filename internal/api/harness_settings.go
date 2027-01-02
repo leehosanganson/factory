@@ -224,6 +224,7 @@ type workerIsolation struct {
 	// Reply modes advertised in the last claim.
 	replyJobs, projectReplies bool
 	ticketSteps               bool
+	ticketTasks               bool
 	noPublish                 bool
 	handIn                    bool
 	// offer is what the Worker could run when it last asked. It is nil until it asks.

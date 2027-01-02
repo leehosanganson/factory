@@ -298,6 +298,9 @@ func (h *Handler) drainStarts(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	if tasks, ok := store.(interface{ RecoverTasks(context.Context) error }); ok && tasks.RecoverTasks(ctx) != nil {
+		h.startLog.failed(ctx, "waiting tasks could not be started")
+	}
 	pending, err := store.ReadyStarts(ctx)
 	if err != nil {
 		h.startLog.failed(ctx, "waiting starts could not be read")

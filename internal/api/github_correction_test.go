@@ -303,7 +303,11 @@ func TestPostgresGitHubCorrection(t *testing.T) {
 					t.Fatal("named a check to somebody who may not see it")
 				}
 			case "legacy waiting":
-				_, err = db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck; DROP TABLE factory_worker_codes, factory_worker_keys, factory_shared_workers, factory_worker_join_tries; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%worker_keys.sql' OR name LIKE '%ticket_corrections.sql'`)
+				_, err = db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck;
+ DROP TABLE factory_worker_codes, factory_worker_keys, factory_shared_workers, factory_worker_join_tries, factory_ticket_task_runs;
+ ALTER TABLE factory_ticket_tasks DROP COLUMN assignee_kind, DROP COLUMN agent, DROP COLUMN notified;
+ ALTER TABLE factory_threads DROP COLUMN tasks_started_by, DROP COLUMN tasks_stopped, DROP COLUMN tasks_wait;
+ DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%worker_keys.sql' OR name LIKE '%ticket_corrections.sql' OR name LIKE '%task_runs.sql' OR name LIKE '%task_answers.sql'`)
 				must(err)
 				s, err = restjobs.NewPostgresStore(db, config)
 				must(err)

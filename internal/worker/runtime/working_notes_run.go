@@ -48,7 +48,8 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	if claim.Review != nil {
 		limit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
 	}
-	result, err := client.runInNotes(ctx, claim.Attempt, output, readOnly, func(dir string, report *sandbox.NoteReport) error {
+	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
+	result, err := client.runInNotes(ctx, claim, output, readOnly, func(dir string, report *sandbox.NoteReport) error {
 		agent, sandboxed := runner.(sandboxAgent)
 		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
@@ -108,7 +109,6 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		if sandboxed {
 			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx, notebook: report}
 		}
-		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 		var handIn *handInFolder
 		if claim.Review == nil {
 			handIn = prepareHandIn(claim, state, sandboxed)
@@ -128,7 +128,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 				var noPullRequest string
 				proof = readProof(ctx, handIn, &noPullRequest, &reply.Text, redact)
 			}
-			left = handIn.read(redact)
+			left = handIn.read(func(text string) string { return redactWholeSecrets(text, client, claim) })
 		}
 		return agentErr
 	})

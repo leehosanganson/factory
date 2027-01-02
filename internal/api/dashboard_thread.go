@@ -518,6 +518,12 @@ func (h *Handler) ticketStepWait(step restjobs.TicketStep, project string) strin
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	reason := "agent_unavailable"
+	if step.Kind == "task" {
+		reason = "needs_task_worker"
+		if owner != "" {
+			reason = "waiting_for_files_worker"
+		}
+	}
 	for id, worker := range h.harness.isolation {
 		if worker.offer == nil || !h.workerThereLocked(id) || !slices.Contains(worker.offer.agents, step.Agent) {
 			continue
@@ -527,6 +533,13 @@ func (h *Handler) ticketStepWait(step restjobs.TicketStep, project string) strin
 			if reason == "agent_unavailable" {
 				reason = "worker_unavailable"
 			}
+			continue
+		}
+		if step.Kind == "task" {
+			if worker.ticketTasks {
+				return ""
+			}
+			reason = "needs_task_worker"
 			continue
 		}
 		if worker.ticketSteps {
