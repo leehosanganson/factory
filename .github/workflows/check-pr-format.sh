@@ -7,6 +7,8 @@ set -euo pipefail
 : "${PR_BODY?PR_BODY is required}"
 : "${PR_NUMBER:?PR_NUMBER is required}"
 PR_AUTHOR=${PR_AUTHOR:-}
+# The changed files of the web app's screens, one per line. Empty when unknown.
+export PR_SCREENS=${PR_SCREENS:-}
 
 types='feat|fix|docs|refactor|perf|build|ci|chore|style|revert'
 problems=()
@@ -67,7 +69,7 @@ def cells(line):
 def empty(value):
     if re.search(media, value, re.I):
         return False
-    value = re.sub(r'<[^>]*>|&nbsp;', '', value).strip(' \t.*_~-–—`')
+    value = re.sub(r'<[^>]*>|&nbsp;', '', value).strip(' \t.*_~-–—`').lower()
     return value in ('', 'works', 'tests pass', 'all tests passed', 'n/a', 'tbd')
 
 issue = r'(?:(?<!&)#\d+\b|\bGH-\d+\b|https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+\b)'
@@ -106,6 +108,47 @@ if closing or re.search(issue, named, re.I):
                 errors.append(f'Row {row} needs {columns[j].capitalize()}.')
     if not row:
         errors.append('End-to-end test evidence needs the requirement table from the template and at least one row.')
+
+# A new or changed screen is compared with its agreed design, state by state.
+if os.environ.get('PR_SCREENS', '').strip() and re.match(r'(feat|fix|style)\b', os.environ['PR_TITLE']):
+    design = sections.get('design compared', [])
+    exception = any((m := re.match(r'(?:[-*]\s+)?No design:(.*)', line, re.I)) and not empty(m[1]) for line in design)
+    kinds = r'\.(?:png|jpe?g|gif|webp)\b'
+    attached = r'https://github\.com/user-attachments/assets/[\w-]+'
+    picture = r'https://\S+' + kinds + '|' + attached
+    fixed = r'https://\S+/[0-9a-f]{40}/\S+' + kinds + '|' + attached
+    columns = ['screen and state', 'agreed', 'built', 'what differs and why']
+    table = False
+    row = 0
+    for i, line in enumerate(design):
+        if cells(line) == columns and i+1 < len(design):
+            rule = cells(design[i+1])
+            table = len(rule) == len(columns) and all(re.fullmatch(':?-+:?', c) for c in rule)
+            if not table:
+                errors.append("A table in '## Design compared' needs '| --- | --- | --- | --- |' below its heading.")
+            continue
+        if not table or '|' not in line:
+            table = False
+            continue
+        if cells(design[i-1]) == columns:
+            continue
+        row += 1
+        values = cells(line)
+        if len(values) != len(columns):
+            errors.append(f'Design row {row} needs four cells. Escape pipes with \\|.')
+            continue
+        if not re.search(fixed, values[1]):
+            errors.append(f'Design row {row} needs the agreed picture, linked by its commit.')
+        if not re.search(picture, values[2]):
+            errors.append(f'Design row {row} needs a picture of the built screen.')
+        if empty(values[0]) or empty(values[3]):
+            errors.append(f"Design row {row} needs its state, and each difference with its reason or 'none'.")
+    if exception and row:
+        errors.append("'## Design compared' has a table and 'No design'. Keep one of them.")
+    if not exception and not row:
+        errors.append("This changes a screen. '## Design compared' needs the table from the template, or 'No design: <reason>'.")
+    if row and not re.search(r'^(?:[-*]\s+)?Design check:.*https://github\.com/\S+/(?:issues|pull)/\d+#issuecomment-\d+', '\n'.join(design), re.I | re.M):
+        errors.append("'## Design compared' needs 'Design check: <link to the comment>'.")
 for error in errors:
     print(error)
 PY
