@@ -3376,7 +3376,8 @@
         "operationId": "startThreadTasks",
         "summary": "Start the ready tasks in order",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads)" ],
-        "description": "Queues one ready agent at a time as the caller. PostgreSQL and remote Workers only. Send no body.",
+        "description": "Queues one ready agent at a time as the caller. PostgreSQL and remote Workers only. Without a body, uses the stored issue review. Check wait_reason if no run starts.",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskIssueReview" } } } },
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
         "responses": {
@@ -3418,7 +3419,8 @@
         "operationId": "retryThreadTask",
         "summary": "Try a failed task again",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads)" ],
-        "description": "Requires an open task with a finished attempt. PostgreSQL and remote Workers only. Send no body.",
+        "description": "Requires an open task with a finished attempt. PostgreSQL and remote Workers only. Without a body, uses the stored issue review. Check wait_reason if no run starts.",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskIssueReview" } } } },
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
         "responses": {
@@ -7894,6 +7896,13 @@
           "added_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
           "added_at": { "type": "string", "format": "date-time" },
           "revision": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      },
+      "TaskIssueReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "issue_version": { "type": "string", "description": "A person who may change the ticket can review the displayed issue version. Factory checks GitHub again. A stale version returns 409 issue_changed; a failed read returns 409 issue_unavailable. Connected agents cannot review an issue." }
         }
       },
       "ThreadTasks": {

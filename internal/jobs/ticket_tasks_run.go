@@ -140,7 +140,11 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 		req := ticketRequest(ThreadRepository(current), prompt.String(), task.Agent)
 		req.line = task.ID
 		job, err := s.admitStepMemberTx(ctx, tx, id, starter, starter, req, len(current.Jobs)+1)
-		if errors.Is(err, ErrQueueFull) || errors.Is(err, ErrIssueChanged) || errors.Is(err, ErrDeliveryBusy) || errors.Is(err, ErrStepActive) || errors.Is(err, ErrThreadBlocked) {
+		if errors.Is(err, ErrIssueChanged) {
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_stopped=true,tasks_wait='A person must review the changed GitHub issue and start the tasks.' WHERE id=$1`, id)
+			return err
+		}
+		if errors.Is(err, ErrQueueFull) || errors.Is(err, ErrDeliveryBusy) || errors.Is(err, ErrStepActive) || errors.Is(err, ErrThreadBlocked) {
 			return nil
 		}
 		if err != nil {

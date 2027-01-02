@@ -79,11 +79,12 @@ const (
 type TaskChange struct {
 	Do string
 	// ID and Revision name the task as the person saw it. A new task has neither.
-	ID        string
-	Revision  int64
-	Text      *string
-	Person    *string
-	TaskAgent *string `json:",omitempty"`
+	ID           string
+	Revision     int64
+	Text         *string
+	Person       *string
+	TaskAgent    *string `json:",omitempty"`
+	IssueVersion string  `json:",omitempty"`
 	// WaitsFor of a new task is everything above it when it is nil.
 	WaitsFor     *[]string
 	Above, Below string
@@ -127,6 +128,9 @@ func (c *TaskChange) normalize() (hash string, err error) {
 		return "", ErrInvalidInput
 	}
 	if c.TaskAgent != nil && (c.Person != nil || *c.TaskAgent != "" && !ValidAgentName(*c.TaskAgent)) {
+		return "", ErrInvalidInput
+	}
+	if c.IssueVersion != "" && (c.Agent != "" || c.Do != TaskStart && c.Do != TaskRetry) {
 		return "", ErrInvalidInput
 	}
 	fields := c.TaskAgent != nil || c.Text != nil || c.Person != nil || c.WaitsFor != nil || c.Above != "" || c.Below != ""

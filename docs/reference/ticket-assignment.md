@@ -81,7 +81,9 @@ Every change needs an `Idempotency-Key`. A change to an existing task also needs
 
 Tasks wait for all earlier tasks unless specified. Skipping or removing one passes on its waits. Reopening also reopens completed dependents and keeps results.
 
-Agent tasks need PostgreSQL and a remote Worker with `Factory-Ticket-Tasks: 1`. Runs use the starter's rights. If a reader completes a task without the right to start work, check `wait_reason` and ask the owner to start again.
+Agent tasks need PostgreSQL and a remote Worker with `Factory-Ticket-Tasks: 1`. Runs use the starter's rights. Check `wait_reason` if nothing starts, for example after a reader completes a task.
+
+For a changed GitHub issue, read the current issue and send its `issue_version` with Start. Retry also accepts this field. Only a person who may change the ticket can review the issue; without a body, both routes use the stored review.
 
 **Who may change tasks:** whoever may change the ticket. The person of a task, if they can open the project, may complete it and reopen it after completing it themselves. With an API key, that person can read the task list but not the ticket.
 
@@ -100,6 +102,7 @@ All are 409 unless the table says otherwise.
 | Code | Cause |
 | --- | --- |
 | `thread_closed` | The ticket is complete |
+| `issue_changed`, `issue_unavailable` | The issue changed or GitHub could not confirm it. Read it again before starting work |
 | `thread_blocked` | It waits for another ticket |
 | `thread_changed` | The links changed during the request; read them again |
 | `blocker_cycle`, `blocker_limit` | A circle, or more than 20 unfinished blockers |

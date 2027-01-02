@@ -210,6 +210,11 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 		if err := changeTask(actor, hash, change, &list)(ctx, tx, id); err != nil || list.Replayed {
 			return err
 		}
+		if change.IssueVersion != "" {
+			if err := reviewIssueTx(ctx, tx, id, []string{change.IssueVersion}); err != nil {
+				return err
+			}
+		}
 		if change.Do == TaskStart {
 			if len(list.Tasks) == 0 {
 				return ErrInvalidTransition
@@ -229,7 +234,7 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 		if err := s.advanceTasks(ctx, tx, id, list.Tasks, actor); err != nil {
 			return err
 		}
-		if change.Do == TaskStart || change.Own {
+		if change.Do == TaskStart || change.Do == TaskRetry || change.Own {
 			var reason string
 			if err := tx.QueryRowContext(ctx, `SELECT tasks_wait FROM factory_threads WHERE id=$1`, id).Scan(&reason); err != nil {
 				return err

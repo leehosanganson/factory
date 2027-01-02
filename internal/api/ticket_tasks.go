@@ -247,6 +247,10 @@ func (h *Handler) changeTicketTask(c routeCall) {
 		fields = []string{"text", "person", "waits_for", "agent", "above", "below"}
 	case restjobs.TaskComplete:
 		fields = []string{"result"}
+	case restjobs.TaskStart, restjobs.TaskRetry:
+		if !bodyless(r) {
+			fields = []string{"issue_version"}
+		}
 	}
 	if change.ID != "" {
 		if change.Revision, ok = scheduleIfMatch(w, r); !ok {
@@ -263,7 +267,7 @@ func (h *Handler) changeTicketTask(c routeCall) {
 		if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, fields, &raw) {
 			return
 		}
-		targets := map[string]any{"agent": &change.TaskAgent, "text": &change.Text, "person": &change.Person, "waits_for": &change.WaitsFor, "above": &change.Above, "below": &change.Below, "result": &change.Result}
+		targets := map[string]any{"issue_version": &change.IssueVersion, "agent": &change.TaskAgent, "text": &change.Text, "person": &change.Person, "waits_for": &change.WaitsFor, "above": &change.Above, "below": &change.Below, "result": &change.Result}
 		for name, value := range raw {
 			if !slices.Contains(fields, name) || string(value) == "null" || json.Unmarshal(value, targets[name]) != nil || (name == "above" || name == "below") && string(value) == `""` {
 				h.writeManagerError(w, restjobs.ErrInvalidInput)
@@ -291,6 +295,11 @@ func (h *Handler) changeTicketTask(c routeCall) {
 			return
 		}
 		if change.Do == restjobs.TaskStart || change.Do == restjobs.TaskRetry {
+			version, ok := h.issueReview(w, r, person, thread, change.IssueVersion)
+			if !ok {
+				return
+			}
+			change.IssueVersion = version
 			tasks, err := person.ticketTasks(r.Context(), thread)
 			if err != nil {
 				h.writeManagerError(w, err)
