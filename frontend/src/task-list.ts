@@ -70,6 +70,16 @@ export function moveTask<T extends Waits>(tasks: T[], from: number, to: number, 
   return rows.map(t => placed.has(t.id) ? { ...t, waits_for: waits.get(t.id)! } : t);
 }
 
+// openWaits are the open tasks that hold this one. A skipped task passes on what it waited for, as on the server.
+export function openWaits(tasks: Pick<Task, 'id' | 'waits_for' | 'state'>[], task: Pick<Task, 'waits_for'>): string[] {
+  const held = new Set<string>();
+  const walk = (ids: string[]) => {
+    for (const t of tasks) if (ids.includes(t.id) && t.state !== 'done' && !held.has(t.id)) { held.add(t.id); if (t.state === 'skipped') walk(t.waits_for); }
+  };
+  walk(task.waits_for);
+  return tasks.filter(t => held.has(t.id) && t.state !== 'skipped').map(t => t.id);
+}
+
 export function taskGroups(tasks: Task[]) {
   const groups: { heading: string; tasks: Task[] }[] = [];
   function add(heading: string, rows: Task[]) {

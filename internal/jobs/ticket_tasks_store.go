@@ -230,9 +230,13 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 		}
 		if change.Above != "" || change.Below != "" {
 			// A move keeps the revision, so a person whose task waits again must be told again when it is ready.
-			if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks k SET notified=0 WHERE k.thread_id=$1 AND k.notified<>0
- AND EXISTS(SELECT FROM factory_ticket_task_waits w JOIN factory_ticket_tasks p ON p.id=w.waits_for WHERE w.task_id=k.id AND p.state='open')`, id); err != nil {
-				return errTasks
+			for i, standing := range TaskStandings(list.Tasks) {
+				if standing.State != TaskWaiting {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET notified=0 WHERE id=$1 AND notified<>0`, list.Tasks[i].ID); err != nil {
+					return errTasks
+				}
 			}
 		}
 		if change.IssueVersion != "" {

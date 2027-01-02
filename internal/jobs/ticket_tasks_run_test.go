@@ -159,6 +159,25 @@ func TestPostgresTaskMoveTellsAgain(t *testing.T) {
 	}
 }
 
+// A skipped task passes on what it waited for, so a task moved below it waits for that as well.
+func TestPostgresTaskMoveTellsAgainPastSkipped(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.try("alice", TaskChange{Do: TaskAdd, Text: ptr("choose"), Person: ptr("carol")}, nil)
+	b.add("skipped", b.ids())
+	b.add("first", b.ids())
+	b.agentTask("search", "builder", b.ids("first"))
+	b.do(TaskEdit, "skipped", TaskChange{WaitsFor: b.ids("first")}, nil)
+	b.do(TaskSkip, "skipped", TaskChange{}, nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	b.do(TaskEdit, "choose", TaskChange{Below: b.task("skipped").ID}, nil)
+	b.do(TaskComplete, "first", TaskChange{}, nil)
+	var n int
+	must(t, s.db.QueryRow(`SELECT COUNT(*) FROM factory_thread_notifications WHERE thread_id=$1 AND owner='carol'`, b.id).Scan(&n))
+	if n != 2 {
+		t.Fatalf("told %d times", n)
+	}
+}
+
 func TestPostgresTaskRunConcurrent(t *testing.T) {
 	s, b := taskRunBook(t)
 	b.add("a", nil)

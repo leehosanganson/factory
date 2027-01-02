@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveTask, taskActions, taskGroups, taskLine, type Task } from '../src/task-list.ts';
+import { moveTask, openWaits, taskActions, taskGroups, taskLine, type Task } from '../src/task-list.ts';
 
 const person = { id: 'me', name: 'Sam', kind: 'person' as const };
 const scout: Task = { id: 'a', text: 'Hotels', agent: 'scout', waits_for: [], open_waits: [], added_by: person, revision: 1, state: 'ready' };
@@ -51,4 +51,10 @@ test('a task that waits for all tasks above it still does after a move, and a ch
     const moved = moveTask(tasks, from, to, t => t.id === keeps);
     assert.equal(moved.map(t => [t.id + ':', ...t.waits_for].join(' ')).join(' | '), want, name);
   }
+});
+
+test('a skipped task passes on what it waited for', () => {
+  const tasks = [{ id: 'a', waits_for: [], state: 'ready' }, { id: 'b', waits_for: ['a'], state: 'skipped' }, { id: 'c', waits_for: [], state: 'done' }] as unknown as Task[];
+  assert.deepEqual(openWaits(tasks, { waits_for: ['b', 'c'] }), ['a']);
+  assert.deepEqual(openWaits(tasks, { waits_for: ['c'] }), []);
 });
