@@ -44,7 +44,7 @@ async function regionShot(locator: Locator, name: string) {
 
 test.describe("@github", () => {
   test("turning intake on starts a request from a labelled issue, and the trigger label is removed", async ({ page }) => {
-    // The poller checks each project about once a minute, so the default 90 second test timeout is too short.
+    // The poller checks each project every few seconds in this build, but the run that follows can take longer than the default 90 seconds.
     test.setTimeout(300_000);
     await signIn(page);
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
