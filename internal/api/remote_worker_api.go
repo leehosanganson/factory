@@ -690,6 +690,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	task := claim.Job.Request.WorkerTask()
+	if claim.WorkingNotes {
+		h.saveOpenNotes(r.Context(), claim.Job.Request.Repository)
+	}
 	if s, ok := store.(workingStore); ok && claim.WorkingNotes && claim.Job.Request.Note != "" {
 		path, err := s.WorkingNote(r.Context(), claim.Attempt, claim.Job.Request.Note)
 		switch {

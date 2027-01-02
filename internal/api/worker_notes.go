@@ -258,6 +258,7 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 		if req.Cursor == "" {
+			h.saveOpenNotes(ctx, req.Notebook)
 			files, err = h.notes.ReadyNoteFiles(ctx, req.Notebook)
 		}
 		if err == nil {

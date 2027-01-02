@@ -47,6 +47,8 @@ var notebookReadKinds = []string{
 type routedPages struct {
 	notes  restjobs.NoteStore
 	worker notebookBackend
+	// changed tells everyone who reads the notebook that one of its notes is new or changed.
+	changed func(notebook string)
 }
 
 // keepNotebooksIn sets where the server keeps notebooks: with the Workers, and in notes when it is not nil.
@@ -54,7 +56,7 @@ func (h *Handler) keepNotebooksIn(notes restjobs.NoteStore) {
 	h.backend = workerPages{h: h}
 	if notes != nil {
 		h.notes, h.live.refuse = notes, h.refuseInDatabase
-		h.backend = routedPages{notes: notes, worker: h.backend}
+		h.backend = routedPages{notes: notes, worker: h.backend, changed: func(notebook string) { h.threadEvents.notesChanged(notebook) }}
 	}
 	h.pages = h.backend
 	h.pictures = newPictureReader(h.backend.callNotebook)
@@ -83,7 +85,11 @@ func (p routedPages) callNotebook(ctx context.Context, kind, notebook string, ar
 	case len(homes) == 0:
 		return p.worker.callNotebook(ctx, kind, notebook, args)
 	case !homes[0].Copying:
-		return databasePages{p.notes}.callNotebook(ctx, kind, notebook, args)
+		data, err := databasePages{p.notes}.callNotebook(ctx, kind, notebook, args)
+		if err == nil && slices.Contains(notebookChangingKinds, kind) {
+			p.changed(notebook)
+		}
+		return data, err
 	case slices.Contains(notebookReadKinds, kind):
 		return p.worker.callNotebook(ctx, kind, notebook, args)
 	}

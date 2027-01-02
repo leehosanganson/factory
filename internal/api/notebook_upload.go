@@ -355,7 +355,9 @@ func (h *Handler) storeNoteFile(ctx context.Context, publish func(restjobs.NoteF
 			if err = h.config.FileStore.Put(ctx, pending.Key, bytes.NewReader(data), f.Size, f.SHA256); err != nil {
 				return "", fileUnavailable("added")
 			}
-			err = publish(pending)
+			if err = publish(pending); err == nil {
+				h.threadEvents.notesChanged(id.notebook)
+			}
 		}
 		if !errors.Is(err, restjobs.ErrNoteFileExists) {
 			return final, err

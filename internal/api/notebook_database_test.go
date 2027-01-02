@@ -977,3 +977,65 @@ func TestPostgresNewRepositoryAvoidsNotebookNames(t *testing.T) {
 		t.Fatal("names were given out without knowing the notebooks")
 	}
 }
+
+func TestPostgresDatabaseNotesSayWhenTheyChange(t *testing.T) {
+	s := newNoteServer(t)
+	_, sub := s.handler.threadEvents.subscribe(s.store)
+	news := func(what string, want ...string) {
+		t.Helper()
+		if got := sub.takeNotes(func(string) bool { return true }); !slices.Equal(got, want) {
+			t.Errorf("%s told of %q, want %q", what, got, want)
+		}
+	}
+	made := s.want(200, "", "PUT", planPage, `{"content":"one","base_hash":""}`)
+	news("a new note", "plan")
+	var saved struct{ Page struct{ Hash string } }
+	s.check(json.Unmarshal([]byte(made), &saved))
+	s.want(200, "", "GET", planPage, "")
+	news("a read")
+	s.want(200, "", "PUT", planPage, `{"content":"two","base_hash":"`+saved.Page.Hash+`"}`)
+	news("a save", "plan")
+	s.want(409, "page_changed", "PUT", planPage, `{"content":"three","base_hash":"`+saved.Page.Hash+`"}`)
+	news("a refused save")
+}
+
+// While the Workers are away, a note must not go to another notebook of the project, nor be refused for good.
+func TestPostgresNoteHomeWhileAWorkerIsAway(t *testing.T) {
+	s := newNoteServer(t)
+	s.handler.manager = s.store
+	person := s.handler.viewerOf(restserver.Principal{ID: "admin", Role: "operator"})
+	project := func(name, main string, folders ...string) {
+		t.Helper()
+		s.check(s.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+			id, err := tx.Create(ctx, name, "")
+			for _, folder := range folders {
+				err = errors.Join(err, tx.PlaceFolder(ctx, folder, id, folder == main))
+			}
+			return err
+		}))
+	}
+	project("Away", "garden", "garden")
+	project("Main away", "shed", "plan", "shed")
+	s.check(s.store.CreateNotebook(t.Context(), "older", "Older"))
+	s.check(s.store.CreateNotebook(t.Context(), "alone", "Alone"))
+	project("Code first", "code", "code", "older", "newer")
+	project("Only code away", "code-two", "code-two", "alone")
+	s.report("garden", "shed", "newer")
+	s.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
+		{Name: "code", State: "ready", Versioned: true}, {Name: "code-two", State: "ready", Versioned: true},
+	}})
+	home := func(folder, want string, unknown bool) {
+		t.Helper()
+		got, err := person.noteNotebook(t.Context(), folder)
+		if got != want || errors.Is(err, errProjectsUnavailable) != unknown {
+			t.Errorf("%s: %q, %v", folder, got, err)
+		}
+	}
+	home("garden", "garden", false)
+	home("plan", "shed", false)
+	s.handler.folders.now = func() time.Time { return time.Now().Add(2 * folderReportTTL) }
+	home("garden", "", true)
+	home("plan", "", true)
+	home("older", "", true)
+	home("alone", "alone", false)
+}

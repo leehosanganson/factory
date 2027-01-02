@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -371,5 +372,32 @@ func TestResultNote(t *testing.T) {
 		if got := resultNote(test.notes, test.files, "a"); got != test.want {
 			t.Errorf("%s: %+v, want %+v", name, got, test.want)
 		}
+	}
+}
+
+// The screen calls typed words saved as soon as the server has them, so the agent's copy must hold them too.
+func TestPostgresAgentGetsTheWordsOfAnOpenNote(t *testing.T) {
+	t.Run("", func(t *testing.T) { agentGetsTypedWords(t, false) })
+	t.Run("after a restart", func(t *testing.T) { agentGetsTypedWords(t, true) })
+}
+
+func agentGetsTypedWords(t *testing.T, restart bool) {
+	n := newNoteWork(t, syncPage)
+	n.w.h.live = n.x.handler.live // The Worker and the browser reach the same server.
+	page := n.x.open("alice")
+	if !restart {
+		n.x.streamFor("alice", page) // An open stream would keep the old server from closing.
+	}
+	n.ask("admin", "d1") // Asking saves the page; what follows is typed before a Worker takes the work.
+	length := len(syncPage)
+	n.x.mustStep("alice", page, 0, "first", fmt.Sprintf(`[%d,[0,"Typed just now."]]`, length))
+	n.saved(welcomePath, syncPage)
+	if restart {
+		n.restart() // Nobody has opened the page again.
+		n.w.h.live = n.x.handler.live
+	}
+	n.w.claim("d1")
+	if got := n.w.call("notes", 200, nil); !strings.Contains(string(got), base64.StdEncoding.EncodeToString([]byte(syncPage+"Typed just now."))) {
+		t.Fatalf("the agent's copy misses the typed words: %s", got)
 	}
 }

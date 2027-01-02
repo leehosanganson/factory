@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,6 +108,22 @@ func TestPostgresWorkerNotes(t *testing.T) {
 	}
 	call("notes", 200, nil)
 	change := restjobs.NoteChange{Actor: projectsfolder.ActorYou}
+	// Words typed in an open note count as saved on the screen, so the copy holds them.
+	_, err = s.CreateNote(ctx, "plan", welcomePath, "abc", change)
+	check(err)
+	x := newLiveHarness(t, "")
+	x.handler.keepNotebooksIn(s)
+	x.handler.live.store = s
+	h.live = x.handler.live
+	page := x.open("alice")
+	x.streamFor("alice", page)
+	x.mustStep("alice", page, 0, "first", `[3,[0," typed"]]`)
+	if got := call("notes", 200, nil); !bytes.Contains(got, []byte(base64.StdEncoding.EncodeToString([]byte("abc typed")))) {
+		t.Errorf("the copy misses the typed words: %s", got)
+	}
+	note, _, err := s.ReadNote(ctx, "plan", welcomePath)
+	check(err)
+	check(s.RemoveNote(ctx, note.NoteRef, note.Hash, change))
 	var saved []restjobs.Note
 	text := strings.Repeat("<", projectsfolder.MaxPageBytes)
 	for i := range 5 {

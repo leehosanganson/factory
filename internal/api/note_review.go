@@ -203,6 +203,7 @@ func (h *Handler) decideDatabaseResult(w http.ResponseWriter, r *http.Request, j
 			refresh, stop := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
 			defer stop()
 			h.live.refreshNotebook(refresh, h.pages, name)
+			h.threadEvents.notesChanged(name)
 		}
 		writeJSON(w, 200, receipt)
 	}

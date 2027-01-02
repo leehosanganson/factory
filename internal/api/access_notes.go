@@ -92,6 +92,15 @@ func (v viewer) noteNotebook(ctx context.Context, folder string) (string, error)
 	if slices.Contains(notebooks, main) {
 		return main, nil
 	}
+	if !v.h.folders.fresh() && !v.h.noWorkerYet(ctx) {
+		// A folder on a Worker that is away may be a better notebook, unless it is known to be something else.
+		known, _ := v.h.knownProjects()
+		if slices.ContainsFunc(folders, func(name string) bool {
+			return v.CanOpen(name) && !slices.Contains(notebooks, name) && !slices.ContainsFunc(known, func(p knownProject) bool { return p.alias == name && !p.notebook })
+		}) {
+			return "", errProjectsUnavailable
+		}
+	}
 	if len(notebooks) == 0 {
 		return "", handInRefused("this project has no place for notes yet")
 	}

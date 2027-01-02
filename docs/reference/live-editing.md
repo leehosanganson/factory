@@ -54,7 +54,7 @@ Snapshots repeat client-relevant values in `limits`: `max_step_bytes`, `max_page
 
 ## Checkpoints and recovery
 
-- **Checkpoint triggers:** 60 seconds idle after a step, 1 second after the last stream closes with no reconnect, or explicit `POST P/save` (called when leaving a changed page). Lists, search, and dated notes lag until checkpointed.
+- **Checkpoint triggers:** 60 seconds idle after a step, 1 second after the last stream closes with no reconnect, explicit `POST P/save` (called when leaving a changed page), or, for a notebook in the database, when an agent gets its copy of the notes. Lists, search, and dated notes lag until checkpointed.
 - **Worker outages:** Steps continue in memory while a Worker is unreachable; `saved` events resume once a checkpoint succeeds.
 - **SQLite / PostgreSQL restarts:** Every step, suggestion, comment, and delegation persists before acceptance. On restart, sessions resume with the same `epoch`, unsaved text, suggestions, and delegation tracking (new `seq` numbers trigger client `resync`). Persisted page state is pruned once saved, empty, and idle with no pending suggestions or delegations; comments persist independently. If persistence fails, writes return `503 notebook_unavailable`.
 - **Memory store restarts:** Nothing persists; restarts issue a new `epoch` and new page identities, causing open tabs to treat the page as removed while keeping text copyable.

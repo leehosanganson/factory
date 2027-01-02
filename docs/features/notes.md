@@ -12,7 +12,7 @@ Notebooks hold shared Markdown pages and pictures for a project. People edit liv
 | Review or act on an agent hand-off result | Submitter or admin who can open the notebook |
 
 - Restricted notebooks return `404` to users without access.
-- Live editing saves automatically (60 s idle, 1 s after the last tab leaves, or on leaving a changed page). Non-live pages use manual save and store unsaved text in tab storage (`factory-notebook-draft:*`).
+- Live editing saves automatically (60 s idle, 1 s after the last tab leaves, on leaving a changed page, or when an agent gets its copy of a database notebook). Non-live pages use manual save and store unsaved text in tab storage (`factory-notebook-draft:*`).
 - Live pages store no local draft; leaving with unaccepted typing can lose it. After >10 s offline, edits queue locally and never auto-send on reconnect (**Send**, **Review**, or **Discard**).
 - Page comments live in Factory's store, never in Markdown. Agents do not read or reply to them, and they trigger no Inbox alerts. Only an author can delete a message; deleting the first message deletes the thread.
 

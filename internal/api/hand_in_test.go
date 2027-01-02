@@ -432,23 +432,24 @@ func TestPostgresHandInOfAPrivateNotebook(t *testing.T) {
 		test.h.ServeAsDashboardSubmitter(w, r, restserver.Principal{ID: person, Role: "submitter"})
 		return w.Code, w.Body.String()
 	}
+	inside, shown := "/v1/folder/notebooks/"+private+"/pages", "/v1/threads/"+thread.Thread.ID+"/proof/"+files[claim.Job.ID][0].Key
 	for path, hers := range map[string]bool{
-		"/v1/folder/notebooks":                                         true,
-		"/v1/folder/notebooks/search?q=" + secret:                      true,
-		"/v1/folder/notebooks/plan/pages?links=true":                   false,
-		"/v1/folder/notebooks/" + private + "/pages?links=true":        true,
-		"/v1/folder/notebooks/" + private + "/pages/" + secret + ".md": true,
-		"/v1/project-groups":                                           true,
-		"/v1/assets?project=" + private:                                true,
-		"/v1/assets?project=plan":                                      true,
-		"/v1/assets?links=plan":                                        true,
-		"/v1/assets?ids=" + noteID:                                     true,
-		"/v1/assets?linked_from=" + noteID:                             true,
-		"/v1/assets/" + noteID:                                         true,
-		"/v1/threads":                                                  true,
-		"/v1/threads/" + thread.Thread.ID:                              true,
-		"/v1/threads/" + made[0].Thread.ID:                             true,
-		"/v1/threads/" + thread.Thread.ID + "/proof/" + files[claim.Job.ID][0].Key: true,
+		shown:                  true,
+		"/v1/folder/notebooks": true,
+		"/v1/folder/notebooks/search?q=" + secret:    true,
+		"/v1/folder/notebooks/plan/pages?links=true": false,
+		inside + "?links=true":                       true,
+		inside + "/" + secret + ".md":                true,
+		"/v1/project-groups":                         true,
+		"/v1/assets?project=" + private:              true,
+		"/v1/assets?project=plan":                    true,
+		"/v1/assets?links=plan":                      true,
+		"/v1/assets?ids=" + noteID:                   true,
+		"/v1/assets?linked_from=" + noteID:           true,
+		"/v1/assets/" + noteID:                       true,
+		"/v1/threads":                                true,
+		"/v1/threads/" + thread.Thread.ID:            true,
+		"/v1/threads/" + made[0].Thread.ID:           true,
 	} {
 		code, body := see("bob", path)
 		if strings.Contains(body, secret) || strings.Contains(body, private) || strings.Contains(body, "Our garden") || strings.Contains(body, "PNG") {

@@ -54,6 +54,8 @@ type NoteStore interface {
 	// ScanNotes returns current pages in notebook and path order. Text is nil from the first page beyond maxBytes.
 	ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error)
 	NoteID(ctx context.Context, notebook, path string) (string, error)
+	// UnsavedNotes lists the notes of a notebook with typed words that are kept, but not in the note itself yet.
+	UnsavedNotes(ctx context.Context, notebook string) ([]string, error)
 	// MovedNote is the ID of the note that a folder's page became when its notebook came to the database, whatever the
 	// note is called now. It is empty when there was none, or when that note is removed. The time of the move is the
 	// changed_us of the notebook's home, so the switch must set it and nothing may change it later.
