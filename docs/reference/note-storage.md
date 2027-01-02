@@ -20,7 +20,7 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 
 ## PostgreSQL notebooks
 
-Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. Factory cannot move existing folders yet.
+Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. An admin can [move an existing notebook](../guides/move-notebook.md) from a Worker.
 
 An admin or dashboard operator can check one folder without changing it: `GET /v1/folder/notebooks/{name}/move-check`. The report counts distinct note and picture paths (including removed ones), readable note versions including removals and direct edits, uploads and bytes, and gives read time, a checksum, skipped old versions and blockers. `skipped` and `other` each show up to 100 names of at most 1,100 bytes. `skipped_omitted` and `other_omitted` count the rest. Trust only complete reports without blockers. Each Controller runs one check at a time, up to 5 minutes and 20,000 entries.
 

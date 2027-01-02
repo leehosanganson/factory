@@ -4,12 +4,24 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
+
+// The commit alone does not identify the computer or its uncommitted files.
+func (s *PostgresStore) ImportOrigin(ctx context.Context, notebook string) (string, bool, error) {
+	var origin string
+	var undo bool
+	err := s.db.QueryRowContext(ctx, `SELECT worker_head,import_undoable FROM factory_notebook_homes WHERE notebook=$1 AND home='database'`, notebook).Scan(&origin, &undo)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	return origin, undo, err
+}
 
 func (s *PostgresStore) SwitchNotebookImport(ctx context.Context, notebook string, list projectsfolder.MoveList, keys map[int]string) error {
 	if err := checkMoveList(list); err != nil {
@@ -25,7 +37,11 @@ func (s *PostgresStore) SwitchNotebookImport(ctx context.Context, notebook strin
 		if err := compareImport(ctx, tx, notebook, list.Items, keys); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_notebook_homes SET home='database',state='ready',worker_head=$2,import_undoable=true,changed_us=(extract(epoch FROM clock_timestamp())*1000000)::bigint WHERE notebook=$1`, notebook, list.Head); err != nil {
+		origin := list.Head
+		if list.Fingerprint != "" {
+			origin += ":" + list.Fingerprint
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_notebook_homes SET home='database',state='ready',worker_head=$2,import_undoable=true,changed_us=(extract(epoch FROM clock_timestamp())*1000000)::bigint WHERE notebook=$1`, notebook, origin); err != nil {
 			return err
 		}
 		return moveJournals(ctx, tx, notebook, false)
@@ -199,7 +215,13 @@ func (s *PostgresStore) AbortNotebookImport(ctx context.Context, notebook string
 
 // The caller first checks the Worker head and fingerprint against the original inventory.
 func (s *PostgresStore) UndoNotebookImport(ctx context.Context, notebook string) ([]string, error) {
-	return s.returnNotebook(ctx, notebook, "undo")
+	for attempt := 0; ; attempt++ {
+		keys, err := s.returnNotebook(ctx, notebook, "undo")
+		var state interface{ SQLState() string }
+		if attempt >= 2 || !errors.As(err, &state) || state.SQLState() != "40P01" {
+			return keys, err
+		}
+	}
 }
 
 func (s *PostgresStore) returnNotebook(ctx context.Context, notebook, step string) ([]string, error) {

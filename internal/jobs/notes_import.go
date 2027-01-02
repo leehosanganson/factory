@@ -34,6 +34,13 @@ func checkImportJobs(ctx context.Context, tx *sql.Tx, notebook string) error {
 	if err != nil {
 		return err
 	}
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_live_delegations WHERE notebook=$1 AND status NOT IN ('done','failed','cancelled'))`, notebook).Scan(&active); err != nil {
+		return err
+	}
+	if active {
+		return errors.New(projectsfolder.MoveUnfinished)
+	}
 	if running {
 		return errors.New("An agent is working in this notebook. Move it when the agent is done.")
 	}

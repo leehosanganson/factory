@@ -50,17 +50,18 @@ type MoveItem struct {
 }
 
 type MoveList struct {
-	Head       string     `json:"head"`
-	Items      []MoveItem `json:"items"`
-	Pending    bool       `json:"pending,omitempty"`
-	More       bool       `json:"more"`
-	Verified   bool       `json:"verified,omitempty"`
-	Blockers   []string   `json:"blockers,omitempty"`
-	Unreadable []string   `json:"unreadable,omitempty"`
-	Skipped    []string   `json:"skipped,omitempty"`
-	Changed    []string   `json:"changed,omitempty"`
-	Other      []string   `json:"other,omitempty"`
-	Waiting    []string   `json:"waiting,omitempty"`
+	Fingerprint string     `json:"fingerprint,omitempty"`
+	Head        string     `json:"head"`
+	Items       []MoveItem `json:"items"`
+	Pending     bool       `json:"pending,omitempty"`
+	More        bool       `json:"more"`
+	Verified    bool       `json:"verified,omitempty"`
+	Blockers    []string   `json:"blockers,omitempty"`
+	Unreadable  []string   `json:"unreadable,omitempty"`
+	Skipped     []string   `json:"skipped,omitempty"`
+	Changed     []string   `json:"changed,omitempty"`
+	Other       []string   `json:"other,omitempty"`
+	Waiting     []string   `json:"waiting,omitempty"`
 }
 
 type MovePiece struct {
@@ -139,6 +140,9 @@ func (r *MoveReader) List(ctx context.Context, f *Folder, name string, q MoveReq
 			if !maps.EqualFunc(files, r.working, func(a, b MoveItem) bool { return a.SHA256 == b.SHA256 && a.Size == b.Size }) || r.check(ctx, f, name, q) != nil {
 				return MoveList{}, ErrPageChanged
 			}
+			if err := moveBlockers(ctx, r.dir, &page); err != nil {
+				return MoveList{}, err
+			}
 			page.Head, page.Verified = r.head, true
 			*r = MoveReader{}
 			return page, nil
@@ -147,6 +151,11 @@ func (r *MoveReader) List(ctx context.Context, f *Folder, name string, q MoveReq
 			*r = MoveReader{}
 			return page, nil
 		}
+		sum := sha256.New()
+		for _, path := range slices.Sorted(maps.Keys(files)) {
+			fmt.Fprintf(sum, "%s\x00%s\n", path, files[path].SHA256)
+		}
+		page.Fingerprint = fmt.Sprintf("%x", sum.Sum(nil))
 		r.working = files
 		r.addWorking(&page)
 		if len(r.items) > MaxMoveItems {
@@ -289,6 +298,35 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 		}
 		tracked[path] = fields[2]
 	}
+	if err := moveBlockers(ctx, dir, page); err != nil {
+		return err
+	}
+	headVersion, err := r.history(ctx, head)
+	if err != nil {
+		return err
+	}
+	// A combined diff omits a result inherited from one parent. Reconcile
+	// the flattened history with the pinned tree before adding outside edits.
+	last := make(map[string]MoveItem, len(tracked))
+	for path := range tracked {
+		last[path] = MoveItem{Removed: true}
+	}
+	for _, item := range r.items {
+		last[item.Path] = item
+	}
+	for _, path := range slices.Sorted(maps.Keys(last)) {
+		item := last[path]
+		id, present := tracked[path]
+		if present && (item.Removed || id != item.blob) || !present && !item.Removed {
+			r.items = append(r.items, MoveItem{Path: path, Commit: head, Version: headVersion, blob: id, Removed: !present})
+		}
+	}
+	r.head, r.tracked = head, tracked
+	r.scan = &moveScan{report: *page}
+	return nil
+}
+
+func moveBlockers(ctx context.Context, dir string, page *MoveList) error {
 	status, err := moveGit(ctx, dir, 4<<20, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z")
 	if err != nil {
 		return err
@@ -315,28 +353,6 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 	if len(page.Waiting) > 0 {
 		page.Blockers = append(page.Blockers, "Review the waiting changes first.")
 	}
-	headVersion, err := r.history(ctx, head)
-	if err != nil {
-		return err
-	}
-	// A combined diff omits a result inherited from one parent. Reconcile
-	// the flattened history with the pinned tree before adding outside edits.
-	last := make(map[string]MoveItem, len(tracked))
-	for path := range tracked {
-		last[path] = MoveItem{Removed: true}
-	}
-	for _, item := range r.items {
-		last[item.Path] = item
-	}
-	for _, path := range slices.Sorted(maps.Keys(last)) {
-		item := last[path]
-		id, present := tracked[path]
-		if present && (item.Removed || id != item.blob) || !present && !item.Removed {
-			r.items = append(r.items, MoveItem{Path: path, Commit: head, Version: headVersion, blob: id, Removed: !present})
-		}
-	}
-	r.head, r.tracked = head, tracked
-	r.scan = &moveScan{report: *page}
 	return nil
 }
 

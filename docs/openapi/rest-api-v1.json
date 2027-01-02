@@ -1022,6 +1022,51 @@
         }
       }
     },
+    "/v1/folder/notebooks/{name}/move": {
+      "get": {
+        "operationId": "notebookMoveStatus",
+        "summary": "Read the state of a notebook move (admin or dashboard operator only)",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Current state and last report since startup", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookMove"}}}},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed"},
+          "503": {"description": "Cannot read the notebook location"}
+        }
+      },
+      "post": {
+        "operationId": "moveNotebook",
+        "summary": "Move a Worker notebook to PostgreSQL (admin or dashboard operator only)",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "202": {"description": "Accepted; read GET move for the outcome", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookMove"}}}},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "409": {"description": "Busy, PostgreSQL unavailable or wrong home"},
+          "405": {"description": "Method not allowed"},
+          "503": {"description": "Cannot read the notebook location"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/move/undo": {
+      "post": {
+        "operationId": "undoNotebookMove",
+        "summary": "Return an unchanged notebook to its original Worker folder (admin or dashboard operator only)",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "202": {"description": "Accepted; read GET move for the outcome", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookMove"}}}},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "409": {"description": "Busy, PostgreSQL unavailable or wrong home"},
+          "405": {"description": "Method not allowed"},
+          "503": {"description": "Cannot read the notebook location"}
+        }
+      }
+    },
     "/v1/folder/notebooks/{name}/move-check": {
       "get": {
         "operationId": "checkNotebookMove",
@@ -5587,6 +5632,17 @@
       }
     },
     "schemas": {
+      "NotebookMove": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": {"type": "string", "enum": ["folder", "checking", "copying", "database", "undoing", "unknown"]},
+          "message": {"type": "string", "description": "Reason for refusal or warning about the old folder"},
+          "reviews": {"type": "array", "items": {"type": "string"}},
+          "changed": {"type": "array", "items": {"type": "string"}},
+          "unreadable": {"type": "array", "items": {"type": "string"}}
+        }
+      },
       "DashboardSession": {
         "type": "object",
         "description": "Browser dashboard only: GET /ui/session and successful sign-in. Unlinking an identity or removing a provider ends only sessions started through it. Each principal can have 10 live sessions; the next sign-in replaces its oldest. The overall limit is 1,000. Not a bearer-token REST route.",
