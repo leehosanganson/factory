@@ -1,6 +1,6 @@
 # Run a server from the binary
 
-Build Factory from source and start a server for one repository on your own computer. To host Factory for daily use, [Start with Factory](../features/start.md) is shorter. To keep this server running, continue with [systemd](rest-server-systemd.md).
+Build Factory from source and start a server for one repository on your own computer. To host Factory for daily use, [Start with Factory](start.md) is shorter. To keep this server running, continue with [systemd](rest-server-systemd.md).
 
 Agents get all rights of the account that runs the server. Use a separate account and a repository that you trust.
 

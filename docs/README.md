@@ -1,15 +1,15 @@
 # Documentation
 
-Find a page by what you want to do. New to Factory? Read [Start with Factory](features/start.md).
+Find a page by what you want to do. New to Factory? Read [Start with Factory](guides/start.md).
 
 ## Install
 
-- [Start with Factory](features/start.md): pick Docker, Kubernetes or NixOS.
-- [Docker Compose](features/docker-compose.md): install from two files, update, back up, restore.
-- [Kubernetes](features/kubernetes.md): install on a cluster, upgrade, back up, restore.
+- [Start with Factory](guides/start.md): pick Docker, Kubernetes or NixOS.
+- [Docker Compose](guides/docker-compose.md): install from two files, update, back up, restore.
+- [Kubernetes](guides/kubernetes.md): install on a cluster, upgrade, back up, restore.
 - [NixOS](guides/nixos-server.md): one machine with HTTPS and PostgreSQL, without Docker.
 - [`factory install`](guides/server-install.md): a separate Docker server, managed from the command line.
-- [Stack from a checkout](features/compose-local-control-plane.md): build, run and share Factory from its source.
+- [Stack from a checkout](guides/checkout-stack.md): build, run and share Factory from its source.
 - [Add a computer](guides/add-a-computer.md): let agents work on another computer.
 - [Agents on the Docker server](guides/docker-host-worker.md): run them outside containers.
 - [Host sandbox](guides/host-sandbox.md): turn it on for a Linux Worker.
@@ -28,8 +28,8 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [Note history](features/note-history.md): versions, restore, and results that clash.
 - [Notes and agents](features/agent-notes.md): hand over work, project memory, review a result.
 - [Dated notes](features/dated-notes.md): dates in a note, weekly digest, phone reminders.
-- [Tickets](features/thread-model.md): runs, tasks and waiting for other tickets.
-- [Comments](features/ticket-comments.md): mentions, steer notes and agent replies.
+- [Tickets](features/tickets.md): runs, tasks and waiting for other tickets.
+- [Comments](features/comments.md): mentions, steer notes and agent replies.
 - [Goals](features/goals.md): group tickets and plan them with an agent.
 - [Calendar](features/calendar.md): events, who sees them, and limits.
 - [Assets](features/assets.md): IDs, links, last change, weekly digest.

@@ -34,7 +34,7 @@ To let a coding agent look up and keep decisions, continue with [Project memory]
 | **All I can open** (default) | Everything you can open |
 | **One project** | The tickets, goals and notes of that project only, and no calendar, schedules or weekly summary |
 
-The server enforces both limits. To change them, disconnect the agent and connect it again. The tools of each kind of agent are in [Agent keys and tools](../reference/agent-keys.md).
+The server enforces both limits. To change them, disconnect the agent and connect it again. The tools of each kind of agent are in [Agent keys and tools](../reference/connected-agent-keys.md).
 
 An agent for one project never has admin rights, and it stops working when you lose the project. **Two gaps remain:**
 

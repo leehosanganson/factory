@@ -1,6 +1,6 @@
 # Install the web app
 
-Use a [shared Factory address](../features/compose-local-control-plane.md#share-factory-with-others) with HTTPS and a certificate the phone trusts. Loopback addresses such as `localhost` point to the phone itself.
+Use a [shared Factory address](share-factory.md) with HTTPS and a certificate the phone trusts. Loopback addresses such as `localhost` point to the phone itself.
 
 1. Open `https://<host>/ui/` on the phone. The computer's Notifications page offers a QR code containing this address, not credentials.
 2. Use the browser's install prompt if available. On iPhone or iPad choose **Share → Add to Home Screen** and launch from there; Safari requires this for alerts.

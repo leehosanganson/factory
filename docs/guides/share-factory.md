@@ -50,11 +50,11 @@ You need a server with a public address, Docker Compose 2.24.4 or later, a DNS `
    FACTORY_PUBLIC=1 make up SHARE=factory.example.com
    ```
 
-4. Open `https://factory.example.com/ui` and sign in. Turn on [two-step sign-in](../features/rest-web-ui.md#two-step-sign-in) under **Account**.
+4. Open `https://factory.example.com/ui` and sign in. Turn on [two-step sign-in](../features/sign-in.md#two-step-sign-in) under **Account**.
 
 `FACTORY_PUBLIC` takes only `0`, `1` or nothing. It stays in `.env`; add `FACTORY_PUBLIC=0` to share privately again. `FACTORY_ACME_EMAIL` is optional, for certificate notices. Public mode ignores `FACTORY_UI_PORT`.
 
-To offer Google or GitHub sign-in, see [sign-in providers](../features/rest-web-ui.md#sign-in-with-google-or-github). The client secret goes in a `0600` file in `.local/factory-runtime/controller/`, which the Controller sees as `/etc/factory/`. Run `docker compose restart controller` afterwards.
+To offer Google or GitHub sign-in, see [sign-in providers](team-sign-in.md). The client secret goes in a `0600` file in `.local/factory-runtime/controller/`, which the Controller sees as `/etc/factory/`. Run `docker compose restart controller` afterwards.
 
 ### What public mode protects
 

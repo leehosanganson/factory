@@ -1,6 +1,6 @@
 # Job lifecycle and future safeguards
 
-The [HTTP API](../openapi/rest-api-v1.json), [server operations](../reference/server-health.md) and [Worker protocol](../reference/worker.md) describe the running system. A [ticket](../features/thread-model.md) can exist without a Job. A Job records one run, not approval of its result.
+The [HTTP API](../openapi/rest-api-v1.json), [server operations](../reference/server-health.md) and [Worker protocol](../reference/worker.md) describe the running system. A [ticket](../features/tickets.md) can exist without a Job. A Job records one run, not approval of its result.
 
 A successful agent exit alone does not establish success. When the saved policy requires publication, the Worker must report a matching pull or merge request. Other runs can return a download, a change to review in a projects folder, a note suggestion or a reply. Publishing a change is not merging it.
 

@@ -28,7 +28,7 @@ See [who can merge and each answer](ticket-api.md#merge). For [HTTP API](../open
 ## Update or send back
 
 - **Update** can bring the base branch into an open GitHub pull request when both changed a file but GitHub reports no conflict. Only an eligible ticket holder with a supporting Worker can start it. Opening the ticket never does. No comparison is not proof that the base stayed put.
-- On `409 behind`, refresh and update, or use GitHub if unavailable. Review the new result before approval. A new commit may need a fresh [paired check](../features/thread-model.md#build-and-check-on-one-ticket). A failed update can leave the earlier publication eligible.
+- On `409 behind`, refresh and update, or use GitHub if unavailable. Review the new result before approval. A new commit may need a fresh [paired check](ticket-build-check.md). A failed update can leave the earlier publication eligible.
 - A correction continues from the review branch including later commits. A closed, merged, unreadable or unexpectedly changed review can stop it. Check access and Worker version before starting over.
 
 ## Delivery problems

@@ -1,6 +1,6 @@
 # Kubernetes with a Worker on another machine
 
-Agents then run on that machine, not in the cluster, and can reach whatever it reaches, your home network included. On Linux, confine them with the [host sandbox](../features/rest-worker.md#host-sandbox).
+Agents then run on that machine, not in the cluster, and can reach whatever it reaches, your home network included. On Linux, confine them with the [host sandbox](../reference/host-sandbox.md).
 
 **If a Worker already runs in the cluster, let its work finish and [back up](kubernetes-backup.md#back-up) first.** Projects and conversations do not move to the other machine, and Flux or Argo CD can delete the old Worker and its `worker-data` volume as soon as they apply the change.
 

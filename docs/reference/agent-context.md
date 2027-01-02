@@ -6,11 +6,11 @@ What an agent on a ticket reads, and the notes and tickets it can make.
 
 | Source | Run | Reply to a mention |
 | --- | --- | --- |
-| [Its role and instructions](../features/rest-worker.md#what-an-agent-is-told) | Yes | Yes |
+| [Its role and instructions](managed-agents.md#what-an-agent-is-told) | Yes | Yes |
 | The ticket's task | Yes | Full text only if the person who asked can change the ticket; otherwise the title |
 | Comments that no run has read yet | Yes | — |
 | Recent comments and finished replies | — | Yes, with the last run's answer |
-| [Notes and finished tickets of the project](../features/notebooks.md#notes-for-the-projects-agents) | Yes | Yes |
+| [Notes and finished tickets of the project](../features/agent-notes.md#project-memory-for-agents) | Yes | Yes |
 | Project files | The ticket's working copy | A temporary copy, with the ticket's earlier work if that is on the same Worker and no run is active |
 
 Notebook runs get no ticket comments. A Worker that is too old for reply copies gives the agent no files, notes or tools; there only Pi and Claude Code can reply.
@@ -36,7 +36,7 @@ The prompt says how many comments were left out. An ordinary comment that is lef
 
 An agent can make notes and tickets when you ask for them in a run or a comment. It acts with the rights of the person who started the run or wrote the comment, as they are when the agent is done.
 
-Requirements: PostgreSQL, an up-to-date [Worker](../features/rest-worker.md#new-notes-and-tickets), and Claude, Codex, Gemini, OpenCode or Pi.
+Requirements: PostgreSQL, an up-to-date [Worker](agent-results.md#new-notes-and-tickets), and Claude, Codex, Gemini, OpenCode or Pi.
 
 | Limit for one run | Value |
 | --- | --- |

@@ -28,20 +28,7 @@ var limits = map[string]int{
 
 // ceilings holds the pages that were too long when the limits came. Never add a page or raise a number: split or
 // shorten the page instead. A page that became shorter takes its number down with it, by slack words at most.
-var ceilings = map[string]int{
-	"docs/features/compose-local-control-plane.md": 4263,
-	"docs/features/desktop-client.md":              1831,
-	"docs/features/docker-compose.md":              829,
-	"docs/features/kubernetes.md":                  2685,
-	"docs/features/start.md":                       821,
-	"docs/features/thread-model.md":                3068,
-	"docs/features/ticket-comments.md":             5148,
-	"docs/guides/compose-backup-restore.md":        1532,
-	"docs/guides/connected-agents.md":              2986,
-	"docs/guides/desktop-launcher.md":              2561,
-	"docs/guides/nixos-server.md":                  1857,
-	"docs/guides/server-install.md":                2021,
-}
+var ceilings = map[string]int{}
 
 const slack = 50
 

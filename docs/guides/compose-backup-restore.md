@@ -8,7 +8,7 @@ Run these commands in the Factory checkout with Docker and `make`.
 | `factory install` | [factory server backup](server-install.md#back-up-and-restore). Backups are not interchangeable |
 | Downloaded Compose file | [Docker Compose](docker-compose.md#back-up) |
 | Kubernetes, NixOS | [Kubernetes](kubernetes-backup.md), [NixOS](nixos-backup.md) |
-| SQLite server | [SQLite commands](../features/rest-server-operations.md#backup-and-restore) |
+| SQLite server | [SQLite commands](sqlite-backup.md) |
 | `factory start` | No command yet |
 
 **Unencrypted: includes passwords, saved AI keys, their unlocking secret and all team data.** Only you can read the file. Factory rejects destinations writable by others. Protect every copy; encrypt off-site backups.

@@ -4,8 +4,8 @@ One agent builds and another checks the result against the ticket's success crit
 
 ## Requirements
 
-- A server with PostgreSQL and [separate Workers](../features/rest-worker.md).
-- A ticket that is open, idle and not waiting for another ticket, with at least one success criterion and no [tasks](tickets.md#tasks).
+- A server with PostgreSQL and [separate Workers](worker.md).
+- A ticket that is open, idle and not waiting for another ticket, with at least one success criterion and no [tasks](ticket-assignment.md#tasks).
 - Two different agents. They may be on different Workers only when the change is published; unpublished files stay on the computer that made them.
 
 ## Start
@@ -48,7 +48,7 @@ Approval needs a passing check of the current criteria and, for a published chan
 
 ## Change a step
 
-`PUT /v1/threads/{id}/agent` changes the pair. Send [`shown`](tickets.md#assign) with the assignment you last read.
+`PUT /v1/threads/{id}/agent` changes the pair. Send [`shown`](ticket-assignment.md#assign) with the assignment you last read.
 
 | Body | Result |
 | --- | --- |

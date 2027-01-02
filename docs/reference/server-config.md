@@ -1,6 +1,6 @@
 # Server configuration
 
-The JSON file of `factory server --config <absolute path>`, for an operator who runs the binary without an installer. [Docker Compose](../features/docker-compose.md), [Kubernetes](../features/kubernetes.md) and [NixOS](../guides/nixos-server.md) write this file for you.
+The JSON file of `factory server --config <absolute path>`, for an operator who runs the binary without an installer. [Docker Compose](../guides/docker-compose.md), [Kubernetes](../guides/kubernetes.md) and [NixOS](../guides/nixos-server.md) write this file for you.
 
 ## Example
 

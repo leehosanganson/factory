@@ -1,6 +1,6 @@
 # Run agents on the Docker server
 
-Replace the container Worker of a [Docker Compose server](../features/docker-compose.md) with one that runs directly on the same Linux computer and uses its installed programs.
+Replace the container Worker of a [Docker Compose server](docker-compose.md) with one that runs directly on the same Linux computer and uses its installed programs.
 
 You need systemd user services, bubblewrap, access to Docker Compose and a supported agent on your PATH. Update Docker Engine to 28 or later first: older versions may let your network reach the Worker port. Read the [host sandbox limits and sign-in rules](../reference/host-sandbox.md).
 

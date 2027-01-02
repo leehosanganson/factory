@@ -19,7 +19,7 @@ Both have the same agents. Factory sets up Claude Code unless you choose others 
 | OpenCode | 1.19.6 |
 | Pi | 1.12.0 |
 
-There is no Go, Python, C compiler or Make. A project that needs them needs [your own image](../../docs/features/compose-local-control-plane.md#run-agents-in-a-sandbox) or the [Linux Worker](../linux/README.md).
+There is no Go, Python, C compiler or Make. A project that needs them needs [your own image](../../docs/guides/checkout-sandbox.md) or the [Linux Worker](../linux/README.md).
 
 The images run as user 65532. In the Docker setup, `factory-worker` starts as root to find Docker, and then becomes the user you set as `FACTORY_UID`.
 
@@ -34,6 +34,6 @@ The Worker itself holds the Docker socket. Whoever controls the Worker controls 
 ## Set it up
 
 1. Install [Docker Engine](https://docs.docker.com/engine/install/) with its Compose plugin.
-2. Follow [Start with Factory, Docker](../../docs/features/start.md#docker). It starts the server and this Worker together.
+2. Follow [Start with Factory, Docker](../../docs/guides/start.md#docker). It starts the server and this Worker together.
 
-More: [Docker Compose guide](../../docs/features/docker-compose.md), [how the sandbox works](../../docs/reference/docker-sandbox.md).
+More: [Docker Compose guide](../../docs/guides/docker-compose.md), [how the sandbox works](../../docs/reference/docker-sandbox.md).

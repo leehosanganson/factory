@@ -5,15 +5,15 @@ Connect another computer whose agents take tickets from your server. Connect onl
 | Server | Worker options |
 | --- | --- |
 | Docker Compose | [Replace the container Worker on this Linux computer](docker-host-worker.md). No external Worker port by default |
-| Kubernetes | Replace the cluster Worker. **Finish work and [back up](../features/kubernetes.md#back-up) first**: switching can delete its files. Nothing migrates automatically |
+| Kubernetes | Replace the cluster Worker. **Finish work and [back up](kubernetes-backup.md#back-up) first**: switching can delete its files. Nothing migrates automatically |
 | NixOS | Replace the local Worker or add another |
 
 ## Another computer
 
 Use an ordinary account with Git and at least one [supported agent](../../workers/README.md) on PATH.
 
-1. Enable external Workers on [Kubernetes](../features/kubernetes.md#run-the-worker-on-another-machine) or [NixOS](nixos-server.md#run-the-worker-on-another-machine).
-2. For private TLS, [trust the root certificate](../features/compose-local-control-plane.md#trust-the-certificate) on the Worker or use the [certificate fingerprint](../reference/worker-keys.md) with join. For NixOS or nix-darwin, continue with the [Worker module](nix-worker.md) instead.
+1. Enable external Workers on [Kubernetes](kubernetes-worker.md) or [NixOS](nixos-worker.md).
+2. For private TLS, [trust the root certificate](share-factory.md#trust-the-certificate) on the Worker or use the [certificate fingerprint](../reference/worker-keys.md) with join. For NixOS or nix-darwin, continue with the [Worker module](nix-worker.md) instead.
 3. On Linux, [prepare the sandbox](host-sandbox.md). On a Mac, [check account access](#on-a-mac). Build with Go 1.26.12 or later:
 
 ```sh

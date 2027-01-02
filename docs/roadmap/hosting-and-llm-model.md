@@ -16,7 +16,7 @@ Self-hosting comes first. This is a proposal for hosting independent customers o
 
 ### Self-hosted (open source, today's shape)
 
-An operator runs a stack for a trusted group. See the installation guides for [Compose](../features/docker-compose.md), [Kubernetes](../features/kubernetes.md) and [NixOS](../guides/nixos-server.md). [Workers](../reference/worker.md) can run on other computers.
+An operator runs a stack for a trusted group. See the installation guides for [Compose](../guides/docker-compose.md), [Kubernetes](../guides/kubernetes.md) and [NixOS](../guides/nixos-server.md). [Workers](../reference/worker.md) can run on other computers.
 
 The operator owns the machine, the secrets, the repositories, the LLM accounts, and the backups.
 

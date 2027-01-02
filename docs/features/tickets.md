@@ -25,7 +25,7 @@ The latest run decides the status. A successful run that waits for review is `do
 | Start work with a comment | Yes | Yes | Only as creator or owner | No |
 | Send a note to a running agent, or stop it with one | Every run | Runs they started | Only as creator or owner | No |
 
-People without project access get 404. Assignment gives no access to other tickets or projects. Access to the details of each run: [Who can use a Thread](rest-server-operations.md#who-can-use-a-thread).
+People without project access get 404. Assignment gives no access to other tickets or projects. Access to the details of each run: [Who can use a Thread](../reference/ticket-api.md#permissions).
 
 ## Assign an agent
 
@@ -65,4 +65,4 @@ A ticket can hold up to 30 ordered tasks, each for one person or nobody. A ticke
 
 **Known gaps:** tasks exist only in the API and the agent tools, not in the web app. An agent cannot be given one, and a ticket cannot have both tasks and a build and check.
 
-Routes, limits and error codes: [Tickets API](../reference/tickets.md).
+Routes, limits and error codes: [Tickets API](../reference/ticket-assignment.md).

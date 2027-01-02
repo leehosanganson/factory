@@ -31,7 +31,7 @@ One operator (admin) manages the web app. [Setup-directory](../reference/web-acc
 | Server | 50 pending; 200 unexpired including used and revoked admin links (`409 invite_limit`). Revoked member links disappear immediately |
 
 - Disabling member invites permanently cancels all open member links.
-- Send the link privately from a [shared address](compose-local-control-plane.md#share-factory-with-others). Anyone with it can see team, inviter and invite names and join once by password or [provider](../guides/team-sign-in.md). No two-step enrollment on joining.
+- Send the link privately from a [shared address](../guides/share-factory.md). Anyone with it can see team, inviter and invite names and join once by password or [provider](../guides/team-sign-in.md). No two-step enrollment on joining.
 - Accepting replaces the browser session. Invalid input leaves the invite usable; invalid links reveal no names (`404 invite_invalid`). See [account limits](../reference/web-accounts.md).
 
 ## Who acts next

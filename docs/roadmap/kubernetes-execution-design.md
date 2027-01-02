@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This is a proposal for running each job in a new Pod. It is not the [Kubernetes installation](../features/kubernetes.md), which already runs Factory on a cluster. The server rejects `execution.mode: kubernetes`; the [Docker sandbox](../reference/docker-sandbox.md) is a different execution path.
+This is a proposal for running each job in a new Pod. It is not the [Kubernetes installation](../guides/kubernetes.md), which already runs Factory on a cluster. The server rejects `execution.mode: kubernetes`; the [Docker sandbox](../reference/docker-sandbox.md) is a different execution path.
 
 The first deployment shape is an operator-managed Kustomize base with explicit environment overlays. Execution images are immutable digest references. Each job's workflow execution and its later verification execution use separate, short-lived pods. Both pods must run under an explicitly configured gVisor- or Kata-backed `RuntimeClass`. If the class is missing, unusable, or rejected, the job fails closed; there is no ordinary-container fallback. The worker remains the trusted coordinator, retains provider credentials, and mediates a Pi-specific model gateway. Workflow and verifier pods receive no provider, Factory API, database, or model-provider credential.
 

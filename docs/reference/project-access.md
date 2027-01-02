@@ -40,7 +40,7 @@ Opening a project again and removing a member always work. To add a limit:
 | --- | --- |
 | In the Docker sandbox, the default of `factory install` and of a new `make up` stack | Not reachable. The agent gets copies of its own project, its task and earlier runs of the ticket, and only the AI service's network |
 | Directly in the Worker: `--sandbox off`, a native Worker, NixOS without a sandbox | All on that Worker, with their `.env` files |
-| In the [host sandbox](../features/rest-worker.md#host-sandbox) | Not through files, but the whole network is open. While such a Worker is connected, no project can be limited |
+| In the [host sandbox](host-sandbox.md) | Not through files, but the whole network is open. While such a Worker is connected, no project can be limited |
 | On Kubernetes | All, with the agent logins, the AI key and the Worker's secret |
 
 Factory gives runs of a limited project only to Workers that report the sandbox. **It cannot check the report**, so run Workers only on machines you trust.
@@ -75,4 +75,4 @@ The routes belong to the dashboard session; an API token gets `404`. A change se
 | `GET`, `POST /ui/api/v1/project-groups` | List; make one from `name`, `picture` and `folder` |
 | `PUT`, `DELETE /ui/api/v1/project-groups/{id}` | Change name, picture or main folder; delete |
 | `PUT /ui/api/v1/project-folders/{alias}` | Move a folder |
-| `…/canvas` under either address | [Card places on the canvas](../features/rest-server-operations.md#places-on-a-projects-canvas) |
+| `…/canvas` under either address | [Card places on the canvas](asset-api.md#places-on-a-canvas) |

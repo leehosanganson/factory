@@ -22,11 +22,11 @@ To see your versions, run for example `claude --version` and `git --version` as 
 
 A separate user, as nix-darwin makes, keeps your home folder out of reach. To give each job a container, the Mac can [use Docker on a Linux computer](../../docs/guides/nix-worker.md#docker-access). The agents then run there and not on the Mac.
 
-You cannot [limit a project to some people](../../docs/guides/server-install.md#limiting-who-can-open-a-project) while this Worker is connected, because that needs the Docker sandbox on every Worker.
+You cannot [limit a project to some people](../../docs/reference/project-access.md) while this Worker is connected, because that needs the Docker sandbox on every Worker.
 
 ## Set it up
 
 1. Install `git` and at least one agent.
-2. Let the Mac in on your server. This works with a [Kubernetes](../../docs/features/kubernetes.md#run-the-worker-on-another-machine) or [NixOS](../../docs/guides/nixos-server.md#run-the-worker-on-another-machine) server, and not yet with the Docker one.
+2. Let the Mac in on your server. This works with a [Kubernetes](../../docs/guides/kubernetes-worker.md) or [NixOS](../../docs/guides/nixos-worker.md) server, and not yet with the Docker one.
 3. Follow [Another computer](../../docs/guides/add-a-computer.md#another-computer), or [Mac mini with nix-darwin](../../docs/guides/nix-worker.md#configure).
 4. Look for the Mac in **Settings → Compute**.

@@ -7,7 +7,7 @@ Keep a private backup of `web-passwords.json` and the separate model key before 
 | Setting | Rule |
 | --- | --- |
 | `web_ui.setup_directory` | Stores accounts, [invites](../features/people.md) and sign-in policy. No public password reset |
-| `FACTORY_SIGN_IN` | Server and [two-file install](../features/docker-compose.md): `required`. [Checkout stack](../features/compose-local-control-plane.md): `off` requests automatic operator access through the local proxy. Only trust this on a private machine |
+| `FACTORY_SIGN_IN` | Server and [two-file install](../guides/docker-compose.md): `required`. [Checkout stack](../guides/checkout-stack.md): `off` requests automatic operator access through the local proxy. Only trust this on a private machine |
 | Local access | Requires the known proxy, localhost and loopback `FACTORY_UI_BIND`. A shared `FACTORY_UI_HOSTNAME` or Docker Desktop detection blocks automatic access. Same-origin and CSRF checks still apply |
 | `required` locally | First local caller through that proxy can claim `/ui/setup` without a token. Includes other local users, programs and potentially containers on Docker Desktop. Protect legacy `setup-token` files: they allow remote setup |
 | Shared server | Set `FACTORY_ADMIN_USERNAME` with `FACTORY_ADMIN_PASSWORD_FILE` (absolute; mount a Secret on Kubernetes). For local use only, plaintext `FACTORY_ADMIN_PASSWORD` instead, never both. Public mode (`FACTORY_PUBLIC=1`) requires the file. Only creates, never replaces |

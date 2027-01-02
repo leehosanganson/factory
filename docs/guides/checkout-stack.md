@@ -77,4 +77,4 @@ Set `FACTORY_UI_PORT` for another port, and `COMPOSE_PROJECT_NAME` to run a seco
 
 The Worker mounts `FACTORY_PROJECTS_DIR` read-write, by default `projects` in the runtime directory. Create a folder of your own before you start: Compose does not. `FACTORY_PROJECTS_DISPLAY` is the path that people see.
 
-**Without the sandbox, a job can read and change every project in that folder**, ignored files such as `.env` included. Factory does not publish files that look secret, but that does not keep projects apart. Containers are not a sandbox for untrusted tasks. See [the Worker's projects folder](../features/rest-worker.md#projects-folder).
+**Without the sandbox, a job can read and change every project in that folder**, ignored files such as `.env` included. Factory does not publish files that look secret, but that does not keep projects apart. Containers are not a sandbox for untrusted tasks. See [the Worker's projects folder](../reference/worker-config.md#projects-folder).

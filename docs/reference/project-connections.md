@@ -1,6 +1,6 @@
 # Project connections
 
-The operator manages code sources and project checks. Decide [who can open a project](../guides/server-install.md#limiting-who-can-open-a-project) before connecting it: Factory uses shared credentials, not each reader's permissions on the host.
+The operator manages code sources and project checks. Decide [who can open a project](project-access.md) before connecting it: Factory uses shared credentials, not each reader's permissions on the host.
 
 | Source | Result |
 | --- | --- |

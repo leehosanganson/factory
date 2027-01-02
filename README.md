@@ -80,7 +80,7 @@ Open Factory in your browser or [install it as an app](docs/guides/phone.md). It
 
 ## Try it
 
-You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes. If a command fails, for example because there is already a folder `factory`, the rest does not run. Run them as an ordinary user: as root, [change two numbers first](docs/features/start.md#docker).
+You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes. If a command fails, for example because there is already a folder `factory`, the rest does not run. Run them as an ordinary user: as root, [change two numbers first](docs/guides/start.md#docker).
 
 ```sh
 mkdir factory && cd factory &&
@@ -98,12 +98,12 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.
 
-**Ready to keep it?** [Start with Factory](docs/features/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. [Workers](workers/README.md) compares where your agents can run: the system, sandbox, agents and tools of each. Each setup also has its own full guide:
+**Ready to keep it?** [Start with Factory](docs/guides/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. [Workers](workers/README.md) compares where your agents can run: the system, sandbox, agents and tools of each. Each setup also has its own full guide:
 
 | Where | Guide |
 | --- | --- |
-| A server with Docker, under your own name | [Docker Compose](docs/features/docker-compose.md) |
-| A Kubernetes cluster | [Kubernetes](docs/features/kubernetes.md) |
+| A server with Docker, under your own name | [Docker Compose](docs/guides/docker-compose.md) |
+| A Kubernetes cluster | [Kubernetes](docs/guides/kubernetes.md) |
 | A NixOS machine, without Docker | [NixOS](docs/guides/nixos-server.md) |
 | Agents on another computer, such as a Mac mini | [Add a computer](docs/guides/add-a-computer.md) |
 
@@ -111,7 +111,7 @@ Does your team already run Factory? Ask for an invite link. Your team can also s
 
 ## Questions
 
-**Is it ready for daily use?** Factory is young and changes often, and there is no numbered release yet. The commands above run the newest build, `dev`. For one that changes only once a day, set `FACTORY_VERSION=nightly` in `.env`. [Back up](docs/features/docker-compose.md#back-up) anything important.
+**Is it ready for daily use?** Factory is young and changes often, and there is no numbered release yet. The commands above run the newest build, `dev`. For one that changes only once a day, set `FACTORY_VERSION=nightly` in `.env`. [Back up](docs/guides/docker-compose.md#back-up) anything important.
 
 **Where does my data go?** Your server stores your projects. The computer running an agent gets a copy of the work. The agent sends task details to the AI service you chose.
 

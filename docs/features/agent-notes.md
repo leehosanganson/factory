@@ -13,7 +13,7 @@ For PostgreSQL notes, any connected updated Worker that can run the agent can ta
 
 ## Project memory for agents
 
-Every run on a project folder (code, GitHub/Git link, or notebook) — including scheduled runs, follow-ups, and [mentioned agent replies](ticket-comments.md#agent-replies) — automatically receives a read-only copy of the project's other notebooks and finished tickets. Custom command adapters and outdated Workers do not receive it.
+Every run on a project folder (code, GitHub/Git link, or notebook) — including scheduled runs, follow-ups, and [mentioned agent replies](comments.md#agent-replies) — automatically receives a read-only copy of the project's other notebooks and finished tickets. Custom command adapters and outdated Workers do not receive it.
 
 **Access boundary:** Factory includes a notebook or finished ticket only when **everyone** who can open the ticket's folder can also open that notebook or ticket. Access is re-checked when the run starts and whenever a Worker fetches database pages or pictures. For callers who can see only a ticket's title and answer, only those fields are included.
 

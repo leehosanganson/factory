@@ -41,7 +41,7 @@ Exact states and API: [Live notes](../reference/live-steer.md).
 
 ## Mentions
 
-`@` names a person, an agent or an [asset of the project](rest-web-ui.md#asset-ids). Factory keeps the first ten matches. Unknown or ambiguous names, and people without access, stay plain text. A mention never grants access.
+`@` names a person, an agent or an [asset of the project](assets.md#asset-ids). Factory keeps the first ten matches. Unknown or ambiguous names, and people without access, stay plain text. A mention never grants access.
 
 ## Agent replies
 

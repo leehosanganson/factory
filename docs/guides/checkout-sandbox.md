@@ -1,6 +1,6 @@
 # Run agents in a sandbox
 
-How a [stack from a checkout](checkout-stack.md) runs each job's agent in its own Docker container. See [Docker sandbox](../features/docker-sandbox-execution.md) for how it isolates a run.
+How a [stack from a checkout](checkout-stack.md) runs each job's agent in its own Docker container. See [Docker sandbox](../reference/docker-sandbox.md) for how it isolates a run.
 
 The container sees only a copy of the job's files, has a read-only root filesystem, and reaches no network but the model gateway. The gateway holds the API keys, so the agent never sees them.
 
@@ -21,7 +21,7 @@ Run `make up SANDBOX=on` to enable the sandbox or `make up SANDBOX=off` to run a
 
 Agents use the API key saved under **Users → Agents → Model**. Your Claude Code login file is not used in the sandbox. Gemini CLI takes only an API key there, not Google sign-in or Vertex AI.
 
-The Worker can pass an agent's own login, such as `CLAUDE_CODE_OAUTH_TOKEN`, as an [operator login](../features/docker-sandbox-execution.md#operator-login). **The job's code can then read it**, so use that only with repositories you trust.
+The Worker can pass an agent's own login, such as `CLAUDE_CODE_OAUTH_TOKEN`, as an [operator login](sandbox-login.md). **The job's code can then read it**, so use that only with repositories you trust.
 
 ## Use your own image
 

@@ -37,7 +37,7 @@ You need a NixOS flake whose nixpkgs has `pkgs.pi-coding-agent`, and free TCP po
 ```
 
 4. Make `hostName` resolve to the machine. It must be a lowercase DNS name, not `localhost` or an IP address.
-5. Give Pi a provider key, such as `ANTHROPIC_API_KEY`, in the [Worker environment file](nix-worker.md#secrets).
+5. Give Pi a provider key, such as `ANTHROPIC_API_KEY`, in the [Worker environment file](nix-worker.md#configure).
 6. Run `sudo nixos-rebuild switch --flake .#your-machine`.
 7. Open `https://factory.home.arpa/ui/` and sign in as `admin`. Changing the password file later does not reset the account.
 8. On the Board, select **Use Pi**, which checks the program.
@@ -62,12 +62,12 @@ The name `local` is reserved for the first checkout. Worker state, with the `loc
 
 | Sandbox | Setting | Limits |
 | --- | --- | --- |
-| [Host sandbox](nix-worker.md#agents-without-docker) | `services.factory-worker.instances.local.settings.host_sandbox.enabled = true;` | Confines files to the job, not the network |
-| Docker | `settings.sandbox`, as in the [NixOS Worker example](nix-worker.md#nixos-server) | Needs a Docker host, an agent image and a model gateway. **Access to this machine's Docker socket is root access here** |
+| [Host sandbox](../reference/host-sandbox.md) | `services.factory-worker.instances.local.settings.host_sandbox.enabled = true;` | Confines files to the job, not the network |
+| Docker | `settings.sandbox`, as in the [NixOS Worker example](../reference/docker-sandbox.md#worker-settings) | Needs a Docker host, an agent image and a model gateway. **Access to this machine's Docker socket is root access here** |
 
 ### Claude Code instead of Pi
 
-Add this module, rebuild, put the Claude login in the [Worker environment file](nix-worker.md#secrets), restart `factory-worker-local` and activate Claude Code in **Users**. `lib.mkForce` removes the Pi profile.
+Add this module, rebuild, put the Claude login in the [Worker environment file](nix-worker.md#configure), restart `factory-worker-local` and activate Claude Code in **Users**. `lib.mkForce` removes the Pi profile.
 
 ```nix
 { config, lib, pkgs, ... }: {
@@ -91,7 +91,7 @@ Startup errors are in `journalctl -u factory-controller -u factory-ui -u factory
 | Controller | Listens on `127.0.0.1:997`; an nftables rule lets only `factory-ui` forward client addresses, also with the firewall off |
 | Private work copies | Removed 7 days after the ticket closes. Set `FACTORY_WORK_COPY_DAYS`, 1 to 365, in the `factory-controller` service environment |
 | PostgreSQL | Local socket with peer authentication, which must stay the NixOS default. If its first setup fails, fix the cause and run `sudo systemctl start postgresql-setup factory-controller factory-worker-local` |
-| Own database | `services.factory-server.databaseURLFile`, a private file with the [PostgreSQL URL](../features/rest-server-config.md) |
+| Own database | `services.factory-server.databaseURLFile`, a private file with the [PostgreSQL URL](../reference/server-storage.md#database) |
 | Generated secrets | In `/var/lib/factory-secrets`, root only. Missing or empty files are not made again: [restore them](nixos-backup.md#restore) |
 
 **Never discard `model-key-secret`:** saved AI keys and two-step sign-in depend on it.

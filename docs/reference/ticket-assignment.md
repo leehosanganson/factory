@@ -1,10 +1,10 @@
-# Tickets API
+# Create and assign tickets
 
-Rules that the [OpenAPI file](../openapi/rest-api-v1.json) does not make obvious. [Tickets and runs](../features/tickets.md) has the behaviour and permissions.
+Requests that create a ticket, give it to someone, or split it into tasks, and their error codes. [Ticket API](ticket-api.md) has states, permissions and merge.
 
 ## Create
 
-`POST /v1/threads` creates a ticket and starts its first run. With `"start": false` it starts nothing and returns `"job": null`.
+`POST /v1/threads` creates a ticket, starts its first run and answers 202. With `"start": false` it starts nothing and returns `"job": null`.
 
 | Field with `"start": false` | Rule |
 | --- | --- |
@@ -14,9 +14,13 @@ Rules that the [OpenAPI file](../openapi/rest-api-v1.json) does not make obvious
 | `backlog` | `true` keeps the ticket out of Todo |
 | Non-empty `agent`, or any `sources` or `web_research` | 400 `invalid_request` |
 
+Send an `Idempotency-Key` of at most 256 bytes: the same key and body return the first result, another body gets 409 `idempotency_conflict`.
+
 `owner` and `backlog` are refused when a run starts. A ticket leaves the backlog when work starts.
 
 ## Assign
+
+**Assigning an agent starts work** on an idle ticket that waits for nothing. If nobody chose an owner, the person who starts the agent becomes the owner. An unknown agent, or one that may not work in the project, gets 400. `GET /v1/people` lists possible owners.
 
 `PUT /v1/threads/{id}/agent` takes `{"agent": "<name>"}`, `"automatic"` or `""`. It returns `thread`, `job` (the started run or null), `replayed` and `start_pending`.
 
@@ -103,4 +107,6 @@ All are 409 unless the table says otherwise.
 | `unknown_task` (400) | The named task is not in this ticket |
 | `revision_conflict` | The task changed; the answer has the current list |
 | `build_and_check` | A ticket cannot have both tasks and a build and check |
-| `step_running`, `step_changed`, `step_partner` | See [build and check](ticket-build-check.md#change-a-step) |
+| `step_active`, `step_running`, `step_changed`, `step_partner` | See [build and check](ticket-build-check.md#change-a-step) |
+| `not_plain`, `owned_by_other` | You cannot start working on it yourself: it has runs, is completed or has another owner |
+| `merged_not_done` | The pull request is merged, but tasks are still open |

@@ -40,7 +40,7 @@ Opening the app, or running `factory` without arguments and without a terminal, 
 | `FACTORY_SKIP_PULL=1` | Do not download images | |
 | `FACTORY_NO_BROWSER=1` | Do not open a browser; the address is printed and logged | |
 
-The projects folder is remembered in the state folder's `.env`. [Projects folder](../features/rest-worker.md#projects-folder) describes how agents use it.
+The projects folder is remembered in the state folder's `.env`. [Projects folder](../reference/worker-config.md#projects-folder) describes how agents use it.
 
 ## Files
 

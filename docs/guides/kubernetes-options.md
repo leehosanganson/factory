@@ -51,7 +51,7 @@ Until the database answers, Kubernetes keeps restarting the Controller. Back up 
 
 Downloads stay on the Controller's setup volume by default. To use S3 or Garage:
 
-1. Add the [`file_store` setting](../features/rest-server-config.md#job-downloads) to the Controller's `server.json`.
+1. Add the [`file_store` setting](../reference/server-storage.md#files) to the Controller's `server.json`.
 2. Put the access key ID and secret in a Kubernetes Secret, as `s3-id` and `s3-secret`.
 3. Project that Secret into the Controller's read-only `/etc/factory` volume. Do not mount it on the Worker.
 4. Restart the Controller.

@@ -11,7 +11,7 @@ A [standalone HTTP Worker](worker.md) runs each attempt in a new container that 
 
 ## Worker settings
 
-`make up` sets this up for a [checkout stack](../features/compose-local-control-plane.md#run-agents-in-a-sandbox). For your own Worker, start the gateway and add:
+`make up` sets this up for a [checkout stack](../guides/checkout-sandbox.md). For your own Worker, start the gateway and add:
 
 ```json
 "sandbox": {

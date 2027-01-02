@@ -25,4 +25,4 @@ The [pinned plan](https://github.com/leehosanganson/factory/issues/1120) sets th
 
 ## Options, not commitments
 
-[Managed hosting and model service](hosting-and-llm-model.md) depend on demand. [Fleet coordination](fleet-manager-design.md) and [a Kubernetes Pod per job](kubernetes-execution-design.md) are separate design questions. Neither is required to [install Factory on Kubernetes](../features/kubernetes.md).
+[Managed hosting and model service](hosting-and-llm-model.md) depend on demand. [Fleet coordination](fleet-manager-design.md) and [a Kubernetes Pod per job](kubernetes-execution-design.md) are separate design questions. Neither is required to [install Factory on Kubernetes](../guides/kubernetes.md).
