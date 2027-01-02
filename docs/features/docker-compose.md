@@ -51,9 +51,9 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 | `data` | The database, files and every secret | `FACTORY_DATA_DIR` |
 | `projects` | Your Git repositories | `FACTORY_PROJECTS_DIR` |
 
-Both belong to user 1000, or to `FACTORY_UID` and `FACTORY_GID`. Do not use 0: Factory would run as root.
+Both belong to user 1000, or to `FACTORY_UID` and `FACTORY_GID`. Only that user and root can read `data`. Do not use 0: Factory would run as root.
 
-Factory makes each secret on the first start and never replaces it. To bring your own, set its `_FILE` setting before that start; make the model key secret with `openssl rand -hex 32`. Later, change the admin password in Factory.
+Factory makes each secret on the first start and never replaces it. To bring your own, set its `_FILE` setting before that start; make the model key secret with `openssl rand -hex 32`, and the admin password at least 16 characters long. Later, change the admin password in Factory.
 
 The server removes private work copies 7 days after a ticket closes. To change that, set `work_copy_days` (1–365) in `data/controller/server.json` and restart the `controller` service.
 
@@ -74,11 +74,11 @@ With a [Worker outside Docker](../guides/docker-host-worker.md#back-up), use its
 
 ```sh
 docker compose stop
-sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml data projects
+(umask 077; sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml data projects)
 docker compose up -d
 ```
 
-Add any other Compose file you use, and folders you moved elsewhere. It holds every password and key, unencrypted: keep it private.
+Add any other Compose file you use, folders you moved elsewhere, and the files that `_FILE` settings name: a start needs them. The copy holds every password and key, unencrypted: keep it private.
 
 ## Restore
 

@@ -6,7 +6,7 @@ You need systemd user services, bubblewrap, access to Docker Compose and a suppo
 
 ## Switch
 
-1. Wait for jobs to finish, and approve or finish open tickets. The new Worker cannot open the old one's files, so a follow-up on an older ticket fails.
+1. Wait for jobs to finish, and approve or finish open tickets. The new Worker cannot open the old one's files, so a follow-up on an older ticket fails. Notebook pages stay.
 2. In a checkout of this repository, run `make build` and put `bin/factory` on your PATH. Keep it there, and use server images of the same version.
 3. Copy [compose.host-worker.yaml](../../deploy/compose/compose.host-worker.yaml) beside `compose.yaml` and add this line to `.env`:
 
@@ -15,7 +15,7 @@ You need systemd user services, bubblewrap, access to Docker Compose and a suppo
    ```
 
    With `COMPOSE_FILE` set, Docker no longer loads `compose.override.yaml` by itself. Add it to the end of the line if you use one.
-4. Run `docker compose up -d`. This stops the old Worker and opens the server to this computer at `127.0.0.1:18080`. `FACTORY_WORKER_PORT` changes the port.
+4. Run `docker compose up -d`. This stops the old Worker and the model gateway, and opens the server to this computer at `127.0.0.1:18080`. `FACTORY_WORKER_PORT` changes the port.
 5. In the same folder, as the user who owns `data` and `projects`, run `factory worker install`. If it prints a `loginctl enable-linger` command, ask an administrator to run it, so that the Worker starts without a login.
 6. Activate the agents under **Users → Agents**. In the sandbox, Claude Code needs a key. Codex always does. Pi can use its own login. See [Keys for the service](add-a-computer.md#keys-for-the-service).
 
@@ -36,13 +36,13 @@ The Worker writes to the same folders and keeps files of open tickets in your ho
 ```sh
 systemctl --user stop factory-host-worker.service
 docker compose stop
-sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml compose.host-worker.yaml data projects
+(umask 077; sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml compose.host-worker.yaml data projects)
 (umask 077; tar -czpf ~/factory-worker-backup.tar.gz -C ~ .local/state/factory .config/factory)
 docker compose up -d
 systemctl --user start factory-host-worker.service
 ```
 
-Both files hold secrets and are not encrypted. Keep them private.
+Add other Compose files, folders you moved, and the files that `_FILE` settings name. If you set `XDG_STATE_HOME` or `XDG_CONFIG_HOME`, save `factory` from there instead. Both copies hold secrets, unencrypted: keep them private.
 
 ## Restore
 

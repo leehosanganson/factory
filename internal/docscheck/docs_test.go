@@ -33,7 +33,7 @@ var ceilings = map[string]int{
 	"docs/features/calendar.md":                    802,
 	"docs/features/compose-local-control-plane.md": 4263,
 	"docs/features/desktop-client.md":              1831,
-	"docs/features/docker-compose.md":              799,
+	"docs/features/docker-compose.md":              829,
 	"docs/features/docker-sandbox-execution.md":    10934,
 	"docs/features/kubernetes.md":                  2685,
 	"docs/features/notebooks.md":                   24776,
@@ -250,7 +250,7 @@ func checkLink(pages map[string]page, from, target string) string {
 		if strings.HasPrefix(parsed.Path, "/") {
 			return "use a relative link"
 		}
-		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil || strings.HasPrefix(name, "..") {
 			return "there is no such file"
 		}
 	}
