@@ -388,6 +388,12 @@ real-server-browser-tests|if: "!cancelled() && needs.classify.outputs.server != 
 changed-browser-tests|if: "!cancelled() && needs.classify.outputs.web != 'false' && github.event_name == 'pull_request'"
 JOBS
 
+# Six parts with one list of six weights: a missing part or a part with other weights loses tests without an error.
+for part in 1 2 3 4 5 6; do
+  [[ $(grep -c "args: --shard=$part/6\$" "$workflow") == 1 ]] || fail "browser test part $part of 6 must run exactly once"
+done
+[[ $(grep -cE "weights: (&dashboard-weights '[0-9]+(:[0-9]+){5}'|\*dashboard-weights)\$" "$workflow") == 6 ]] || fail 'all six browser test parts must use the same six weights'
+
 # The test of the design library runs once, with the accounts.
 grep -Fq '"test:e2e:accounts": "node --test library.test.mjs && ' "$repo_root/frontend/package.json" || fail 'the accounts part must test the design library'
 grep -Fq '            script: test:e2e:accounts' "$workflow" || fail 'no part runs the accounts tests'

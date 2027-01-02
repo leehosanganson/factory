@@ -72,7 +72,7 @@ frontend-check:
 	node --test frontend/inter-assets.test.mjs; \
 	test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16
 
-# CI runs the dashboard suite in parts, side by side: PLAYWRIGHT_ARGS=--shard=1/4 with test:e2e:main, and
+# CI runs the dashboard suite in parts, side by side: PLAYWRIGHT_ARGS=--shard=1/6 with test:e2e:main, and
 # test:e2e:accounts for the specs that need their own fixture server and the test of the design library.
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
