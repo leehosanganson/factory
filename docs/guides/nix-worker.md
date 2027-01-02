@@ -7,7 +7,7 @@ For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factor
 ## What the flake provides
 
 - `packages.<system>.factory` for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` (Apple silicon). It is built like the release images: pure Go (`CGO_ENABLED=0`), with the version set to the flake's Git revision (`factory version`). It embeds the dashboard.
-- `packages.<system>.dashboard`: the dashboard's built files, made from `frontend/` with the package hashes in its `package-lock.json`. The NixOS server serves them.
+- `packages.<system>.dashboard`: the dashboard's built files, made from `frontend/` with the packages in its `pnpm-lock.yaml`. The NixOS server serves them.
 - `nixosModules.factory-worker`: one systemd unit `factory-worker-<name>.service` per instance.
 - `darwinModules.factory-worker`: one launchd daemon `org.nixos.factory-worker-<name>` per instance.
 - `overlays.default`, which adds `pkgs.factory`.
@@ -225,4 +225,4 @@ The unit or daemon restarts with the new binary. A job running at that moment is
 - The nix-darwin module is evaluated in CI on Linux, not run on a Mac.
 - Intel Macs (`x86_64-darwin`) have no package output, because nixpkgs 26.11 dropped that platform. On an Intel Mac with a nixpkgs 26.05 darwin pin, set `services.factory-worker.package` to `pkgs.callPackage "${inputs.factory}/nix/package.nix" { buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; }; }`, which needs Go 1.26.12 or later in that pin. This has not been tried.
 - `settings` checks key names and simple types; the Worker still validates values (URLs, paths, durations, adapters) when it starts, and a bad value stops the unit with an error in the log.
-- `packages` has a fixed `vendorHash`. When `go.mod` or `go.sum` changes, the Nix CI job fails until the hash in `nix/package.nix` is updated: set it to `lib.fakeHash`, run `nix build .#factory`, and copy the hash from the error.
+- `packages` has a fixed `vendorHash`. When `go.mod` or `go.sum` changes, the Nix CI job fails until the hash in `nix/package.nix` is updated: set it to `lib.fakeHash`, run `nix build .#factory`, and copy the hash from the error. The same holds for `hash` in `nix/dashboard.nix` when `frontend/pnpm-lock.yaml` changes.
