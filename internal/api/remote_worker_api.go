@@ -1237,6 +1237,14 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeRemoteWorkerStoreError(w, err)
 		return
 	}
+	if s, ok := store.(*restjobs.PostgresStore); ok && request.Status == restjobs.StatusSucceeded && evidence.AwaitingAnswer == nil {
+		if id, err := s.LastTaskThread(r.Context(), jobID); err == nil && id != "" {
+			select {
+			case h.reviewWake <- id:
+			default:
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "finished"})
 }
 

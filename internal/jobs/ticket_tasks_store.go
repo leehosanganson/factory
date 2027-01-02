@@ -243,6 +243,17 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 	return list, err
 }
 
+// LastTaskThread returns the ticket to recheck for a merge after a Worker finish.
+func (s *PostgresStore) LastTaskThread(ctx context.Context, job string) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT t.id FROM factory_ticket_task_runs r JOIN factory_ticket_tasks task ON task.id=r.task_id JOIN factory_threads t ON t.id=task.thread_id
+ WHERE r.job_id=$1 AND task.state='done' AND task.revision=r.revision+1 AND t.completed_at IS NULL AND NOT `+openTaskSQL, job).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // checkTasks refuses to finish a ticket with an open task. A merge is only put off: the last task finishes the ticket.
 func checkTasks(ctx context.Context, tx *sql.Tx, id string, merged bool) error {
 	var open bool
