@@ -275,7 +275,7 @@ func TestWorkerCheckKnowsWhichWorkerItIs(t *testing.T) {
 			if result.Profile != strings.TrimSuffix(want, " with Docker") || result.Version == "" || result.Skills == nil {
 				t.Errorf("got %+v", result)
 			}
-			// The same rule decides whether the Worker asks for check steps.
+			// An image that does not answer cannot be known to check.
 			if steps := slices.Contains(result.Roles, "check"); steps != (want != "Standard" && want != "Linux with Docker") {
 				t.Errorf("roles = %v", result.Roles)
 			}
@@ -302,7 +302,7 @@ func TestWorkerCheckLooksAtTheDockerSandbox(t *testing.T) {
 	f.remove(t, "codex")
 	f.program(t, "node", "")
 	calls := filepath.Join(f.bin, "calls")
-	pools := ""
+	pools, steps := "", ""
 	docker := func(present bool) {
 		inspect := "echo " + image
 		if !present {
@@ -311,7 +311,7 @@ func TestWorkerCheckLooksAtTheDockerSandbox(t *testing.T) {
 		f.program(t, "docker", `echo "$1 $2" >>`+calls+`
 case "$1" in
 info) echo '{"OSType":"linux","SecurityOptions":["name=seccomp,profile=builtin"],"Runtimes":{"runc":{}},"DefaultRuntime":"runc"`+pools+`}' ;;
-image) `+inspect+` ;;
+image) case "$*" in *factory.ticket-steps*) echo "`+steps+`" ;; *) `+inspect+` ;; esac ;;
 esac`)
 	}
 	docker(true)
@@ -337,6 +337,14 @@ esac`)
 	docker(true)
 	if point := pointOf(t, f.check(t), "sandbox", "Networks of Docker"); point.State != CheckWarning || !strings.Contains(point.Words, "about 4 are left") {
 		t.Errorf("got %+v", point)
+	}
+	if result := f.check(t); slices.Contains(result.Roles, "check") || pointOf(t, result, "sandbox", "Build and check").State != CheckWarning {
+		t.Errorf("an old image can check: %+v", result)
+	}
+	steps = "1"
+	docker(true)
+	if result := f.check(t); !slices.Contains(result.Roles, "check") {
+		t.Errorf("a new image cannot check: %+v", result)
 	}
 	docker(false)
 	if point := pointOf(t, f.check(t), "sandbox", "Sandbox"); point.State != CheckProblem || !strings.Contains(point.Words, "pinned image") || strings.Contains(point.Words, "MK_") || !strings.Contains(point.Fix, "make up") {

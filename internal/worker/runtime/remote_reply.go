@@ -98,8 +98,16 @@ func publishedCheckRoot(ctx context.Context, config restserver.RemoteWorkerConfi
 	if !restprovider.IsJobBranch(claim.Review.Branch) {
 		return "", errCheckCommit
 	}
+	// The next start of the Worker removes what a crash leaves here.
+	parent, err := ServerResultsBase()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", err
+	}
 	if project := claim.GitHubProject; project != nil {
-		return restprovider.GitFetchCheck(ctx, project.Token, githubProjectGitBase+"/"+project.Repository+".git", nil, claim.Review.Commit)
+		return restprovider.GitFetchCheck(ctx, parent, project.Token, githubProjectGitBase+"/"+project.Repository+".git", nil, claim.Review.Commit)
 	}
 	provider := config.Provider
 	repository := provider.Repositories[claim.Job.Request.Repository]
@@ -112,7 +120,7 @@ func publishedCheckRoot(ctx context.Context, config restserver.RemoteWorkerConfi
 		base = provider.GitLabBaseURL()
 		gitlab = &restprovider.GitLabRemote{BaseURL: base, CAFile: provider.CAFile}
 	}
-	return restprovider.GitFetchCheck(ctx, client.providerToken, base+"/"+repository+".git", gitlab, claim.Review.Commit)
+	return restprovider.GitFetchCheck(ctx, parent, client.providerToken, base+"/"+repository+".git", gitlab, claim.Review.Commit)
 }
 
 // runProjectReply answers in a copy of the project that a run would get, with the agent's usual tools and setup. The
@@ -190,11 +198,14 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 		task.Prompt = briefPrompt(claim) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
 		task.ReplyLimit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
 		task.Prompt += checkReportLimit(task.ReplyLimit)
+		if sandboxed && claim.Review.Commit != "" {
+			task.Prompt += fmt.Sprintf("\nYour folder holds exactly the files of commit %s. Its Git history is one commit that Factory made for this check, so it has another ID and branch name.\n", claim.Review.Commit)
+		}
 		task.Prompt += ticketHistory(task.Prompt, claim.TicketHistory)
 	}
 	var reply harness.Reply
 	if sandboxed {
-		agent.noProof = true
+		agent.noProof, agent.review = true, claim.Review != nil
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)
 	} else {
 		reply, err = runner.Run(ctx, task)

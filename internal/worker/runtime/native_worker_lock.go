@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -30,5 +31,21 @@ func lockNativeWorker() (*os.File, error) {
 		file.Close()
 		return nil, errors.New("could not remove earlier working notes")
 	}
+	if removeReplyCopies(base) != nil {
+		log.Print("some copies of earlier replies and checks could not be removed from the Worker's results folder")
+	}
 	return file, nil
+}
+
+// removeReplyCopies removes the project copies of replies and checks that a crash left. They belong to no later run.
+func removeReplyCopies(base string) error {
+	copies, err := filepath.Glob(filepath.Join(base, "reply-*"))
+	if err != nil {
+		return err
+	}
+	more, err := filepath.Glob(filepath.Join(base, "*", "replies", "*"))
+	for _, copy := range append(copies, more...) {
+		err = errors.Join(err, removeReplyCopy(copy))
+	}
+	return err
 }

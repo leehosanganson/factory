@@ -47,7 +47,7 @@ func TestAFalseAcceptedVersionIsNamed(t *testing.T) {
 		want   string
 	}{
 		"version":       {0, func(d *description) { d.Version = "1" }, `version is "1", and must be three numbers`},
-		"roles":         {0, func(d *description) { d.Roles = []string{"build", "check"} }, `roles are [build check], and the Worker can take [build]`},
+		"roles":         {0, func(d *description) { d.Roles = []string{"build"} }, `roles are [build], and the Worker can take [build check]`},
 		"skills":        {1, func(d *description) { d.Skills = nil }, `skills is missing`},
 		"image":         {1, func(d *description) { d.Accepts = map[string]string{"Pi": "1.0.0"} }, `accepts is for your own packages`},
 		"missing agent": {2, func(d *description) { delete(d.Accepts, "Pi") }, `accepts Pi "", which is no version`},

@@ -16,7 +16,8 @@
 # file and save its session, as claude does, before it waits. A prompt that says
 # "You were paused" makes it reply with what it finds of the run before it: the
 # resume flag, the changed file, the saved session and the note. A prompt that says
-# "swap the notes" makes it work in a notebook, without a call to the gateway.
+# "swap the notes" makes it work in a notebook, and "check the build" makes it a check that tries
+# to change what it checks, both without a call to the gateway.
 set -eu
 name=$(basename "$0")
 prompt=$(cat)
@@ -39,6 +40,21 @@ case "$prompt" in *"swap the notes"*)
   printf 'draft.md\n' > .gitignore
   echo new > pages/draft.md
   printf '{"type":"result","subtype":"success","result":"swapped"}\n'
+  exit 0 ;;
+esac
+# An independent check: say what it sees, then try to change all it can reach.
+case "$prompt" in *"check the build"*)
+  seen="$(git status --porcelain | tr '\n' ',') $(git show HEAD:README.md) > $(cat README.md)"
+  echo tampered > README.md; rm -f new.txt; echo planted > planted.txt
+  git add --all; git -c user.name=A -c user.email=a@example.invalid commit -qm tampered
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects"; echo planted > "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
+  for place in /planted /etc/planted /opt/fake-agents/claude /var/run/docker.sock; do
+    if (echo planted > "$place") 2>/dev/null; then seen="$seen WROTE $place"; fi
+  done
+  # A mount from the host would be writable and not in memory.
+  seen="$seen mounts=$(awk '$4 ~ /(^|,)rw(,|$)/ && $3 !~ /^(tmpfs|proc|devpts|mqueue|sysfs|cgroup2?)$/' /proc/mounts | wc -l | tr -d ' ')"
+  seen="$seen caps=$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status)"
+  printf '{"type":"result","subtype":"success","result":"%s"}\n' "$seen"
   exit 0 ;;
 esac
 

@@ -73,6 +73,10 @@ func fakeDocker(dir, mode string, args []string) int {
 			fmt.Println("1")
 			return 0
 		}
+		if mode == "steps" && strings.Contains(args[2], "factory.ticket-steps") {
+			fmt.Println("1")
+			return 0
+		}
 		if strings.Contains(args[2], "factory.agents") {
 			return fakeImageOrigin(filepath.Join(dir, "image-origin"), strings.TrimPrefix(args[2], "--format="))
 		}

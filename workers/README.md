@@ -31,7 +31,7 @@ Each folder has one description, `worker.json`. The table above is made from it,
 | The table, and the versions on each page | The descriptions | Every pull request that changes this folder, or anything that is not a document |
 | Agent versions, base image, list of tools, user and processor types of Standard and Kubernetes | `agent-tools/package.json`, `Dockerfile` and the workflow that publishes the images | The same |
 | System, versions of agents and tools, user and processor type of Standard and Kubernetes | The real images, started once | Pull requests that change the server, the images or a description, and again for both processor types before `dev` or a release is published |
-| Roles, and the oldest version of each agent that Linux and Mac were tried with | The sandbox of the Worker, and the versions in the images: the oldest is never newer | The same as the first row |
+| Roles, and the oldest version of each agent that Linux and Mac were tried with | What this version of the Worker can take, and the versions in the images: the oldest is never newer | The same as the first row |
 | Which image runs the agents, and whether each job has a sandbox, of Standard and Kubernetes | The files in `deploy/` | The same as the first row |
 | Processor types, tools that are always there, and user of Linux and Mac | `flake.nix` and the files in `nix/` | The same as the first row |
 | Whether a job can have a sandbox, of Linux and Mac | What the Nix setup accepts, in `nix/tests/module-eval.nix` | Pull requests that change the Nix files or one of these two descriptions |

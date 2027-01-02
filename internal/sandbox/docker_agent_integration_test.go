@@ -279,6 +279,65 @@ func TestDockerIntegrationNotebook(t *testing.T) {
 	}
 }
 
+// TestDockerIntegrationReview has an independent check look at a build and then
+// try to change it. It sees the built files and what changed, and only its
+// words leave the container.
+func TestDockerIntegrationReview(t *testing.T) {
+	image := agentTestImage(t)
+	label, err := exec.Command("docker", "image", "inspect", `--format={{index .Config.Labels "factory.ticket-steps"}}`, image).Output()
+	if err != nil || strings.TrimSpace(string(label)) != "1" {
+		t.Fatalf("the image says %q about checks, %v", label, err)
+	}
+	job := sandbox.Job{ID: "review-" + randomHex(t), Generation: 1}
+	gw := startGateway(t, job.ID)
+	job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { assertNoJobContainers(t, job) })
+	project := agentProject(t)
+	mustWrite(t, filepath.Join(project, "README.md"), "# built\n", 0o644)
+	mustWrite(t, filepath.Join(project, "new.txt"), "new\n", 0o644)
+	if err := os.Remove(filepath.Join(project, "old.txt")); err != nil {
+		t.Fatal(err)
+	}
+	scratch := t.TempDir()
+	built, _, err := sandbox.ReviewFiles(t.Context(), project, scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: "claude", Provider: "anthropic", Model: "test-model", Prompt: "check the build", ReplyLimit: 8 << 10, Review: true, NoProof: true}
+	snapshot, err := sandbox.BuildSnapshot(t.Context(), project, spec, t.TempDir(), scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	bundle, err := sandbox.Run(ctx, d, job, append(snapshot.Files, built...), t.TempDir())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	result, err := sandbox.ReadResult(bundle)
+	const want = "M README.md, D old.txt,?? new.txt, # demo > # built mounts=0 caps=0000000000000000"
+	if err != nil || result.Status.Outcome != sandbox.OutcomeSucceeded || result.Reply != want {
+		log, _ := os.ReadFile(filepath.Join(bundle.Dir, "logs", "agent.txt"))
+		t.Errorf("reply %q, want %q; %+v, %v\n%s", result.Reply, want, result.Status, err, log)
+	}
+	for _, file := range bundle.Files {
+		if !strings.HasPrefix(file.Path, "evidence/") && !strings.HasPrefix(file.Path, "logs/") {
+			t.Errorf("%s came back from a check", file.Path)
+		}
+		data, err := os.ReadFile(filepath.Join(bundle.Dir, filepath.FromSlash(file.Path)))
+		if err != nil || strings.Contains(string(data), gw.token) {
+			t.Errorf("%s holds the gateway token, or %v", file.Path, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(project, "README.md")); err != nil || string(data) != "# built\n" {
+		t.Errorf("the build is now %q, %v", data, err)
+	}
+}
+
 // TestDockerIntegrationOperatorLogin runs each agent with an operator login
 // from the test's own environment, passed to the sandbox by name only. The
 // fake agent has no gateway route: it calls the provider's API host with the

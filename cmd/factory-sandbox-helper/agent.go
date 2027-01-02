@@ -123,7 +123,7 @@ func prepareRun(scratch, snapshot string) (_ *agentRun, err error) {
 		return nil, err
 	}
 	if spec.Mode != sandbox.ModeValidate && !spec.TextOnly && !spec.Notebook {
-		if err := baselineCommit(run.project, filepath.Join(scratch, "git")); err != nil {
+		if err := baselineCommit(run.project, filepath.Join(scratch, "git"), jobDir, spec.Review); err != nil {
 			return nil, fmt.Errorf("record the baseline: %w", err)
 		}
 	}
@@ -131,19 +131,44 @@ func prepareRun(scratch, snapshot string) (_ *agentRun, err error) {
 }
 
 // baselineCommit commits the snapshot to a repository whose Git directory is
-// outside the project, so the agent can use git status and git diff.
-func baselineCommit(project, gitDir string) error {
-	for _, args := range [][]string{
-		{"init", "--quiet", "--separate-git-dir=" + gitDir, "--initial-branch=factory", project},
-		{"-C", project, "add", "--all", "--force"},
-		{"-C", project, "commit", "--quiet", "--no-verify", "--allow-empty", "--message=Factory snapshot"},
-	} {
+// outside the project, so the agent can use git status and git diff. For an
+// independent check it commits the project from before the build, so Git shows
+// what the build changed, as it does without a sandbox.
+func baselineCommit(project, gitDir, jobDir string, review bool) error {
+	git := func(input io.Reader, args ...string) error {
 		cmd := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Factory", "-c", "user.email=factory@factory.invalid"}, args...)...)
+		cmd.Stdin = input
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 		}
+		return nil
 	}
-	return nil
+	if err := git(nil, "init", "--quiet", "--separate-git-dir="+gitDir, "--initial-branch=factory", project); err != nil {
+		return err
+	}
+	if err := git(nil, "-C", project, "add", "--all", "--force"); err != nil {
+		return err
+	}
+	if review {
+		before, changed := filepath.Join(jobDir, path.Base(sandbox.JobBeforeDir)), filepath.Join(jobDir, path.Base(sandbox.JobChangedFile))
+		names, err := os.Open(changed)
+		if err != nil {
+			return err
+		}
+		defer names.Close()
+		if err := git(names, "-C", project, "update-index", "--force-remove", "-z", "--stdin"); err != nil {
+			return err
+		}
+		if _, err := os.Stat(before); err == nil {
+			if err := git(nil, "--git-dir="+gitDir, "--work-tree="+before, "-C", before, "add", "--force", "--ignore-removal", "--", "."); err != nil {
+				return err
+			}
+		}
+		if err := errors.Join(os.RemoveAll(before), os.Remove(changed)); err != nil {
+			return err
+		}
+	}
+	return git(nil, "-C", project, "commit", "--quiet", "--no-verify", "--allow-empty", "--message=Factory snapshot")
 }
 
 func (r *agentRun) execute(ctx context.Context, resultDir string) error {
@@ -203,7 +228,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 			defer f.Close()
 			notebook[file.Name] = f
 		}
-	} else if !r.spec.TextOnly {
+	} else if !r.spec.TextOnly && !r.spec.Review {
 		base, err = manifest(r.project)
 		if err != nil {
 			return err
@@ -312,6 +337,20 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if runErr != nil && ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", r.secrets.redact(runErr.Error()))
 
+	}
+	if r.spec.Review {
+		// What the agent did to its copy goes with the container, also when it is too large to return.
+		switch {
+		case ctx.Err() != nil:
+			out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonStopped}
+		case runErr != nil:
+			out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: agentFailureReason(runErr)}
+		default:
+			out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
+			out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+		}
+		out.status.Usage = task.Usage.Report()
+		return out.write(resultDir)
 	}
 	var requestText []byte
 	if r.spec.PullRequest {

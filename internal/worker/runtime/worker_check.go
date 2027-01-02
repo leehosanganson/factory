@@ -98,9 +98,6 @@ func CheckWorker(ctx context.Context, in WorkerCheckInput) (WorkerCheck, error) 
 		return WorkerCheck{}, err
 	}
 	c.result.Profile, c.result.Version, c.result.Roles, c.result.Skills = c.profile.Name, c.profile.Version, c.profile.Roles, c.profile.Skills
-	if c.docker { // Such a Worker never asks for check steps.
-		c.result.Roles = slices.DeleteFunc(slices.Clone(c.result.Roles), func(role string) bool { return role == "check" })
-	}
 
 	c.checkConfig()
 	c.checkPrograms()
@@ -408,6 +405,12 @@ func (c *workerChecker) checkSandbox(ctx context.Context) bool {
 	case c.docker:
 		point.Words = "Docker, the image and the model gateway answer. Each job also needs a network of its own, and making one is not tried here"
 		_, report, _, err := preflightRemoteSandbox(ctx, c.config, true)
+		if !report.TicketSteps {
+			c.result.Roles = slices.DeleteFunc(slices.Clone(c.result.Roles), func(role string) bool { return role == "check" })
+			if err == nil {
+				c.add(CheckPoint{Part: "sandbox", Name: "Build and check", State: CheckWarning, Words: "the sandbox image is too old for a check, so this Worker takes no tickets with a build and a check", Fix: "Use the sandbox image of this Factory version."})
+			}
+		}
 		if err != nil {
 			point.State = CheckProblem
 			point.Words, point.Fix = dockerSandboxProblem(err, c.config.Sandbox.Image)

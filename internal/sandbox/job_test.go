@@ -73,8 +73,11 @@ func TestJobSpecRefusesInvalidJobs(t *testing.T) {
 		"mixed advisory and configured checks": func(s *sandbox.JobSpec) {
 			s.Checks = append(s.Checks, sandbox.CheckSpec{Name: "go-vet", Argv: []string{"go", "vet"}, Advisory: true, TimeoutSeconds: 60})
 		},
-		"validation with a prompt": func(s *sandbox.JobSpec) { s.Mode, s.Checks = sandbox.ModeValidate, nil },
-		"validation with checks":   func(s *sandbox.JobSpec) { s.Mode, s.Prompt, s.ReplyLimit = sandbox.ModeValidate, "", 0 },
+		"independent check with other checks": func(s *sandbox.JobSpec) { s.Review = true },
+		"independent check that resumes":      func(s *sandbox.JobSpec) { s.Review, s.Checks, s.Resume = true, nil, true },
+		"independent check with a hand-in":    func(s *sandbox.JobSpec) { s.Review, s.Checks, s.HandIn = true, nil, true },
+		"validation with a prompt":            func(s *sandbox.JobSpec) { s.Mode, s.Checks = sandbox.ModeValidate, nil },
+		"validation with checks":              func(s *sandbox.JobSpec) { s.Mode, s.Prompt, s.ReplyLimit = sandbox.ModeValidate, "", 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			spec := agentSpec()

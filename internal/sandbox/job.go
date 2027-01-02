@@ -27,6 +27,9 @@ const (
 	JobStateDir   = JobDir + "/state"
 	JobNotesDir   = JobDir + "/notes"
 	AgentNotesDir = ScratchDir + "/job/notes"
+	// JobBeforeDir and JobChangedFile say what a build changed, for a job with Review; see ReviewFiles.
+	JobBeforeDir   = JobDir + "/before"
+	JobChangedFile = JobDir + "/changed"
 )
 
 // HandInDir is the folder in the agent's state where it leaves pull request text, notes and tickets. The
@@ -81,15 +84,17 @@ func GatewayProviders(adapter string) []string {
 // JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
 // rather than on a command line or in the environment.
 type JobSpec struct {
-	Notebook      bool        `json:"notebook,omitempty"`
-	Version       int         `json:"version"`
-	Mode          JobMode     `json:"mode"`
-	Adapter       string      `json:"adapter"`
-	Provider      string      `json:"provider"`
-	Model         string      `json:"model"`
-	PullRequest   bool        `json:"pull_request,omitempty"`
-	HandIn        bool        `json:"hand_in,omitempty"`
-	NoProof       bool        `json:"no_proof,omitempty"`
+	Notebook    bool    `json:"notebook,omitempty"`
+	Version     int     `json:"version"`
+	Mode        JobMode `json:"mode"`
+	Adapter     string  `json:"adapter"`
+	Provider    string  `json:"provider"`
+	Model       string  `json:"model"`
+	PullRequest bool    `json:"pull_request,omitempty"`
+	HandIn      bool    `json:"hand_in,omitempty"`
+	NoProof     bool    `json:"no_proof,omitempty"`
+	// Review is an independent check of what a build left. Only the reply comes back, never a file or the state.
+	Review        bool        `json:"review,omitempty"`
 	Prompt        string      `json:"prompt,omitempty"`
 	FreshHistory  string      `json:"fresh_history,omitempty"`
 	Resume        bool        `json:"resume,omitempty"`
@@ -119,6 +124,9 @@ type CheckSpec struct {
 func (s JobSpec) Validate() error {
 	if s.Notebook && (s.Mode != ModeAgent || s.TextOnly || len(s.Checks) > 0 || s.SkipUnchanged) {
 		return ErrMalformed
+	}
+	if s.Review && (s.Mode != ModeAgent || s.TextOnly || s.Notebook || s.PullRequest || s.HandIn || s.Resume || len(s.Checks) > 0 || s.SkipUnchanged) {
+		return errors.New("an independent check takes only a prompt")
 	}
 	if s.Version != jobSpecVersion {
 		return fmt.Errorf("unsupported sandbox job version %d", s.Version)

@@ -173,6 +173,10 @@ type replyProject struct {
 	config              restserver.RemoteWorkerConfig
 	notes               []remoteWorkerNotebook
 	past                []remoteWorkerPastTicket
+	// executor is set for a Worker with the Docker sandbox.
+	executor *sandboxExecutor
+	// stop says that a person stopped the ticket.
+	stop func() bool
 }
 
 func newReplyProject(t *testing.T) replyProject {
@@ -240,19 +244,22 @@ func (p replyProject) run(script string, claim remoteWorkerClaim) remoteWorkerFi
 			p.t.Errorf("a reply asked for %s", r.URL.Path)
 		}
 		if operation == "heartbeat" {
-			_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+			_, _ = fmt.Fprintf(w, `{"cancellation_requested":%v}`, p.stop != nil && p.stop())
 			return
 		}
 		_, _ = w.Write([]byte(`{"status":"finished"}`))
 	}))
 	defer server.Close()
-	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", folderProjects: true}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", folderProjects: true, sandbox: p.executor}
 	if claim.GitHubProject == nil {
 		claim.FolderProject = &remoteWorkerFolderProject{Alias: "site"}
 	}
 	claim.Job.Request.Repository = "site"
 	claim.Attempt = remoteWorkerAttempt{JobID: claim.Job.ID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}
 	claim.Harness = &restapi.WorkerHarnessReply{Agent: "writer", APIKey: "made-up", HarnessSettings: restapi.HarnessSettings{Provider: "openai", Model: "gpt-6.1-terra"}}
+	if p.executor != nil {
+		claim.Harness.Provider, claim.Harness.Model = "anthropic", "sonnet"
+	}
 	if err := runRemoteWorkerAttempt(p.t.Context(), p.config, client, claim); err != nil {
 		p.t.Fatal(err)
 	}

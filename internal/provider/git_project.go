@@ -51,9 +51,9 @@ func cloneGitBranch(ctx context.Context, token, origin, branch, destination stri
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }
 
-// GitFetchCheck creates a temporary source for a check. Fetch with the same
+// GitFetchCheck creates a temporary source for a check in the folder parent. Fetch with the same
 // credentials as the project but never in a repository the agent has touched.
-func GitFetchCheck(ctx context.Context, token, origin string, gitlab *GitLabRemote, commit string) (string, error) {
+func GitFetchCheck(ctx context.Context, parent, token, origin string, gitlab *GitLabRemote, commit string) (string, error) {
 	if !isGitObjectID(commit) || origin == "" {
 		return "", errors.New("invalid published commit")
 	}
@@ -65,7 +65,7 @@ func GitFetchCheck(ctx context.Context, token, origin string, gitlab *GitLabRemo
 		}
 		options, env = gitLabCredentialArgs(), gitLabEnvironment(host, token, gitlab.CAFile)
 	}
-	dir, err := os.MkdirTemp("", "factory-check-*")
+	dir, err := os.MkdirTemp(parent, "reply-source-")
 	if err != nil {
 		return "", err
 	}
