@@ -2,7 +2,7 @@
 
 ## Status and current boundary
 
-This proposal separates publishing from the Worker and isolates successive attempts. Today an [HTTP Worker](../features/rest-worker.md) can publish a checked change. The Controller records the intended commit before publication and checks the reported outcome. The [server recovery commands](../features/rest-server-operations.md) and the ticket’s publication check are distinct. Neither a lease nor a database transaction can stop a provider request already in flight.
+This proposal separates publishing from the Worker and isolates successive attempts. Today an [HTTP Worker](../features/rest-worker.md) can publish a checked change. The Controller records the intended commit before publication and checks the reported outcome. The [server recovery commands](../guides/interrupted-work.md) and the ticket’s publication check are distinct. Neither a lease nor a database transaction can stop a provider request already in flight.
 
 ## Safety objective
 

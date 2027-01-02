@@ -32,7 +32,9 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 
 ## Operate
 
-- [Server operations](features/rest-server-operations.md): health, restarts, limits and SQLite backups.
+- [Run a server from the binary](guides/rest-server.md): build it, make keys, send a first job.
+- [Interrupted work](guides/interrupted-work.md): what to do when a server or Worker stopped halfway.
+- [Back up a SQLite server](guides/sqlite-backup.md): back up, restore and move it.
 - [Back up a checkout stack](guides/compose-backup-restore.md): one private file, and restore.
 - [Agent sandbox and model gateway](features/docker-sandbox-execution.md): how Docker isolates a run.
 - [Desktop launcher](guides/desktop-launcher.md): `factory start`, `stop`, `status` and image tags.
@@ -41,12 +43,19 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 ## Reference
 
 - [HTTP API](openapi/rest-api-v1.json): every route, field and error.
-- [Server configuration](features/rest-server-config.md): every setting of the server JSON.
+- [Server configuration](reference/server-config.md): main settings, principals, limits, secret files.
+- [Server storage](reference/server-storage.md): database, files, workspaces, upgrade.
+- [Server sign-in](reference/server-sign-in-config.md): settings of the web app and its sign-in.
+- [Server publishing](reference/server-publishing-config.md): GitHub, GitLab and the issue webhook.
+- [Server health](reference/server-health.md): readiness, doctor, job counts, stop.
+- [Ticket API](reference/ticket-api.md): states, permissions, limits, events.
+- [Asset API](reference/asset-api.md): assets of a ticket, places on a canvas.
+- [Job API](reference/job-api.md): permissions, cancel, events, model use.
+- [Schedules](reference/schedules.md): when a schedule runs, waits or skips.
 - [Worker](features/rest-worker.md): settings, agents, sandbox and protocol.
 - [Worker contract](../workers/CONTRACT.md): what a Worker and the server promise.
-- [REST server](reference/rest-server.md): `factory server` and its boundaries.
 - [REST client](reference/rest-client.md): `factory rest` commands.
-- [PostgreSQL store](reference/postgres-store.md): what it keeps and guarantees.
+- [Worker listener](reference/worker-listener.md): client certificates for the older PostgreSQL Worker.
 - [Three-service stack](reference/three-service-compose.md): optional images for `make up`.
 - [Note storage](reference/note-storage.md): database notes, folder notes, pictures, sync.
 - [Note downloads](reference/note-downloads.md): ZIP, Word, CSV and print.
@@ -77,6 +86,7 @@ Local commands, without a server:
 - [Design style](ux/taste.md): how every screen must look.
 - [User journeys](../frontend/journeys): plain-language tests of the web app.
 - [End-to-end tests](../e2e/README.md): the whole system in Docker.
+- [Server code](development/server.md): path of a job in the code, process tests.
 - [GitHub App test](development/github-app-live-test.md): a manual check against GitHub.
 - [Live editing internals](development/live-editing.md): source map, write path, fixture tests.
 

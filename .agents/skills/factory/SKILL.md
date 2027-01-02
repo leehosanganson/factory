@@ -72,7 +72,7 @@ The target MVP must:
 - keep repository-provider and any future issue-tracker interfaces separate;
 - retain human authority over ambiguous scope, merge, release, and deployment.
 
-Follow the [REST job contract](../../../docs/roadmap/rest-api-contract.md) for intended semantics and the [implemented REST server docs](../../../docs/reference/rest-server.md) for current behavior. Do not copy intermediate design notes or stale milestones into product claims.
+Follow the [REST job contract](../../../docs/roadmap/rest-api-contract.md) for intended semantics and the [implemented REST server docs](../../../docs/reference/server-config.md) for current behavior. Do not copy intermediate design notes or stale milestones into product claims.
 
 ## Documentation and verification
 

@@ -16,7 +16,7 @@ Read only what your task needs.
 | How each screen behaves | [Web app](docs/features/rest-web-ui.md) |
 | How people use Factory, step by step | [User journeys](frontend/journeys), as plain-language `.feature` files that run as tests |
 | How a screen must look | [Style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) |
-| The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json) and [server operations](docs/features/rest-server-operations.md) |
+| The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json) and [server operations](docs/reference/server-health.md) |
 | How to manage tickets, projects and goals for someone | [Connect an agent](docs/guides/connected-agents.md) |
 | How to start with Factory: install a server, then add computers | [Start with Factory](docs/features/start.md), then [Add a computer](docs/guides/add-a-computer.md) |
 | How to change or update a server | [Docker Compose](docs/features/docker-compose.md), [Kubernetes](docs/features/kubernetes.md), [NixOS](docs/guides/nixos-server.md) |
@@ -30,11 +30,11 @@ When something does not work:
 | Problem | Read |
 | --- | --- |
 | The server does not start | [If it does not start](docs/features/docker-compose.md#if-it-does-not-start) with Docker, or [If something is wrong](docs/features/kubernetes.md#if-something-is-wrong) on a cluster |
-| The server runs, but says it is not ready | [Health and readiness](docs/features/rest-server-operations.md#health-and-readiness) |
+| The server runs, but says it is not ready | [Health and readiness](docs/reference/server-health.md#health-and-readiness) |
 | Sign-in fails, or the page names a wrong address or proxy | [Behind your reverse proxy](docs/features/docker-compose.md#behind-your-reverse-proxy), or for a cluster [If something is wrong](docs/features/kubernetes.md#if-something-is-wrong) |
 | An agent is not ready or cannot sign in | [Keys for the service](docs/guides/add-a-computer.md#keys-for-the-service) |
 | The Worker stops with `host sandbox is not ready` | [Turn on the host sandbox](docs/guides/add-a-computer.md#turn-on-the-host-sandbox) |
-| Work stopped halfway | [Restart and interrupted work](docs/features/rest-server-operations.md#restart-and-interrupted-work) |
+| Work stopped halfway | [Restart and interrupted work](docs/guides/interrupted-work.md) |
 | A project's check failed | [What a check printed](docs/features/rest-worker.md#what-a-check-printed) |
 | Data must come back from a copy | The restore part of the guide for [Docker Compose](docs/features/docker-compose.md#restore), [a checkout stack](docs/guides/compose-backup-restore.md#restore), [Kubernetes](docs/features/kubernetes.md#restore) or [NixOS](docs/guides/nixos-server.md#restore) |
 | Something looks like a bug in Factory | [Open issues](https://github.com/leehosanganson/factory/issues) |

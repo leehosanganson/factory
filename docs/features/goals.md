@@ -21,7 +21,7 @@ A goal groups tickets of one project and counts their progress. A person or an a
 
 ## Progress
 
-Each ticket except a planning ticket counts once, by its [state](rest-server-operations.md#ticket-state).
+Each ticket except a planning ticket counts once, by its [state](../reference/ticket-api.md#states).
 
 | Count | Tickets |
 | --- | --- |

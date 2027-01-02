@@ -14,7 +14,7 @@ Where a job travels through the server's code, and the tests that start a real s
 | Agent, checks, publishing | `FactoryExecutor` in `internal/worker/factory_executor.go`, `internal/workflow/workflow.go` |
 | GitHub and GitLab | `internal/provider/github.go`, `internal/provider/gitlab.go` |
 | Lookup after an interruption | `FactoryExecutor.ReconcileInterruptedProvider` |
-| Process start and stop | `Run` in `internal/server/runtime/runtime.go`, `RunWorker` in `internal/server/runtime/worker.go` |
+| Process start and stop | `Run` in `internal/server/runtime/runtime.go`, `RunWorker` in `internal/worker/runtime/worker.go` |
 
 ## Process tests
 

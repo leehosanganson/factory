@@ -22,7 +22,7 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 
 Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. There is no command or route to create or move a database notebook yet.
 
-- **File store:** Pictures and source uploads live in the Controller's [file store](../features/rest-server-config.md#job-downloads). If unavailable, text still opens and saves; file operations return `503 file_unavailable`.
+- **File store:** Pictures and source uploads live in the Controller's [file store](server-storage.md#files). If unavailable, text still opens and saves; file operations return `503 file_unavailable`.
 - **Uploads and cleanup:** Send all chunks of one upload to the same API process (a restart requires re-uploading). Unfinished or deleted files are purged daily after 7 days (`NoteFileKeep`), except pictures referenced by any saved version.
 - **Backup order:** Back up PostgreSQL first, then the file store within 7 days.
 - **Sessions and moves:** One API process must serve all tabs of a live note. Sessions follow note IDs across renames (~15 seconds for open tabs to follow) and folder-to-PostgreSQL migrations without dropping unsaved text, suggestions, or comments. Pending saves never write to a changed home. While a notebook is copying into the database, writes return `409 notebook_busy`.

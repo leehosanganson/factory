@@ -191,4 +191,4 @@ Before implementation, resolve and approve: supported cluster/Kubernetes version
 - [Execution modes](execution-modes.md) distinguishes Worker deployment from per-job isolation.
 - [Credential custody design](credential-custody-design.md) is a future credential proposal, not the Kubernetes model or an approved GitHub App choice.
 - [REST worker](../features/rest-worker.md) documents the currently implemented PostgreSQL worker process and its limits.
-- [REST server](../reference/rest-server.md) documents current local execution and server behavior.
+- [REST server](../reference/server-config.md) documents current local execution and server behavior.
