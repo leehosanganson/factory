@@ -29,15 +29,18 @@ var versionCommands = []helpCommand{
 	{"factory server rollback [--yes]", "Go back to the previous version and data. Confirm with --yes to set later changes aside."},
 }
 
-const startFromTicket = "work starts from a ticket in the web app"
+const (
+	startFromTicket = "work starts from a ticket in the web app"
+	noLocalJobs     = "this version cannot show or stop old local jobs, and new " + startFromTicket
+)
 
 var removedCommands = map[string]string{
 	"implement": startFromTicket,
 	"tidy":      startFromTicket,
-	"monitor":   startFromTicket,
+	"monitor":   noLocalJobs,
 	"work":      startFromTicket,
-	"job":       startFromTicket,
-	"run":       startFromTicket,
+	"job":       noLocalJobs,
+	"run":       noLocalJobs,
 	"--gate":    startFromTicket,
 	"--detach":  startFromTicket,
 	"doctor":    "use factory server doctor for a server, or factory worker check for compute",

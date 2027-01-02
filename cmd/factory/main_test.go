@@ -132,11 +132,14 @@ func TestRootHelpSmoke(t *testing.T) {
 
 func TestRemovedCommandsSayWhatToUse(t *testing.T) {
 	t.Setenv("FACTORY_IMAGE_ROLE", "")
-	for _, command := range []string{"implement", "tidy", "monitor", "work", "job", "run", "doctor", "--gate", "--detach"} {
-		want := "factory " + command + " was removed: work starts from a ticket in the web app"
-		if command == "doctor" {
-			want = "factory doctor was removed: use factory server doctor for a server, or factory worker check for compute"
-		}
+	const ticket = "work starts from a ticket in the web app"
+	const oldJobs = "this version cannot show or stop old local jobs, and new work starts from a ticket in the web app"
+	for command, instead := range map[string]string{
+		"implement": ticket, "tidy": ticket, "work": ticket, "--gate": ticket, "--detach": ticket,
+		"job": oldJobs, "run": oldJobs, "monitor": oldJobs,
+		"doctor": "use factory server doctor for a server, or factory worker check for compute",
+	} {
+		want := "factory " + command + " was removed: " + instead
 		for _, rest := range [][]string{nil, {"--help"}, {"--gate", "--detach", "fix the form"}} {
 			args := append([]string{command}, rest...)
 			var out bytes.Buffer
