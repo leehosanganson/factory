@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -58,6 +59,9 @@ func TicketWorkCopy(ctx context.Context, manager *restworkspace.Manager, root, t
 		return none, false
 	}
 	defer cleanup()
+	if err := addReturnedIgnored(ctx, earlier, env); err != nil {
+		return none, false
+	}
 	since := earlier.SourceRevision.Commit
 	if RemoteChangesGit(ctx, earlier.WorktreePath, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", since).Run() == nil {
 		return none, false // The runs changed nothing.
@@ -77,6 +81,56 @@ func TicketWorkCopy(ctx context.Context, manager *restworkspace.Manager, root, t
 		return none, false
 	}
 	return ws, true
+}
+
+// returnedFiles lists, in the output folder of a ticket, every file that a sandboxed run returned.
+const returnedFiles = "returned-files"
+
+// RememberReturned adds names to the files that sandboxed runs of a ticket returned. A file that Git ignores can be
+// one of them, and nothing in the worktree tells it from an ignored file that was there before, such as .env.
+func RememberReturned(output string, names []string) error {
+	path := filepath.Join(output, returnedFiles)
+	known, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	all := splitNames(known)
+	all = append(all, names...)
+	slices.Sort(all)
+	return os.WriteFile(path, []byte(strings.Join(slices.Compact(all), "\x00")), 0o600)
+}
+
+// addReturnedIgnored adds to the index of env the ignored files that belong to the build: those that a sandboxed run
+// returned, and those that an agent outside the sandbox added to Git itself. Other ignored files stay out.
+func addReturnedIgnored(ctx context.Context, ws restworkspace.Workspace, env []string) error {
+	ignored, err := RemoteChangesGit(ctx, ws.WorktreePath, env, "ls-files", "-z", "--others", "--ignored", "--exclude-standard").Output()
+	if err != nil || len(ignored) == 0 {
+		return err
+	}
+	staged, err := RemoteChangesGit(ctx, ws.WorktreePath, nil, "ls-files", "-z", "--cached").Output()
+	if err != nil {
+		return err
+	}
+	returned, err := os.ReadFile(filepath.Join(ws.OutputPath, returnedFiles))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	built := map[string]bool{}
+	for _, name := range append(splitNames(staged), splitNames(returned)...) {
+		built[name] = true
+	}
+	var add []string
+	for _, name := range splitNames(ignored) {
+		if built[name] {
+			add = append(add, name)
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	cmd := RemoteChangesGit(ctx, ws.WorktreePath, env, "--literal-pathspecs", "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul")
+	cmd.Stdin = strings.NewReader(strings.Join(add, "\x00"))
+	return cmd.Run()
 }
 
 // DownloadIndex builds a private index of the worktree or a specific commit.

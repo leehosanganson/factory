@@ -198,6 +198,9 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 		task.Prompt = briefPrompt(claim) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
 		task.ReplyLimit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
 		task.Prompt += checkReportLimit(task.ReplyLimit)
+		if claim.Review.Files {
+			task.Prompt += "\nYour folder has the files that Git ignores only if the build added them to Git itself, and git status does not list those. Others, such as build output, are not part of the work.\n"
+		}
 		if sandboxed && claim.Review.Commit != "" {
 			task.Prompt += fmt.Sprintf("\nYour folder holds exactly the files of commit %s. Its Git history is one commit that Factory made for this check, so it has another ID and branch name.\n", claim.Review.Commit)
 		}

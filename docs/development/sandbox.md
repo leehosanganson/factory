@@ -27,7 +27,7 @@ Keep [Docker sandbox](../reference/docker-sandbox.md) results untrusted even wit
 
 - [JobSpec](../../internal/sandbox/job.go): strict v1, ≤2 MiB, prompt ≤1 MiB, validate or agent. ≤32 uniform advisory or required checks, ≤3600s each, name ≤128 bytes, ≤64 arguments of ≤4096 bytes each.
 - [Helper](../../cmd/factory-sandbox-helper/agent.go): isolate .factory-job, initialize /work/project at synthetic baseline. Compare bytes and execute bits independently of commits. Reap descendants before collecting; no concurrent writers. Never trust agent-created result paths. Keep login and token out of check environment and scan names, changes, state and logs. Withhold matching state; fail matching changes.
-- `review` is the independent check of a ticket step. The baseline is the project before the build, from [ReviewFiles](../../internal/sandbox/review.go). Only status, reply and logs return. An older helper refuses the field, so the image label `factory.ticket-steps=1` must announce it.
+- `review` is the independent check of a ticket step. The baseline is the project before the build, from [ListReviewFiles](../../internal/worker/review_files.go). Only status, reply and logs return. An older helper refuses the field, so the image label `factory.ticket-steps=1` must announce it.
 - [Patch](../../internal/sandbox) includes whole files and deletions, not local commits or staging. Refuse overlap, .git and .factory-job components ignoring case, nested repos, nonregular targets, links and existing unsent paths. Rename temporary files as 0644/0755. Application can fail midway: discard target or restore retained work. Restore old state on swap failure. Never resume returned state outside confinement.
 
 ## Tests

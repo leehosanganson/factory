@@ -108,7 +108,7 @@ func ProjectFiles(ctx context.Context, dir string) ([]SourceFile, []Skipped, err
 		if reservedJobPath(name) {
 			return nil, nil, fmt.Errorf("%w: the project uses %s, which Factory reserves for sandbox jobs", ErrReservedPath, JobDir)
 		}
-		reason, ok := projectFileReason(dir, name)
+		reason, ok := ProjectFileReason(dir, name)
 		switch {
 		case ok:
 			files = append(files, SourceFile{Name: name, Path: filepath.Join(dir, filepath.FromSlash(name))})
@@ -136,10 +136,10 @@ func gitFiles(ctx context.Context, dir string) ([]string, error) {
 	return names, nil
 }
 
-// projectFileReason reports whether name is a regular project file that is
+// ProjectFileReason reports whether name is a regular project file that is
 // safe to read, or why it is skipped. An empty reason with ok false means the
 // path no longer exists, which needs no mention.
-func projectFileReason(dir, name string) (SkipReason, bool) {
+func ProjectFileReason(dir, name string) (SkipReason, bool) {
 	if strings.HasSuffix(name, "/") {
 		// git lists a nested repository as its folder.
 		return SkipSubmodule, false

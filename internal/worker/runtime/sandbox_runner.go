@@ -21,6 +21,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 const (
@@ -558,11 +559,13 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	var built []sandbox.SourceFile
 	if a.review {
-		var missing []sandbox.Skipped
-		if built, missing, err = sandbox.ReviewFiles(ctx, turn.WorkDir, scratch); err != nil {
+		review, err := restworker.ListReviewFiles(ctx, turn.WorkDir, scratch)
+		if err != nil {
 			return harness.Reply{}, stoppedOr(ctx, err)
 		}
-		spec.Prompt += missingFilesPrompt(missing)
+		built = review.Files
+		spec.Prompt += missingFilesPrompt("Your folder cannot show these paths of the project. They are not missing from the work, so name in your proof what you could not check:", review.Missing)
+		spec.Prompt += missingFilesPrompt("These paths held something else before the build, which Git in your folder cannot show. The work replaced or removed it, so do not take such a path for a new one:", review.MissingBefore)
 	}
 	snapshot, err := sandbox.BuildSnapshot(ctx, turn.WorkDir, spec, stateDir, scratch)
 	if err != nil {
@@ -680,18 +683,21 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if err := sandbox.ApplyPatch(bundle, turn.WorkDir); err != nil {
 		return harness.Reply{}, fmt.Errorf("%w: apply sandbox changes: %w", sandbox.ErrWorkLost, err)
 	}
+	if err := rememberReturned(bundle, t.outputDir); err != nil {
+		return harness.Reply{}, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err)
+	}
 	t.checkResults = result.Checks
 	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
 }
 
 // missingFilesPrompt names the paths that the sandbox cannot show, so that a check does not count them as missing work.
-func missingFilesPrompt(missing []sandbox.Skipped) string {
+func missingFilesPrompt(intro string, missing []sandbox.Skipped) string {
 	if len(missing) == 0 {
 		return ""
 	}
 	const most = 20
 	var b strings.Builder
-	b.WriteString("\nYour folder cannot show these paths of the project. They are not missing from the work, so name in your proof what you could not check:\n")
+	b.WriteString("\n" + intro + "\n")
 	for i, path := range missing {
 		if i == most {
 			fmt.Fprintf(&b, "- and %d more\n", len(missing)-most)
@@ -775,7 +781,25 @@ func (a sandboxAgent) keepStopped(bundle sandbox.Bundle, result sandbox.Result, 
 		return fmt.Errorf("the attempt's lease is not confirmed: %w", err)
 	}
 	keepSandboxLogs(bundle, outputDir)
+	// First, because keeping the work is all or nothing. A name that then has no file does no harm.
+	if err := rememberReturned(bundle, outputDir); err != nil {
+		return err
+	}
 	return sandbox.KeepWork(bundle, task.WorkDir, stateDir, scratch)
+}
+
+// rememberReturned keeps which files the build returned, for the copy that an independent check gets.
+func rememberReturned(bundle sandbox.Bundle, outputDir string) error {
+	var names []string
+	for _, file := range bundle.Files {
+		if name, ok := strings.CutPrefix(file.Path, sandbox.PatchFilesDir+"/"); ok {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 || outputDir == "" {
+		return nil
+	}
+	return restworker.RememberReturned(outputDir, names)
 }
 
 func checksMatchPlan(plan []sandbox.CheckSpec, results []sandbox.CheckResult) bool {

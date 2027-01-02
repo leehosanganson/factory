@@ -7,7 +7,7 @@ What an agent can leave in the folder `hand-in/` of its run, and what Factory do
 | Check | Constraint |
 | --- | --- |
 | The checking agent | Named. It gets a throw-away copy and publishes nothing. In the host sandbox the copy is read-only, and in the Docker sandbox only its words come back. **Without a sandbox nothing stops it from writing elsewhere** |
-| What it checks | The commit at the head of the pull request when the job starts. If that cannot be fetched, the run fails with `check_commit`. Unpublished changes are only on the computer of the builder, so the check waits for it |
+| What it checks | The commit at the head of the pull request when the job starts. If that cannot be fetched, the run fails with `check_commit`. Unpublished changes are only on the computer of the builder, so the check waits for it. Files that Git ignores are left out unless the build added them to Git |
 | Answer | JSON of at most 8192 bytes, each `proof` at most 2048. `answer` is `good` or `needs_changes`; it must be `needs_changes` when a criterion failed. Anything missing or contradictory goes to a person |
 
 ```json

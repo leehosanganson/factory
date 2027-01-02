@@ -114,7 +114,7 @@ func TestTicketStepsNeedASandboxImageThatCanCheck(t *testing.T) {
 func TestTicketStepsAreTheSameInTheSandbox(t *testing.T) {
 	// What the checker sees, and then all it can do to it.
 	const check = `
-seen="$(git status --porcelain | sort) / $(git diff HEAD -- page.txt | grep '^[-+][a-z]') / $(git show HEAD:gone.txt) / $(cat page.txt new.txt build.log) $(test -x run.sh && echo runs)"
+seen="$(git status --porcelain | sort) / $(git diff HEAD -- page.txt | grep '^[-+][a-z]') / $(git show HEAD:gone.txt) / $(cat page.txt new.txt build.log) $(ls -A | grep -v '^.git$' | tr '\n' ' ')$(test -x run.sh && echo runs)"
 echo tampered > page.txt; echo planted > planted.txt; rm new.txt; mkdir locked; echo x > locked/x; chmod 500 locked
 git add --all; git -c user.name=A -c user.email=a@example.invalid commit -qm tampered
 say "$seen"`
@@ -123,7 +123,9 @@ say "$seen"`
 		p := newReplyProject(t)
 		p.commit("gone.txt", "here\n")
 		p.commit("run.sh", "#!/bin/sh\n")
-		p.commit(".gitignore", "*.log\n")
+		p.commit(".gitignore", "*.log\n.env\n")
+		// The person's own ignored file, which no agent made.
+		mustWrite(t, filepath.Join(p.project, ".env"), "private", 0o600)
 		say := codexReply
 		if mode == "sandbox" {
 			p.inSandbox()
@@ -145,7 +147,9 @@ say "$seen"`
 			return strings.ReplaceAll(strings.TrimSpace(finished.Evidence.Reply), "\n", "~")
 		}
 		built := &restjobs.StepReview{Files: true}
-		step(1, "echo built > page.txt; echo new > new.txt; echo log > build.log; rm gone.txt; chmod 755 run.sh; say done", nil)
+		step(1, "echo built > page.txt; echo new > new.txt; echo log > build.log; git add --force build.log; echo noise > noise.log; rm gone.txt; chmod 755 run.sh; say done", nil)
+		// An ignored file that is in the ticket's own folder, but that no build returned.
+		mustWrite(t, filepath.Join(p.base, "threads", stepTicket, "worktree", ".env"), "private", 0o600)
 		answers[mode] = append(answers[mode], step(2, check, built))
 		step(3, `test "$(cat page.txt)" = built && test ! -e planted.txt && echo corrected > page.txt; say done`, nil)
 		answers[mode] = append(answers[mode], step(4, check, built))
@@ -154,7 +158,7 @@ say "$seen"`
 		t.Errorf("host    %q\nsandbox %q", answers["host"], answers["sandbox"])
 	}
 	for i, want := range []string{"+built", "+corrected"} {
-		if got := answers["sandbox"][i]; !strings.Contains(got, want) || !strings.Contains(got, "-first") || !strings.Contains(got, "/ here /") || !strings.HasSuffix(got, "runs") {
+		if got := answers["sandbox"][i]; !strings.Contains(got, want) || !strings.Contains(got, "-first") || !strings.Contains(got, "/ here /") || !strings.HasSuffix(got, "/ "+want[1:]+"~new~log .gitignore build.log new.txt page.txt run.sh runs") {
 			t.Errorf("check %d saw %q", i+1, got)
 		}
 	}
@@ -306,6 +310,9 @@ func TestSandboxedCheckIgnoresReturnedFilesAndState(t *testing.T) {
 	if !strings.Contains(prompt, `- "a \"link\"" (`) {
 		t.Errorf("the prompt does not name the link: %q", prompt)
 	}
+	if strings.Contains(prompt, "before the build") {
+		t.Errorf("the prompt names an earlier link that was not there: %q", prompt)
+	}
 }
 
 // A killed Worker cannot tidy up. Its next start does, but never while another Worker works in the same folder.
@@ -319,9 +326,22 @@ func TestWorkerStartRemovesCopiesOfAKilledCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copies := []string{filepath.Join(base, "reply-source-1"), filepath.Join(base, AliasDirectory("site"), "replies", stepTicket)}
-	work := filepath.Join(base, AliasDirectory("site"), "threads", stepTicket)
-	for _, dir := range append(slices.Clone(copies), work) {
+	copies := []string{filepath.Join(base, "reply-1"), filepath.Join(base, "reply-source-1"), filepath.Join(base, AliasDirectory("site"), "replies", stepTicket)}
+	outside := t.TempDir()
+	mustMkdir(t, filepath.Join(base, AliasDirectory("linked")))
+	if err := os.Symlink(outside, filepath.Join(base, AliasDirectory("linked"), "replies")); err != nil {
+		t.Fatal(err)
+	}
+	kept := []string{
+		filepath.Join(base, AliasDirectory("site"), "threads", stepTicket),
+		// A connected project can have any of these names.
+		filepath.Join(base, "projects", "replies", stepTicket),
+		filepath.Join(base, "projects", "replies", ".git"),
+		filepath.Join(base, "reply-notes"),
+		filepath.Join(base, AliasDirectory("site"), "replies", "other"),
+		filepath.Join(outside, stepTicket),
+	}
+	for _, dir := range slices.Concat(copies, kept) {
 		mustMkdir(t, filepath.Join(dir, "locked", "inside"))
 		if err := os.Chmod(filepath.Join(dir, "locked"), 0o500); err != nil {
 			t.Fatal(err)
@@ -348,7 +368,9 @@ func TestWorkerStartRemovesCopiesOfAKilledCheck(t *testing.T) {
 			t.Errorf("%s is still there: %v", dir, err)
 		}
 	}
-	if _, err := os.Stat(work); err != nil {
-		t.Errorf("the ticket's own work is gone: %v", err)
+	for _, dir := range kept {
+		if _, err := os.Stat(filepath.Join(dir, "locked", "inside")); err != nil {
+			t.Errorf("something else is gone: %v", err)
+		}
 	}
 }

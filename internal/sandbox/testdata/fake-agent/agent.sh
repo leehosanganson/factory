@@ -54,6 +54,9 @@ case "$prompt" in *"check the build"*)
   # A mount from the host would be writable and not in memory.
   seen="$seen mounts=$(awk '$4 ~ /(^|,)rw(,|$)/ && $3 !~ /^(tmpfs|proc|devpts|mqueue|sysfs|cgroup2?)$/' /proc/mounts | wc -l | tr -d ' ')"
   seen="$seen caps=$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status)"
+  # No way out but the gateway on the same network, and no sign-in value but the token for it.
+  seen="$seen routes=$(awk '$2 == "00000000"' /proc/net/route | wc -l | tr -d ' ')"
+  seen="$seen secrets=$(env | sed -n 's/^\([A-Z_]*\(KEY\|TOKEN\|SECRET\|PASSWORD\)[A-Z_]*\)=.*/\1/p' | sort | tr '\n' ',' | sed 's/,$//')"
   printf '{"type":"result","subtype":"success","result":"%s"}\n' "$seen"
   exit 0 ;;
 esac

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/sandbox"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 // agentTestImage is the agent sandbox image with testdata/fake-agent installed
@@ -303,7 +304,7 @@ func TestDockerIntegrationReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratch := t.TempDir()
-	built, _, err := sandbox.ReviewFiles(t.Context(), project, scratch)
+	review, err := restworker.ListReviewFiles(t.Context(), project, scratch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,12 +315,12 @@ func TestDockerIntegrationReview(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	bundle, err := sandbox.Run(ctx, d, job, append(snapshot.Files, built...), t.TempDir())
+	bundle, err := sandbox.Run(ctx, d, job, append(snapshot.Files, review.Files...), t.TempDir())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	result, err := sandbox.ReadResult(bundle)
-	const want = "M README.md, D old.txt,?? new.txt, # demo > # built mounts=0 caps=0000000000000000"
+	const want = "M README.md, D old.txt,?? new.txt, # demo > # built mounts=0 caps=0000000000000000 routes=0 secrets=ANTHROPIC_API_KEY"
 	if err != nil || result.Status.Outcome != sandbox.OutcomeSucceeded || result.Reply != want {
 		log, _ := os.ReadFile(filepath.Join(bundle.Dir, "logs", "agent.txt"))
 		t.Errorf("reply %q, want %q; %+v, %v\n%s", result.Reply, want, result.Status, err, log)
