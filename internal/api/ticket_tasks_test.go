@@ -652,3 +652,52 @@ func TestPostgresTaskActions(t *testing.T) {
 		t.Fatalf("no question in the history: %s", body)
 	}
 }
+
+func TestCreateWithTasks(t *testing.T) {
+	w := newListWorld(t)
+	const path = "/v1/threads"
+	key := w.key()
+	post := func(rows string) *httptest.ResponseRecorder {
+		return w.askWith(bobHere, "POST", path, `{"repository":"widget","task":"Travel","start":false,"tasks":`+rows+"}", key, 0)
+	}
+	for _, rows := range []string{`[]`, `null`, `[{"text":"One","person":"gone"}]`, `[{"text":"One","owner":"bob"}]`, `[{"text":"One","waits_for":[1]}]`, `[{"text":"One"},{"text":"  "}]`} {
+		if res := post(rows); res.Code < 400 || res.Code >= 500 {
+			t.Fatalf("%s: %d %s", rows, res.Code, res.Body)
+		}
+	}
+	const rows = `[{"text":"Choose","waits_for":[2],"person":"dana"},{"text":"Look","waits_for":[]}]`
+	var created ticketCreated
+	for _, replay := range []bool{false, true} {
+		res := post(rows)
+		if res.Code != 202 || json.Unmarshal(res.Body.Bytes(), &created) != nil || created.Replayed != replay {
+			t.Fatalf("%d %s", res.Code, res.Body)
+		}
+	}
+	list := readTasks(t, w.ask(bobHere, "GET", path+"/"+created.Thread.ID+"/tasks", ""), 200)
+	if taskLines(list) != "Choose waiting, Look ready" || list.Tasks[0].Person.ID != "dana" {
+		t.Fatal(list)
+	}
+	assertError(t, post(`[{"text":"Other"}]`), 409, "idempotency_conflict")
+}
+
+func TestPostgresCreateWithTasks(t *testing.T) {
+	s, _ := newPostgresAPIDatabase(t, 2, restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
+	h := newPostgresRemoteWorkerHandler(t, s)
+	h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}}
+	h.harness.agents = map[string]*agentHarness{"builder": {}}
+	var created ticketCreated
+	for _, replay := range []bool{false, true} {
+		req := httptest.NewRequest("POST", "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Travel","start":true,"tasks":[{"text":"Look","agent":"builder"},{"text":"Choose","person":"alice"}]}`))
+		req.Header.Set("Idempotency-Key", "plan")
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(res, req, alice)
+		if res.Code != 202 || json.Unmarshal(res.Body.Bytes(), &created) != nil || created.Replayed != replay {
+			t.Fatalf("%d %s", res.Code, res.Body)
+		}
+	}
+	tasks := readTasks(t, teammateGet(t, h, "/v1/threads/"+created.Thread.ID+"/tasks", alice), 200).Tasks
+	if len(tasks) != 2 || len(tasks[0].Runs) != 1 || tasks[1].State != "waiting" {
+		t.Fatal(tasks)
+	}
+}

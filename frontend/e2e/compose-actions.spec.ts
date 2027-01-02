@@ -41,6 +41,115 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
+
+test('a task plan survives reload, double Start now and a lost reply', async ({ page }, info) => {
+  await mockTickets(page, []);
+  const attempts: { key: string; body: unknown }[] = [];
+  await page.route('**/ui/api/v1/threads', async route => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    attempts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
+    if (attempts.length === 1) return route.abort();
+    return route.fulfill({ status: 400, json: { error: { code: 'invalid_request', message: 'Choose an available agent.' } } });
+  });
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  const field = form.getByPlaceholder('Task', { exact: true });
+  await field.fill('Find hotels');
+  await form.getByLabel('Who', { exact: true }).click();
+  await page.locator('.task-menu').getByRole('button', { name: 'Codex', exact: true }).click();
+  await expect(form.getByRole('button', { name: /^Assignee:/ })).toHaveCount(0);
+  const start = form.getByRole('button', { name: 'Start now' });
+  await start.evaluate(el => { if (el instanceof HTMLButtonElement) { el.click(); el.click(); } });
+  await expect(form).toContainText('Could not reach Factory.');
+  expect(attempts).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true }).first()).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(field).toHaveValue('Find hotels');
+  await start.click();
+  await expect(form).toContainText('Choose an available agent.');
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect(attempts[0].body).toEqual({ repository: 'fixture', task: 'Plan', start: true, tasks: [{ text: 'Find hotels', agent: 'codex', waits_for: [] }] });
+});
+
+for (const who of ['Bob Lee', 'Codex']) test('a task plan keeps its words when the choice disappears: ' + who, async ({ page }, info) => {
+  const choices = [...agents];
+  const state = await mockTickets(page, [], 'alice', choices);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  await form.getByRole('button', { name: 'Add a task' }).click();
+  const field = form.getByPlaceholder('Task', { exact: true });
+  await field.fill('Find hotels');
+  await form.getByLabel('Who', { exact: true }).click();
+  await page.locator('.task-menu').getByRole('button', { name: who, exact: true }).click();
+  if (who === 'Codex') choices.shift();
+  else await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people: [{ id: 'alice', name: 'Alice Ray' }] } }));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true }).first()).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(field).toHaveValue('Find hotels');
+  await expect(form).toContainText('Choose someone available for each task.');
+  await expect(form.getByRole('button', { name: /Start now|Add to Todo/ })).toBeDisabled();
+  expect(state.created).toEqual([]);
+});
+
+test('a task plan without agents can be changed, moved and removed without sending', async ({ page }, info) => {
+  const state = await mockTickets(page, [], 'alice', []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  await form.getByLabel('Ticket title').fill('Plan');
+  const add = form.getByRole('button', { name: 'Add a task' });
+  const fields = form.getByPlaceholder('Task', { exact: true });
+  await add.click();
+  await fields.first().fill('First');
+  await form.getByLabel('Who', { exact: true }).click();
+  await expect(page.locator('.task-menu')).not.toContainText('Any agent');
+  await page.locator('.task-menu').getByRole('button', { name: 'You', exact: true }).click();
+  await fields.first().press('Enter');
+  await fields.last().fill('Second');
+  await fields.last().press('Enter');
+  await fields.last().fill('Third');
+  await fields.last().press('Alt+ArrowUp');
+  await expect(fields.nth(1)).toHaveValue('Third');
+  await form.getByLabel('Options for Second').click();
+  await page.getByRole('button', { name: 'Remove task' }).click();
+  await fields.last().fill('Last');
+  await fields.last().press('Alt+ArrowUp');
+  await expect(form.getByText('Start now')).toHaveCount(0);
+  expect(state.created).toEqual([]);
+  await form.getByText('Add to Todo').click();
+  await expect(form).toBeHidden();
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Plan', start: false, tasks: [{ text: 'Last', waits_for: [2] }, { text: 'First', person: 'alice', waits_for: [] }] }]);
+});
+
+test('a task plan holds 30 tasks and rejects overlong text on a phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const form = page.getByRole('dialog', { name: 'New ticket' });
+  const add = form.getByRole('button', { name: 'Add a task' });
+  const fields = form.getByPlaceholder('Task', { exact: true });
+  await add.click();
+  await fields.first().fill('a'.repeat(501));
+  await expect(form).toContainText('Keep each task to 500 characters.');
+  await expect(form.getByText('Add to Todo')).toBeDisabled();
+  for (let i = 1; i <= 30; i++) {
+    await fields.last().fill(i === 1 ? 'x'.repeat(500) : 'Task ' + i);
+    await fields.last().press('Enter');
+  }
+  await expect(add).toHaveCount(0);
+  await expect(fields).toHaveCount(30);
+  expect(await form.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test('Add unassigned never assigns a selected agent, even on a double press', async ({ page }, info) => {
   const state = await mockTickets(page, []);
   await signIn(page, info);

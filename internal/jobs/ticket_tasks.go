@@ -536,3 +536,66 @@ func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, chang
 	t.taskReplays[key] = taskReplay{hash, taskID}
 	return TaskList{Tasks: slices.Clone(next), TaskID: taskID}, nil
 }
+
+// InitialTask numbers waits from one in the submitted order. An omitted list
+// waits for all preceding tasks; an empty list explicitly waits for none.
+type InitialTask struct {
+	Text     string `json:"text"`
+	Person   string `json:"person,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	WaitsFor []int  `json:"waits_for"`
+}
+
+func (t Ticket) initialTasks(actor string, agents bool) ([]TicketTask, error) {
+	if len(t.Tasks) == 0 && !t.StartTasks {
+		return nil, nil
+	}
+	if len(t.Tasks) == 0 || len(t.Tasks) > MaxTasks || t.Via != "" || t.Owner != "" || t.PlanAgent != "" || t.Backlog && t.StartTasks {
+		return nil, ErrInvalidInput
+	}
+	var tasks []TicketTask
+	hasAgent := false
+	for _, row := range t.Tasks {
+		change := TaskChange{Key: "initial", Do: TaskAdd, Text: &row.Text, WaitsFor: &[]string{}}
+		if row.Person != "" {
+			change.Person = &row.Person
+		}
+		if row.Agent != "" {
+			if !agents {
+				return nil, ErrAgentTasks
+			}
+			change.TaskAgent = &row.Agent
+			hasAgent = true
+		}
+		if _, err := change.normalize(); err != nil {
+			return nil, err
+		}
+		var err error
+		tasks, _, err = change.apply(tasks, actor, 0)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if t.StartTasks && !hasAgent {
+		return nil, ErrInvalidInput
+	}
+	// Moving a row can make it wait for a later one. Allocate all IDs before linking them.
+	for i, row := range t.Tasks {
+		var ids []string
+		if row.WaitsFor == nil {
+			for _, prior := range tasks[:i] {
+				ids = append(ids, prior.ID)
+			}
+		}
+		for _, n := range row.WaitsFor {
+			if n < 1 || n > len(tasks) || slices.Contains(ids, tasks[n-1].ID) {
+				return nil, ErrInvalidInput
+			}
+			ids = append(ids, tasks[n-1].ID)
+		}
+		if err := setWaits(tasks, &tasks[i], ids); err != nil {
+			return nil, err
+		}
+	}
+	return tasks, nil
+}

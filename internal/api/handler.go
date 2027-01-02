@@ -872,7 +872,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "no_publish" && name != "start" && name != "backlog" && name != "owner" && name != "criteria" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "no_publish" && name != "start" && name != "backlog" && name != "owner" && name != "criteria" && name != "tasks" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -882,7 +882,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	agent, byAgent := actingAgent(r)
-	if ticket == nil && byAgent {
+	if byAgent && (ticket == nil || len(ticket.tasks) > 0) {
 		writeAgentRefusal(w, "Create the ticket with start false, then give it an agent.")
 		return
 	}
@@ -898,6 +898,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		delete(fields, "start")
 		delete(fields, "backlog")
 		delete(fields, "owner")
+		delete(fields, "tasks")
 	}
 	if ticket != nil || criteria != nil {
 		if body, err = json.Marshal(fields); err != nil {
@@ -958,7 +959,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	sessions := h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness)
 	if ticket != nil {
-		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Criteria: criteria, Owner: ticket.owner, Backlog: ticket.backlog, Via: agent.Name, Sessions: sessions})
+		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Criteria: criteria, Tasks: ticket.tasks, StartTasks: ticket.startTasks, Owner: ticket.owner, Backlog: ticket.backlog, Via: agent.Name, Sessions: sessions})
 		return
 	}
 	request.InitialCriteria = criteria

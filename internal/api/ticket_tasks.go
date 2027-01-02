@@ -353,3 +353,44 @@ func (h *Handler) changeTicketTask(c routeCall) {
 	answer.TaskID, answer.Replayed = list.TaskID, list.Replayed
 	writeJSON(w, status, answer)
 }
+
+func (h *Handler) initialTasks(w http.ResponseWriter, r *http.Request, body json.RawMessage, thread restjobs.Thread) ([]restjobs.InitialTask, bool) {
+	var rows []map[string]json.RawMessage
+	invalid := func() ([]restjobs.InitialTask, bool) {
+		h.writeManagerError(w, restjobs.ErrInvalidInput)
+		return nil, false
+	}
+	if json.Unmarshal(body, &rows) != nil || len(rows) == 0 || len(rows) > restjobs.MaxTasks {
+		return invalid()
+	}
+	tasks := make([]restjobs.InitialTask, len(rows))
+	for i, row := range rows {
+		task := &tasks[i]
+		targets := map[string]any{"text": &task.Text, "agent": &task.Agent, "person": &task.Person, "waits_for": &task.WaitsFor}
+		if row["text"] == nil || row["person"] != nil && row["agent"] != nil {
+			return invalid()
+		}
+		for name, raw := range row {
+			if targets[name] == nil || string(raw) == "null" || json.Unmarshal(raw, targets[name]) != nil {
+				return invalid()
+			}
+		}
+		if task.Person != "" {
+			if reason := h.taskDoer(r, restjobs.ThreadSnapshot{Thread: thread}, task.Person); reason != "" {
+				writeError(w, 400, "invalid_person", reason)
+				return nil, false
+			}
+		}
+		if task.Agent != "" {
+			if h.config.RemoteWorkerAPI == nil {
+				writeError(w, 409, "agent_tasks_unavailable", restjobs.ErrAgentTasks.Error())
+				return nil, false
+			}
+			if !h.assignmentAllowed(thread.Repository) || task.Agent != restjobs.AgentAutomatic && h.agentChoiceError(task.Agent) != "" {
+				writeError(w, 400, "invalid_request", "Choose an available agent.")
+				return nil, false
+			}
+		}
+	}
+	return tasks, true
+}

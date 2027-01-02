@@ -10,6 +10,8 @@ import { RepositoryField } from './repository-field';
 import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { startNextRequestFrom } from './request-templates';
 import { saveLastPair, backlogOpen, saveBacklogOpen, loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
+import { TaskPlan, type PlannedTask } from './task-plan';
+import { assigneeOptions as taskOptions } from './assignee-picker';
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
 import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
@@ -34,7 +36,7 @@ import { personTurn, TurnFace } from './turn';
 import { CheckPicker } from './ticket-steps';
 import { criteriaError, criterionLines } from './ticket-criteria';
 
-export type ThreadRequest = { checker?: string; criteria?: string[]; repository: string; task: string; agent?: string; details?: TicketDetails };
+export type ThreadRequest = { plan?: PlannedTask[]; start?: boolean; checker?: string; criteria?: string[]; repository: string; task: string; agent?: string; details?: TicketDetails };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = StoredDraft & { error?: string };
 
@@ -124,9 +126,9 @@ function useCalmly(wanted: boolean) {
   return wanted && shown;
 }
 
-export function ThreadBoard({ operator, imported, onImported, supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, peopleError, morePages = false, assign }: {
+export function ThreadBoard({ me, operator, imported, onImported, supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, peopleError, morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
-  supportsBacklog?: boolean;
+  me?: string; supportsBacklog?: boolean;
   operator?: boolean; imported?: boolean; onImported?: () => void;
   loading?: boolean;
   // subtitle sits under the page title; messages are the page's own notices.
@@ -254,6 +256,7 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
   const [editCriteria, setEditCriteria] = useState('');
   const editIssue = criteriaError(criterionLines(editCriteria));
   const [editRepository, setEditRepository] = useState('');
+  const [editPlan, setEditPlan] = useState<PlannedTask[]>([]);
   const [editChecker, setEditChecker] = useState('');
   const [editAgent, setEditAgent] = useState('');
   const [pending, setPending] = useState<string | null>(null);
@@ -317,6 +320,7 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
 
   function blocked(draft: Draft) {
     const { agent, checker, criteria, repository } = draft.request;
+    if (draft.request.plan && !draft.request.start) return repository ? undefined : 'Choose a project.';
     if (checker && (!agent || agent === checker || !criteria?.length)) return 'Choose different agents and add success criteria.';
     return assignmentBlock({ repositories, agents, queueBlocked }, repository, agent) || (checker && assignmentBlock({ repositories, agents, queueBlocked }, repository, checker));
   }
@@ -416,20 +420,21 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
           if (!editTask.trim() || !editRepository.trim()) return;
           const criteria = criterionLines(editCriteria);
           if (editIssue) return;
-          const changed = editChecker !== (draft.request.checker ?? '') || criteria.join('\n') !== (draft.request.criteria ?? []).join('\n') || editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
-          const request: ThreadRequest = { checker: criteria.length && editChecker || undefined, ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+          const changed = JSON.stringify(editPlan) !== JSON.stringify(draft.request.plan ?? []) || editChecker !== (draft.request.checker ?? '') || criteria.join('\n') !== (draft.request.criteria ?? []).join('\n') || editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
+          const request: ThreadRequest = { ...(editPlan.length ? { plan: editPlan, start: editPlan.some(row => row.who.startsWith('agent:')) } : {}), checker: criteria.length && editChecker || undefined, ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
           const requestKey = changed ? ticketRequestKey() : draft.requestKey;
           setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>
           <RepositoryField id={`edit-repo-${draft.key}`} label="Edit project" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
-          <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>
+          {!editPlan.length && <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>}
           {!!criterionLines(editCriteria).length && (editChecker || editAgent && (agents?.length ?? 0) > 1) && <CheckPicker agents={agents} builder={editAgent} checker={editChecker} change={setEditChecker}/>}
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
           <label htmlFor={`edit-criteria-${draft.key}`}>Success criteria</label>
           <textarea className="edit-criteria" id={`edit-criteria-${draft.key}`} value={editCriteria} rows={2} placeholder="One per line" aria-invalid={!!editIssue} aria-describedby={editIssue ? `criteria-issue-${draft.key}` : undefined} onChange={(event) => setEditCriteria(event.target.value)}/>
           {editIssue && <p id={`criteria-issue-${draft.key}`} className="draft-error" data-message="error">{editIssue}</p>}
+          {draft.request.plan && <TaskPlan plan={editPlan} options={taskOptions(people.map(p => p.id === me ? { ...p, name: 'You' } : p), agents)} change={setEditPlan} busy={false}/>}
           {draft.error && <p className="muted">A previous ticket may already have started work. Changing this specification creates a new ticket; it does not cancel earlier work.</p>}
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
@@ -442,7 +447,7 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
           <button type="button" className="secondary" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           <span className="draft-more-slot" ref={(element) => { if (element) moreButtons.current.set(draft.key, element); else moreButtons.current.delete(draft.key); }}>
             <MenuButton label="More" className="draft-more" menuClassName="draft-options">
-              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditCriteria((draft.request.criteria ?? []).join('\n')); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); setEditChecker(draft.request.checker ?? ''); }} />
+              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditPlan(draft.request.plan ?? []); setEditTask(draft.request.task); setEditCriteria((draft.request.criteria ?? []).join('\n')); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); setEditChecker(draft.request.checker ?? ''); }} />
               <IconButton icon="trash" label="Discard" disabled={pending === draft.key} onClick={() => discardDraft(draft.key)} />
             </MenuButton>
           </span>
@@ -823,7 +828,7 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
       </span>
     </div>
     <div className={phone ? 'board-tools is-line' : 'board-tools'}>{!belowSetup && ticketTools}</div>
-    <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} peopleLoaded={peopleLoaded} peopleError={peopleError} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
+    <RequestComposer me={me} labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} peopleLoaded={peopleLoaded} peopleError={peopleError} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
   return <Page id="requests" title="Board" label={label} subtitle={subtitle} tools={tools} messages={<>

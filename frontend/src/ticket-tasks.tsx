@@ -11,12 +11,13 @@ import { OpenCriteria } from './ticket-result';
 import type { OwnerProps } from './request-review';
 import { after, finished, mine, taskActions, taskGroups, taskState, type Action, type Task } from './task-list';
 import type { Form, TicketTasks } from './use-ticket-tasks';
+import { useTaskMove } from './use-task-move';
 import './ticket-tasks.css';
 
 type Props = { model: TicketTasks; review: OwnerProps };
 const labels: Record<Action, string> = { edit: 'Edit task', when: 'When', up: 'Move up', down: 'Move down', complete: 'Complete task', skip: 'Skip task', retry: 'Try again', reopen: 'Reopen task', remove: 'Remove task' };
 
-function Options({ close, back, children }: { close: () => void; back?: () => HTMLElement | null | undefined; children: ReactNode }) {
+export function Options({ close, back, children }: { close: () => void; back?: () => HTMLElement | null | undefined; children: ReactNode }) {
   const phone = useNarrowScreen();
   const ref = useRef<HTMLDivElement>(null);
   useLayer(ref, !phone, { close, initialFocus: () => ref.current?.querySelector('button'), returnFocus: back });
@@ -34,20 +35,27 @@ function Options({ close, back, children }: { close: () => void; back?: () => HT
   return <div className="task-menu" ref={ref}>{children}</div>;
 }
 
-function Editor({ model, review, draft, close }: Props & { draft: Form; close: (saved?: boolean) => void }) {
-  const { tasks, access, busy } = model;
-  const { task, timing, text, who, waits } = draft;
-  const change = (fields: Partial<Form>) => model.changeForm(draft.key, fields);
-  const [menu, setMenu] = useState<'who' | 'when' | ''>(timing ? 'when' : '');
+type Fields = Pick<Form, 'text' | 'who' | 'waits'>;
+type Row = { id: string; text: string; waits_for: string[] };
+
+type FieldMenu = 'who' | 'when' | '';
+export function TaskFields({ tasks, id, draft, change, options, busy, actions, enter, menuState }: {
+  menuState?: [FieldMenu, (name: FieldMenu) => void];
+  tasks: Row[]; id?: string; draft: Fields & { timing?: boolean }; change: (fields: Partial<Fields>) => void;
+  options: ReturnType<typeof assigneeOptions>; busy: boolean; actions?: ReactNode; enter?: () => void;
+}) {
+  const { timing, text, who, waits } = draft;
+  const localMenu = useState<FieldMenu>('');
+  const [menu, setMenu] = menuState ?? localMenu;
   const [chosen, setChosen] = useState(waits.length > 1);
-  const current = tasks.find(t => t.id === task?.id);
-  const others = tasks.filter(t => t.id !== task?.id);
-  const previous = task ? tasks[tasks.findIndex(t => t.id === task.id) - 1] : others.at(-1);
+  const others = tasks.filter(t => t.id !== id);
+  const previous = id ? tasks[tasks.findIndex(t => t.id === id) - 1] : others.at(-1);
   const custom = chosen || !!waits.length && waits[0] !== previous?.id;
-  const stale = !access.edit || access.locked ? 'You can no longer change these tasks.' : task && !busy && (!current ? 'Task removed.' : current.revision !== task.revision ? 'Task changed. Reopen it to edit.' : '');
-  useAnnounce(stale);
-  const people = review.assign.people.map(p => p.id === access.me ? { ...p, name: 'You' } : p);
-  const options = assigneeOptions(people, review.assign.agents);
+  const blocked = new Set([id]);
+  for (let size = 0; size !== blocked.size;) {
+    size = blocked.size;
+    for (const t of others) if (t.waits_for.some(wait => blocked.has(wait))) blocked.add(t.id);
+  }
   const selected = options.find(o => o.value === who);
   const dismiss = () => setMenu('');
   function pick(ids: string[]) {
@@ -55,10 +63,48 @@ function Editor({ model, review, draft, close }: Props & { draft: Form; close: (
     setChosen(false);
     dismiss();
   }
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLDivElement>(null);
   const back = (name: string) => () => form.current?.querySelector<HTMLElement>(`[aria-label=${name}]`);
+  return <div className="task-fields" ref={form}>
+    {enter ? <textarea aria-label="Task" placeholder="Task" rows={1} value={text} disabled={busy}
+      onChange={e => change({ text: e.target.value.replace(/[\r\n]+/g, ' ') })} onKeyDown={e => {
+        if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) { e.preventDefault(); enter(); }
+      }}/> : <input aria-label="Task" placeholder="Task" autoFocus={!timing} value={text} disabled={busy} onChange={e => change({ text: e.target.value })}/>}
+    <div className="task-line">
+      <button className="secondary" type="button" aria-label="Who" disabled={busy} aria-expanded={menu === 'who'} onClick={() => setMenu(menu === 'who' ? '' : 'who')}>
+        {who && selected && <Face name={selected.name} agent={selected.agent} captioned/>}{who ? selected?.name ?? 'Unavailable' : 'Who'}<Icon name="chevronDown"/>
+      </button>
+      {(!actions || !!others.length || !!waits.length) && <button className="secondary" type="button" aria-label="When" disabled={busy} aria-expanded={menu === 'when'} onClick={() => setMenu(menu === 'when' ? '' : 'when')}>{!actions && waits.length > 1 && waits.length < others.length ? 'After ' + waits.length + ' of ' + others.length : after(waits, tasks)}{!actions && <Icon name="chevronDown"/>}</button>}
+      {actions}
+    </div>
+    {menu === 'who' && <Options close={dismiss} back={back('Who')}><small>Who</small>{options.map(o => <button className="quiet" type="button" key={o.value} onClick={() => { change({ who: o.value }); dismiss(); }}>
+      {o.value && <Face name={o.name} agent={o.agent} captioned/>}{o.name}{o.value === who && <Icon name="check"/>}
+    </button>)}</Options>}
+    {menu === 'when' && <Options close={dismiss} back={back('When')}>
+      <button className="quiet" type="button" onClick={() => pick([])}>No wait{!custom && !waits.length && <Icon name="check"/>}</button>
+      {previous && !blocked.has(previous.id) && <button className="quiet" type="button" onClick={() => pick([previous.id])}>After {actions ? previous.text : 'the task above'}{!custom && waits[0] === previous.id && <Icon name="check"/>}</button>}
+      {(others.length > 1 || !previous && others.length > 0) && <button className="quiet" type="button" onClick={() => setChosen(true)}>After chosen tasks{custom && <Icon name="check"/>}</button>}
+      {custom && others.filter(t => !blocked.has(t.id)).map(t => <label key={t.id}><input type="checkbox" checked={waits.includes(t.id)} onChange={e => change({ waits: e.target.checked ? [...waits, t.id] : waits.filter(id => id !== t.id) })}/>{t.text}</label>)}
+      {custom && <button className="quiet" type="button" onClick={dismiss}>Done</button>}
+    </Options>}
+  </div>;
+}
+
+function Editor({ model, review, draft, close }: Props & { draft: Form; close: (saved?: boolean) => void }) {
+  const { tasks, access, busy } = model;
+  const { task, text, who, waits } = draft;
+  const change = (fields: Partial<Form>) => model.changeForm(draft.key, fields);
+  const current = tasks.find(t => t.id === task?.id);
+  const others = tasks.filter(t => t.id !== task?.id);
+  const [menu, setMenu] = useState<FieldMenu>(draft.timing ? 'when' : '');
+  const stale = !access.edit || access.locked ? 'You can no longer change these tasks.' : task && !busy && (!current ? 'Task removed.' : current.revision !== task.revision ? 'Task changed. Reopen it to edit.' : '');
+  useAnnounce(stale);
+  const people = review.assign.people.map(p => p.id === access.me ? { ...p, name: 'You' } : p);
+  const options = assigneeOptions(people, review.assign.agents);
+  const selected = options.find(o => o.value === who);
+  const form = useRef<HTMLFormElement>(null);
   // Escape leaves the form, not the whole ticket.
-  useLayer(form, true, { close: () => menu ? dismiss() : close(), initialFocus: 'none' });
+  useLayer(form, true, { close: () => menu ? setMenu('') : close(), initialFocus: 'none' });
   return <form ref={form} className="task-editor" onSubmit={async e => {
     e.preventDefault();
     if (busy || stale || !text.trim()) return;
@@ -67,26 +113,11 @@ function Editor({ model, review, draft, close }: Props & { draft: Form; close: (
     const assignment = value.kind === 'agent' ? { agent: value.name } : { person: value.kind === 'person' ? value.id : '' };
     if (await model.send(task ? 'edit' : 'add', task, { text: text.trim(), ...assignment, waits_for: waits })) close(true);
   }}>
-    <input aria-label="Task" placeholder="Task" autoFocus={!timing} value={text} disabled={busy} onChange={e => change({ text: e.target.value })}/>
-    <div className="task-line">
-      <button className="secondary" type="button" aria-label="Who" disabled={busy} aria-expanded={menu === 'who'} onClick={() => setMenu(menu === 'who' ? '' : 'who')}>
-        {who && selected && <Face name={selected.name} agent={selected.agent} captioned/>}{who ? selected?.name ?? 'Unavailable' : 'Who'}<Icon name="chevronDown"/>
-      </button>
-      {(!!others.length || !!waits.length) && <button className="secondary" type="button" aria-label="When" disabled={busy} aria-expanded={menu === 'when'} onClick={() => setMenu(menu === 'when' ? '' : 'when')}>{after(waits, tasks)}</button>}
+    <TaskFields menuState={[menu, setMenu]} tasks={tasks} id={task?.id} draft={draft} change={change} options={options} busy={busy} actions={<>
       <button type="button" className="quiet" onClick={() => close()}>Cancel</button>
       <button className="secondary" disabled={busy || !!stale || !text.trim() || !selected || waits.some(id => !others.some(t => t.id === id))}>{task ? 'Save' : 'Add'}</button>
-    </div>
+    </>}/>
     {stale && <span data-message="error">{stale}</span>}
-    {menu === 'who' && <Options close={dismiss} back={back('Who')}><small>Who</small>{options.map(o => <button className="quiet" type="button" key={o.value} onClick={() => { change({ who: o.value }); dismiss(); }}>
-      {o.value && <Face name={o.name} agent={o.agent} captioned/>}{o.name}{o.value === who && <Icon name="check"/>}
-    </button>)}</Options>}
-    {menu === 'when' && <Options close={dismiss} back={back('When')}>
-      <button className="quiet" type="button" onClick={() => pick([])}>No wait{!custom && !waits.length && <Icon name="check"/>}</button>
-      {previous && <button className="quiet" type="button" onClick={() => pick([previous.id])}>After {previous.text}{!custom && waits[0] === previous.id && <Icon name="check"/>}</button>}
-      {(others.length > 1 || !previous && others.length > 0) && <button className="quiet" type="button" onClick={() => setChosen(true)}>After chosen tasks{custom && <Icon name="check"/>}</button>}
-      {custom && others.map(t => <label key={t.id}><input type="checkbox" checked={waits.includes(t.id)} onChange={e => change({ waits: e.target.checked ? [...waits, t.id] : waits.filter(id => id !== t.id) })}/>{t.text}</label>)}
-      {custom && <button className="quiet" type="button" onClick={dismiss}>Done</button>}
-    </Options>}
   </form>;
 }
 
@@ -108,6 +139,11 @@ export function TicketTaskList({ model, review }: Props) {
     // The button that adds a task comes back only once the form is gone.
     requestAnimationFrame(() => { if (!list.current?.querySelector('.task-editor')) opener(form.task?.id ?? 'add')?.focus(); });
   }
+  const hold = useTaskMove(JSON.stringify([tasks, access, busy, menu, editor?.key]), (from, to) => {
+    const task = tasks[from];
+    const up = from > to;
+    if (taskActions(task, tasks, access).includes(up ? 'up' : 'down')) void send('edit', task, up ? { above: tasks[to].id } : { below: tasks[to].id });
+  });
   function row(task: Task) {
     const actions = taskActions(task, tasks, access);
     const name = task.agent ? agentLabel(review.assign.agents, task.agent) : mine(task, access.me) ? 'You' : task.person?.name || 'No one';
@@ -127,12 +163,15 @@ export function TicketTaskList({ model, review }: Props) {
       else if (action === 'down') void send('edit', task, { below: tasks[i + 1].id });
       else void send(action, task);
     }
-    return <div className="task-item" key={task.id} onKeyDown={e => {
+    const draggable = !busy && !menu && !editor && !task.runs?.length && ['ready', 'waiting'].includes(state) && (actions.includes('up') || actions.includes('down'));
+    return <div className="task-item" data-task-index={tasks.indexOf(task)} key={task.id} onKeyDown={e => {
       if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
       const move = e.key === 'ArrowUp' ? 'up' : 'down';
       if (actions.includes(move)) { e.preventDefault(); act(move); }
     }}>
-      <div className="task-row" data-state={complete ? 'mine' : state}>
+      <div className="task-row" data-movable={draggable || undefined} onPointerDown={e => {
+        if (draggable && !(e.target as Element).closest('button')) hold(e, tasks.indexOf(task));
+      }} onContextMenu={e => { if (draggable) e.preventDefault(); }} data-state={complete ? 'mine' : state}>
         <Face name={name} agent={!!task.agent} captioned/>
         <span>{task.text}</span><span className="task-who">{name}{status && <small>{status}</small>}</span>
         {actions.some(a => a !== 'complete' || !complete) && <IconButton icon="more" data-opens={task.id} label={`Options for ${task.text}`} aria-disabled={busy || undefined} aria-expanded={menu === task.id} onClick={() => { if (!busy) { confirm(false); show(menu === task.id ? '' : task.id); } }}/>}

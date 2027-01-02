@@ -678,3 +678,29 @@ func TestPostgresTicketTasksMigration(t *testing.T) {
 		}
 	})
 }
+
+func TestPostgresInitialTicketTasks(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		ticket := Ticket{Repository: "widget", Task: "Travel", Tasks: []InitialTask{{Text: "Choose", WaitsFor: []int{2}}, {Text: "Look"}}}
+		if _, _, err := s.CreateTicketAs("plan", "alice", ticket); !errors.Is(err, ErrTaskCycle) {
+			t.Fatal(err)
+		}
+		ticket.Tasks[1].WaitsFor = []int{}
+		var id string
+		for _, retry := range []bool{false, true} {
+			got, replayed, err := s.CreateTicketAs("plan", "alice", ticket)
+			if err != nil || replayed != retry || retry && got.Thread.ID != id {
+				t.Fatalf("replay %v: %v %v", retry, replayed, err)
+			}
+			id = got.Thread.ID
+		}
+		tasks, err := s.TicketTasks(t.Context(), id)
+		if err != nil || len(tasks) != 2 || !slices.Equal(tasks[0].WaitsFor, []string{tasks[1].ID}) || len(tasks[1].WaitsFor) != 0 {
+			t.Fatalf("%+v %v", tasks, err)
+		}
+		ticket.Tasks[1].Text = "Changed"
+		if _, _, err := s.CreateTicketAs("plan", "alice", ticket); !errors.Is(err, ErrIdempotencyConflict) {
+			t.Fatal(err)
+		}
+	})
+}
