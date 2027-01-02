@@ -50,7 +50,7 @@ One project: a key for one project also has the tool, for that project only.
 | `weekly_summary`, `list_calendar` | Read, write | No |
 | `list_schedules`, `get_schedule` | Read, write; admin only | No |
 | `create_ticket`, `update_ticket`, `comment_on_ticket`, `complete_ticket`, `stop_run` | Write | Yes |
-| `add_criterion`, `set_criterion_checked`, `add_task` | Write | Yes |
+| `add_criterion`, `set_criterion_checked`, `add_task`, `run_tasks` | Write | Yes |
 | `create_goal`, `update_goal`, `create_page`, `edit_page` | Write | Yes |
 | `create_project`, `update_project`, `move_folder`, `create_notebook` | Write | No |
 | `create_event`, `update_event`, `delete_event` | Write | No |
@@ -68,7 +68,7 @@ A key for one project acts as an ordinary user, also when its person is the admi
 | GitHub issue | The agent sees "GitHub issue" instead of the live title; a person reviews the report |
 | Backlog | `backlog` on `create_ticket` and `update_ticket`; only unstarted tickets that you own or nobody owns |
 | Criteria | Send the line's `revision` from `get_ticket`; a changed line is refused. Ticking all lines completes nothing |
-| Tasks | An agent can list and add [tasks](../features/tickets.md#tasks-in-a-ticket), always at the end and only for people |
+| Tasks | List, append, start, stop and retry [tasks](../features/tickets.md#tasks-in-a-ticket) |
 | `edit_page` | Makes a suggestion; no Inbox notice yet. Agents cannot see or add pictures |
 | Repeating event | Only the whole series can change |
 | Link to a ticket | Name its asset ID when you create a page or ticket. You must be able to change that ticket, or nothing is made |

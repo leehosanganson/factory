@@ -96,12 +96,12 @@ func (row ticketRow) view() ticketView {
 }
 
 type listTickets struct {
-	State    string `json:"state,omitempty" enum:"todo,queued,working,needs_you,review,done,failed,stopped" desc:"Only tickets in this state. needs_you waits for a person's answer or help; review has a result that waits for a person."`
-	Folder   string `json:"folder,omitempty" desc:"Only tickets of this folder, by its name from list_projects."`
-	Project  string `json:"project_id,omitempty" desc:"Only tickets of the folders of this project, by its id from list_projects."`
-	Assignee string `json:"assignee,omitempty" desc:"Only tickets of this person: an id or a name from list_people, or me."`
-	Limit    int    `json:"limit,omitempty" desc:"The most tickets to return, 1 to 100. 50 when left out."`
-	Cursor   string `json:"cursor,omitempty" desc:"The next_cursor of an earlier answer, to go on from there with the same filters."`
+	State    string `json:"state,omitempty" enum:"todo,queued,working,needs_you,review,done,failed,stopped" desc:"needs_you asks for help; review awaits approval."`
+	Folder   string `json:"folder,omitempty" desc:"Folder name from list_projects."`
+	Project  string `json:"project_id,omitempty" desc:"Project id from list_projects."`
+	Assignee string `json:"assignee,omitempty" desc:"Person id, name or me."`
+	Limit    int    `json:"limit,omitempty" desc:"1 to 100; default 50."`
+	Cursor   string `json:"cursor,omitempty" desc:"next_cursor with the same filters."`
 }
 
 // place is where a list goes on. Skip counts the rows of that page that were already looked at.

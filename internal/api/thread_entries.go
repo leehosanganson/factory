@@ -332,7 +332,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			if reply := ticketReply(job); reply != "" && canReadReply(snapshot.Thread, job, callerID) {
 				add("result", reply, job.UpdatedAt)
 			}
-			if job.AwaitingAnswer() {
+			if job.Asked() {
 				add("question", job.Verification.AwaitingAnswer.Question, job.UpdatedAt)
 			}
 		}

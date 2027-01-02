@@ -442,6 +442,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 		// A steer note reads the announcement under the Job lock, which close and take also hold, so a
 		// note cannot become waiting just after its attempt closed.
 		if c.Stop || c.SteerJobID != "" {
+			if _, err = lockTaskAdmission(ctx, tx, c.SteerJobID); err != nil {
+				return ThreadEntry{}, err
+			}
 			if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_jobs WHERE id=$1 FOR UPDATE`, c.SteerJobID); err != nil {
 				return ThreadEntry{}, err
 			}
@@ -468,6 +471,20 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadEntry{}, err
 	}
+	review := c.review(snapshot)
+	var planned bool
+	if postgres && (c.Stop || !c.RecordOnly && !c.NoStart && c.SteerJobID == "") {
+		// An ordinary comment must not bypass task order or restart stopped work.
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_tasks WHERE thread_id=$1 AND state='open' AND agent<>'')`, c.ThreadID).Scan(&planned); err != nil {
+			return ThreadEntry{}, err
+		}
+		if planned {
+			if c.Stop || c.RequireRun {
+				return ThreadEntry{}, ErrCannotStart
+			}
+			c.NoStart = true
+		}
+	}
 	if c.SteerJobID != "" {
 		ownership := "factory_worker_ownership"
 		if postgres {
@@ -481,7 +498,16 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if err != nil {
 		return ThreadEntry{}, err
 	}
-	if err := reviewIssueTx(ctx, tx, c.ThreadID, c.review(snapshot)); err != nil {
+	var question string
+	if planned && !entry.mentionsAgent() {
+		jobs := snapshot.Current().Jobs
+		if snapshot.Thread.Status == ThreadStatusNeedsAnswer && len(jobs) > 0 && jobs[len(jobs)-1].taskRun && jobs[len(jobs)-1].AwaitingAnswer() {
+			question = jobs[len(jobs)-1].ID
+		} else {
+			review = nil
+		}
+	}
+	if err := reviewIssueTx(ctx, tx, c.ThreadID, review); err != nil {
 		return ThreadEntry{}, err
 	}
 	if request != nil {
@@ -502,7 +528,13 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if err != nil {
 		return ThreadEntry{}, err
 	}
-	if request == nil && entry.Kind == "comment" && c.Reply != nil && entry.mentionsAgent() {
+	if question != "" {
+		entry.JobID, err = store.(*PostgresStore).answerTask(ctx, tx, c, question, entry.ID)
+		if err != nil {
+			return ThreadEntry{}, err
+		}
+	}
+	if question == "" && request == nil && entry.Kind == "comment" && c.Reply != nil && entry.mentionsAgent() {
 		if err := admitReplyTx(ctx, store, tx, config, snapshot, &entry, c.Reply, postgres); err != nil {
 			return ThreadEntry{}, err
 		}

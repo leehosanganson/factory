@@ -239,10 +239,30 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
+	var planned, active bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_tasks WHERE thread_id=$1 AND state='open' AND agent<>''),
+ EXISTS(SELECT FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id JOIN factory_ticket_tasks k ON k.id=r.task_id WHERE k.thread_id=$1 AND j.status IN ('queued','running'))`, threadID).Scan(&planned, &active); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
+	if planned && (request.UpdateOf == "" || active) {
+		return ThreadSnapshot{}, Snapshot{}, false, ErrTasksOpen
+	}
 	if request.UpdateOf != "" {
 		current, err := threadMembers(ctx, tx, threadID, "", true)
 		if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if planned {
+			var published bool
+			for _, source := range current.Jobs {
+				if source.ID == request.UpdateOf && source.Provider != nil && source.Provider.Provider == ProviderGitHub && source.Request.Repository == request.Repository {
+					published = true
+					break
+				}
+			}
+			if !published {
+				return ThreadSnapshot{}, Snapshot{}, false, ErrTasksOpen
+			}
 		}
 		if !current.CanUpdate(request.UpdateOf) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict

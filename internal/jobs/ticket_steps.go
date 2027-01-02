@@ -707,6 +707,16 @@ func (s *PostgresStore) PinCheck(ctx context.Context, claim *AttemptClaim, head 
 	return tx.Commit()
 }
 
+// A correction resumes the writer, even if the check ran on a different line.
+func (s ThreadSnapshot) stepLine(kind string) string {
+	for _, step := range slices.Backward(s.Steps) {
+		if step.Kind == kind {
+			return s.lineOf(step.JobID)
+		}
+	}
+	return s.followupLine("")
+}
+
 // startStep queues the next turn on the ticket, or returns the question for the person when it may not
 // start by itself. The caller holds the ticket lock and sets the ticket's agent.
 func (s *PostgresStore) startStep(ctx context.Context, tx *sql.Tx, current ThreadSnapshot, step TicketStep, next string) (string, error) {
@@ -728,6 +738,7 @@ func (s *PostgresStore) startStep(ctx context.Context, tx *sql.Tx, current Threa
 	}
 	last := current.Jobs[len(current.Jobs)-1]
 	request := ticketRequest(ThreadRepository(current), current.assignmentTask(), next)
+	request.line = current.stepLine(step.Kind)
 	id, err := s.admitStepMemberTx(ctx, tx, thread, last.Submitter, last.Submitter, request, len(current.Jobs)+1)
 	if err != nil {
 		return "", err
