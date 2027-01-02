@@ -1514,7 +1514,7 @@ function App() {
   );
 
   if (current === 'harness') {
-    if (session.role === 'operator' && /^#settings\/compute(?:\/|$)/.test(hash)) return frame(<ComputePage key={hash} hash={hash} csrf={session.csrf || ''}/>);
+    if (session.role === 'operator' && /^#settings\/compute(?:\/|$)/.test(hash)) return frame(<ComputePage key={hash} hash={hash} csrf={session.csrf || ''} onNewRequest={openNewRequest}/>);
     const section = settingsSection(hash);
     const csrf = session.csrf || '';
     // A submitter reaches Notifications from the Inbox and has no other settings, so its back link returns there.

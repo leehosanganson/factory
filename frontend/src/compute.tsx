@@ -6,6 +6,7 @@ import { saveSettingsDraft, settingsDraft } from './draft-storage';
 import { confirmedSetup, programLabel, setupNeed, type CheckSetup } from './check-setup';
 import { Face } from './face';
 import { Icon, IconButton, IconLink } from './icons';
+import { joinedPath, useJoinComputer } from './join-computer';
 import { checkReason } from './model-step';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { agentHref, decodeRequestID } from './route';
@@ -78,7 +79,15 @@ function reason(code?: string) {
   }
 }
 
-function Detail({ item, csrf, changed, forgotten }: { item: Compute; csrf: string; changed: (row: Compute) => void; forgotten: () => void }) {
+function HarnessRows({ item, joining = false }: { item: Compute; joining?: boolean }) {
+  return <ul className="agent-rows">
+    {item.harnesses.map(h => <li className="agent-row" key={h.name}><strong>{h.program || h.name}{h.program && item.harnesses.some(other => other !== h && other.program === h.program) && ` · ${h.name}`}</strong>
+      <span className={joining ? undefined : 'agent-state'} data-tone={h.ready ? 'ready' : 'waiting'} data-result={h.ready ? 'available' : 'missing'}>
+        {h.ready ? 'Ready' : joining && h.reason === 'credentials_unavailable' ? 'Needs a login' : reason(h.reason)}</span></li>)}
+  </ul>;
+}
+
+function Detail({ item, csrf, changed, forgotten, joined, reported }: { joined?: boolean; reported: boolean; item: Compute; csrf: string; changed: (row: Compute) => void; forgotten: () => void }) {
   const draft = 'compute:' + item.id;
   const [edit, setEdit] = useState(() => settingsDraft(draft, { name: '', open: false }));
   const [forget, setForget] = useState(false);
@@ -107,7 +116,8 @@ function Detail({ item, csrf, changed, forgotten }: { item: Compute; csrf: strin
     setBusy(true);
     setError('');
     try {
-      const next = await api<Compute>(endpoint + '/' + encodeURIComponent(item.id), fields ? {
+      const path = !fields && joined ? joinedPath : endpoint;
+      const next = await api<Compute>(path + '/' + encodeURIComponent(item.id), fields ? {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
       } : { method: 'DELETE' }, csrf);
       if (!fields) {
@@ -139,52 +149,63 @@ function Detail({ item, csrf, changed, forgotten }: { item: Compute; csrf: strin
         <span className="compute-mark"><Icon name="monitor"/></span>
         <div><h2>{name}</h2>{item.name && <small className="muted">{item.id}</small>}</div>
         <State item={item}/>
-        {!edit.open && <IconButton ref={pencil} icon="edit" label="Rename compute" disabled={busy} onClick={() => rename(name)}/>}
+        {reported && !edit.open && <IconButton ref={pencil} icon="edit" label="Rename compute" disabled={busy} onClick={() => rename(name)}/>}
       </div>
       {edit.open && <form className="compute-rename" onSubmit={event => { event.preventDefault(); void change({ name: edit.name.trim() }); }}>
         <label>Name<input autoFocus value={edit.name} placeholder={item.id} readOnly={busy} onChange={event => rename(event.target.value)}/></label>
         <button type="button" className="secondary" disabled={busy} onClick={() => rename()}>Cancel</button><button disabled={busy}>Save</button>
       </form>}
-      <ul className="agent-rows">
+      {reported && <ul className="agent-rows">
         <li className="agent-row"><strong>Sandbox</strong><span>{item.sandboxed ? 'On' : 'Off'}</span></li>
         <li className="agent-row"><strong>Active runs</strong><span>{item.running}</span></li>
         <li className="agent-row"><strong>New work</strong><button className="secondary" disabled={busy} onClick={() => void change({ paused: !item.paused })}>{item.paused ? 'Resume' : 'Pause'}</button></li>
-      </ul>
+      </ul>}
     </section>
     <ProjectChecks checks={item.project_checks} />
-    {!!item.harnesses.length && <section><h3>Agent harnesses</h3><ul className="agent-rows">
-      {item.harnesses.map(h => <li className="agent-row" key={h.name}><strong>{h.program || h.name}{h.program && item.harnesses.some(other => other !== h && other.program === h.program) && ` · ${h.name}`}</strong>
-        <span className="agent-state" data-tone={h.ready ? 'ready' : 'waiting'}>{h.ready ? 'Ready' : reason(h.reason)}</span></li>)}
-    </ul></section>}
+    {!!item.harnesses.length && <section><h3>Agent harnesses</h3><HarnessRows item={item}/></section>}
     {!!item.agents.length && <section><h3>Agents</h3><ul className="agent-rows">
       {item.agents.map(agent => <li key={agent.name}><a className="agent-row" href={agentHref(agent.name)}><Face name={agent.label} agent captioned className="agent-mark"/><strong>{agent.label}</strong><Icon name="next"/></a></li>)}
     </ul></section>}
-    {!item.online && (item.agents.length ? <p className="muted">Remove its agents before forgetting this compute.</p> : forget ? <div role="group" aria-label="Forget compute" className="compute-forget">
-      <strong>Forget {name}?</strong><p>Its name and pause setting will be lost.</p>
+    {joined !== undefined && (joined || !item.online) && (!joined && item.agents.length ? <p className="muted">Remove its agents before forgetting this compute.</p> : forget ? <div role="group" aria-label={joined ? 'Remove computer' : 'Forget compute'} className="compute-forget">
+      <strong>{joined ? 'Remove' : 'Forget'} {name}?</strong><p>{joined ? 'Its key will stop working and active runs will stop. Its agents stay.' : 'Its name and pause setting will be lost.'}</p>
       <button autoFocus className="secondary" disabled={busy} onClick={() => { restoreFocus.current = 'forget'; setForget(false); setError(''); }}>Cancel</button>{' '}
-      <button className="danger" disabled={busy} onClick={() => void change()}>Forget</button>
-    </div> : <div><button ref={forgetButton} className="danger-text agent-remove" disabled={busy} onClick={() => setForget(true)}>Forget compute</button></div>)}
+      <button className="danger" disabled={busy} onClick={() => void change()}>{joined ? 'Remove' : 'Forget'}</button>
+    </div> : <div><button ref={forgetButton} className="danger-text agent-remove" disabled={busy} onClick={() => setForget(true)}>{joined ? 'Remove computer' : 'Forget compute'}</button></div>)}
     {error && <p className="error" data-message="error">{error}</p>}
   </>;
 }
 
-export function ComputePage({ hash, csrf }: { hash: string; csrf: string }) {
+export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: string; onNewRequest: () => void }) {
+  const join = useJoinComputer(csrf);
   const id = decodeRequestID(hash.slice(computeLink.length + 1));
-  const { rows, unsupported, failed, refresh, setRows } = useCompute(true);
+  const { rows: reported, unsupported, failed, refresh, setRows } = useCompute(true);
+  // A key survives a restart, even before the computer sends its first report.
+  const missing = join.joined?.computers.filter(c => !reported?.some(row => row.id === c.id)) ?? [];
+  const rows = reported?.concat(missing.map(c => ({ ...c, name: c.name === c.id ? undefined : c.name,
+    paused: false, sandboxed: false, needs_update: false, running: 0, harnesses: [], agents: [] })));
+  const connected = rows?.find(row => row.id === join.connected);
   const item = rows?.find(row => row.id === id);
   const error = failed && 'Could not load compute. Check your connection.';
   useAnnounce(error, 'assertive');
-  return <Page id="settings" className={'settings-page agents-page ' + (id ? 'agent-page' : '')} title="Compute" tools={!id && rows && <IconLink icon="plus" label="Add compute" href={computeGuide} target="_blank" rel="noopener noreferrer"/>}
+  return <Page id="settings" className={'settings-page agents-page ' + (id ? 'agent-page' : '')} title="Compute" tools={!id && rows && (join.tools || <IconLink icon="plus" label="Add compute" href={computeGuide} target="_blank" rel="noopener noreferrer"/>)}
     back={<IconLink className="settings-back" icon="back" label={id ? 'Back to Compute' : 'Back to Settings'} href={id ? computeLink : '#settings'}/>}>
     {error && <ListError message={error} retry={refresh}/>}
-    {unsupported ? <QuietEmpty>This server does not support Compute.</QuietEmpty> : !rows ? !failed && <LoadingRows/> : id ? item ? <Detail item={item} csrf={csrf} changed={next => {
+    {join.failure}
+    {unsupported ? <QuietEmpty>This server does not support Compute.</QuietEmpty> : !rows ? !failed && <LoadingRows/> : id ? item ? <Detail item={item} csrf={csrf} joined={join.joined?.computers.some(c => c.id === id)} reported={!!reported?.some(c => c.id === id)} changed={next => {
       setRows(current => current?.map(row => row.id === id ? next : row));
       refresh();
-    }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : <QuietEmpty>Compute not found</QuietEmpty> : <section>
-      <ul className="agent-rows compute-list" aria-label="Compute">{rows.map(row => <li key={row.id}>
+    }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : join.joined && <QuietEmpty>Compute not found</QuietEmpty> : <section>
+      {join.content}
+      {join.connected && <section className="join-computer" aria-label="Connected computer">
+        <a className="agent-row" href={computeHref(join.connected)}><Icon name="monitor"/><strong>{connected?.name || join.connected}</strong>{connected?.online && <span>Online</span>}</a>
+        {connected?.harnesses.length ? <div className="agent-tools"><HarnessRows item={connected} joining/></div>
+          : <span className="muted">{connected?.online ? 'Install Claude Code, Codex, OpenCode or Pi.' : 'Waiting for the Worker…'}</span>}
+        <button onClick={onNewRequest}>Create a ticket</button>
+      </section>}
+      <ul className="agent-rows compute-list" aria-label="Compute">{rows.filter(row => row.id !== join.connected).map(row => <li key={row.id}>
         <a className="agent-row compute-row" href={computeHref(row.id)}><Icon name="monitor"/><strong>{row.name || row.id}<small className="agent-role">{row.agents.map(agent => agent.label).join(', ')}</small></strong><State item={row}/><Icon name="next"/></a>
       </li>)}</ul>
-      {!rows.length && <QuietEmpty>No compute connected</QuietEmpty>}
+      {!rows.length && !join.content && !join.connected && <QuietEmpty>No compute connected</QuietEmpty>}
     </section>}
   </Page>;
 }

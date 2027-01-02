@@ -546,7 +546,11 @@ Open an agent (`#agents/<id>`) and select **Edit agent** to save the name, initi
 
 ## Compute
 
-Admins open **Settings → Compute** or follow the compute name on an agent. Settings shows how many machines are online. On older servers without Compute, the links are hidden. The plus opens the [setup guide](add-a-computer.md). Select a machine (`#settings/compute/<id>`) to see its connection, sandbox, active run count, harness checks and agents. **Update Factory** means the Worker on that machine needs an update to pass responsibilities and instructions to agents. Rename it with the pencil. **Pause** lets current work finish. Tickets that can run only there say why they wait. **Resume** lets them start. **Forget compute** appears only when the machine is offline and has no agents. Remove its agents first, then confirm that you want to forget the machine. See [Manage the computers](rest-worker.md#manage-the-computers).
+Admins open **Settings → Compute** or follow the compute name on an agent. Settings shows how many machines are online. On older servers without Compute, the links are hidden. On a server that accepts Worker codes, select **Add a computer**. Copy the command to the other computer and run it. Copy the code separately when asked. It works once within 15 minutes. **Get new code** replaces an expired code. **Cancel** closes the panel but does not invalidate an unused code. If the page shows a plus instead, it opens the [setup guide](add-a-computer.md).
+
+Leave Compute open to see the computer appear. Once its Worker reports, each agent program shows **Ready** or what it needs. **Create a ticket** opens the new ticket form. To stop a computer that joined with a code, open its page, select **Remove computer** and confirm **Remove**. Its key stops working, including for active runs. Agents you created stay. Computers using a shared secret have no such button.
+
+Select a machine (`#settings/compute/<id>`) to see its connection, sandbox, active run count, harness checks and agents. **Update Factory** means the Worker on that machine needs an update to pass responsibilities and instructions to agents. Rename it with the pencil. **Pause** lets current work finish. Tickets that can run only there say why they wait. **Resume** lets them start. **Forget compute** clears saved settings for an offline machine without a join key or agents. Remove its agents first, then confirm that you want to forget the machine. See [Manage the computers](rest-worker.md#manage-the-computers).
 
 ## An agent's model
 

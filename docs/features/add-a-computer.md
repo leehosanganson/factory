@@ -26,7 +26,11 @@ cd factory
 go build -o bin/factory ./cmd/factory
 ```
 
-4. **Join**, or go on with step 5 to write the settings yourself. An admin makes a code for one computer. There is no button for it yet. Ask the server with the key of `api_key_file`, after you updated [every server process](rest-worker.md#a-key-for-each-computer). The key here is in a private file that `curl` reads, so that it is not in the command:
+4. **Join**, or go on with step 5 to write the settings yourself. After you update [every server process](rest-worker.md#a-key-for-each-computer), sign in as an admin at an address the new computer can reach. Open **Settings → Compute → Add a computer**. Copy the command to the new computer. If you built Factory in step 3, replace `factory` at the start with `./bin/factory`. Run it, then copy the code separately when it asks. Other accounts can read a command line. The code works once, for 15 minutes. If it expires, select **Get new code**.
+
+Keep Compute open. The computer appears by itself. Once you start the Worker, you can see which agents are ready and what the others need. To disconnect just this computer, open its page and confirm **Remove computer**. Its key stops working immediately.
+
+Without the web app, an admin can ask the server with the key of `api_key_file`. The key here is in a private file that `curl` reads, so that it is not in the command:
 
 ```sh
 curl --fail-with-body --request POST --header @/path/to/private/curl-headers https://factory.home.arpa/v1/worker-codes

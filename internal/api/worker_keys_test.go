@@ -133,6 +133,23 @@ func TestPostgresAWorkerCodeSaysHowToReachAndTrustTheServer(t *testing.T) {
 	}
 }
 
+func TestPostgresJoinedComputersSaysWhenToOfferCodes(t *testing.T) {
+	_, _, h := newJoinFixture(t)
+	for host, local := range map[string]bool{"localhost:8443": true, "127.0.0.1": true, "[::1]": true, "factory.example": false} {
+		r := httptest.NewRequest("GET", "/v1/joined-computers", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(w, r)
+		var list struct {
+			CanJoin   bool `json:"can_join"`
+			LocalOnly bool `json:"local_only"`
+		}
+		if json.Unmarshal(w.Body.Bytes(), &list) != nil || !list.CanJoin || list.LocalOnly != local {
+			t.Errorf("joined computers at %s: %d %s", host, w.Code, w.Body)
+		}
+	}
+}
+
 func TestPostgresAServerThatTakesNoComputersMakesNoCode(t *testing.T) {
 	_, h := newPostgresRemoteWorkerHTTPFixture(t)
 	h.config.DashboardOperatorID = "admin"
@@ -147,7 +164,7 @@ func TestPostgresAServerThatTakesNoComputersMakesNoCode(t *testing.T) {
 	if w := asAdmin(h, "POST", "/v1/worker-codes", ""); w.Code != http.StatusConflict {
 		t.Errorf("without the Worker API: %d %s", w.Code, w.Body)
 	}
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"computers":[]}` {
+	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"computers":[],"local_only":false}` {
 		t.Errorf("list without the Worker API: %d %s", w.Code, w.Body)
 	}
 }
