@@ -23,3 +23,19 @@ Feature: Write before an agent is set up
     And the note "Seeds to buy" that says "Tomatoes and basil."
     When I load the page again
     Then the note says "Tomatoes and basil."
+
+  @phone @issue-981
+  Scenario: Let an agent change notes that I wrote before
+    Given I am signed in
+    And no computer is connected
+    And the project "Garden"
+    And the note "Seeds to buy" that says "Tomatoes and basil."
+    And a Factory that is ready for work
+    When I load the page again
+    And I leave the note
+    And I ask for "Add chives"
+    Then the agent answers "I added chives."
+    When I keep the result
+    Then the ticket is done
+    And the note "Seeds to buy" in "Garden" says "Tomatoes, basil and chives."
+    And the history of "Seeds to buy" has 3 versions

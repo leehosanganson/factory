@@ -55,7 +55,6 @@ When('I create the note {string} in another tab', async ({ page, factory }, titl
   await writeNote(tab, title);
   await tab.close();
 });
-Given('the notes {string} in the database', ({ factory }, title: string) => factory.addDatabaseNotes(title));
 When('I write the note {string}', ({ page }, title: string) => writeNote(page, title));
 Given('the note {string} that says {string}', async ({ page }, title: string, words: string) => {
   await writeNote(page, title);
@@ -141,7 +140,12 @@ const versions = (page: Page) => page.getByRole('list', { name: 'Versions' }).ge
 const historyHas = async (page: Page, title: string, count: number) => {
   await openPage(page, 'Board');
   await openNote(page, 'Garden', title);
-  await page.getByRole('link', { name: 'History', exact: true }).click();
+  const history = page.getByRole('link', { name: 'History', exact: true });
+  const options = page.getByRole('button', { name: 'Page options', exact: true });
+  await expect(history.or(options).first()).toBeVisible();
+  // A phone keeps it behind the options of the page.
+  if (!await history.isVisible()) await options.click();
+  await history.click();
   await expect(versions(page)).toHaveCount(count);
 };
 Then('the history of {string} has {int} versions', ({ page }, title: string, count: number) => historyHas(page, title, count));

@@ -587,11 +587,6 @@ export class Factory {
     this.sql("UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()");
   }
 
-  // People cannot start notes in the database on a screen yet.
-  addDatabaseNotes(title: string) {
-    this.sql(`INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES('${title.toLowerCase()}','${title}','database','ready',1)`);
-  }
-
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }
 
   async stop() {
