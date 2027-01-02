@@ -46,7 +46,7 @@ The projects folder is remembered in the state folder's `.env`. [Projects folder
 
 The state folder has mode `0700`. It holds `.env` with the database password, `runtime/` with other secrets and settings, `docker-compose.yaml` and `launcher.log`. The database is in a Docker volume. The generated database password is removed from the log.
 
-The launcher does not use a Claude Code login from your computer. Enter an API key in the browser.
+The launcher does not use a Claude Code login from your device. Enter an API key in the browser.
 
 ## If it does not start
 

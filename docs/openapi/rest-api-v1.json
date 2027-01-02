@@ -11,7 +11,7 @@
       "get": { "summary": "With a dashboard session, fetch a public GitHub attachment or raw picture without GitHub credentials. One url parameter, HTTPS only, without a query string. Returns a PNG, JPEG, GIF or WebP up to 10 MiB with private browser caching for 300 seconds; 404 if unavailable, unsafe or over eight seconds including time waiting for one of four concurrent reads, 401 without a session." }
     },
     "/ui/api/v1/jobs": {
-      "get": { "summary": "Admin only: interrupted=true lists up to 10 interrupted runs in ID order. Send the last ID as after for more. Returns recovery_needed, has_more and jobs with id, updated_at, submitter_name and optional thread_id, title, agent and computer. This filter is not available with bearer authentication." }
+      "get": { "summary": "Admin only: interrupted=true lists up to 10 interrupted runs in ID order. Send the last ID as after for more. Returns recovery_needed, has_more and jobs with id, updated_at, submitter_name and optional thread_id, title, agent and compute. This filter is not available with bearer authentication." }
     },
     "/ui/api/v1/jobs/{id}": {
       "get": { "summary": "Admin run details include recovery_state and, for interrupted runs, the agent when known and can_close when eligible for manual closure. If Factory cannot read provider evidence, close_check_failed is true instead. Eligibility is checked again on write." }
@@ -2888,12 +2888,12 @@
     "/v1/compute": {
       "get": {
         "operationId": "listCompute",
-        "summary": "List the computers that run agents",
+        "summary": "List the compute that runs agents",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "Every computer the server knows, ordered by ID: those connected now, those with a name or a pause, those agents were made for, and others seen since the server started. A submitter gets 404. A computer chose its own ID and the names of its harnesses, so show both as plain text.",
+        "description": "Every compute the server knows, ordered by ID: connected now, with a name or a pause, with agents made for it, or seen since the server started. A submitter gets 404. Compute chose its own ID and the names of its harnesses, so show both as plain text.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
-          "200": { "description": "The computers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputeList" } } } },
+          "200": { "description": "The compute.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputeList" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
@@ -2903,37 +2903,37 @@
       }
     },
     "/v1/compute/{id}": {
-      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The ID of a computer of the list.", "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } } ],
+      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The ID of compute of the list.", "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } } ],
       "patch": {
         "operationId": "updateCompute",
-        "summary": "Name, pause or resume a computer",
+        "summary": "Name, pause or resume compute",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "What is left out stays as it is. A paused computer finishes its runs and starts no new one; queued work that only paused computers can take says so in its waiting text. Both survive a restart of the server.",
+        "description": "What is left out stays as it is. Paused compute finishes its runs and starts no new one; queued work that only paused compute can take says so in its waiting text. Both survive a restart of the server.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComputeUpdate" } } } },
         "responses": {
-          "200": { "description": "The computer.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Compute" } } } },
+          "200": { "description": "The compute.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Compute" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only PATCH and DELETE are supported on this path." },
-          "409": { "description": "Another computer has the name (name_taken), too many computers have a name or a pause (too_many), or this server has no settings file to save it in (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Another compute has the name (name_taken), too much compute has a name or a pause (too_many), or this server has no settings file to save it in (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "description": "The change could not be saved, or the runs cannot be read now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       },
       "delete": {
         "operationId": "forgetCompute",
-        "summary": "Forget a computer that is gone",
+        "summary": "Forget compute that is gone",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "Drops the name, the pause and what the server knows about the computer. One that connects again is new.",
+        "description": "Drops the name, the pause and what the server knows about the compute. One that connects again is new.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
-          "204": { "description": "The computer is forgotten." },
+          "204": { "description": "The compute is forgotten." },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only PATCH and DELETE are supported on this path." },
-          "409": { "description": "The computer is connected (online), or an agent was made for it (has_agents).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The compute is connected (online), or an agent was made for it (has_agents).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "The change could not be saved.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
@@ -2941,9 +2941,9 @@
     "/v1/worker-codes": {
       "post": {
         "operationId": "createWorkerCode",
-        "summary": "Make a code with which one computer can join",
+        "summary": "Make a code with which one compute can join",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "The code works once, for 15 minutes, and is only in this answer. Run the command on the other computer. Ask for the code's status with its id. A submitter gets 404.",
+        "description": "The code works once, for 15 minutes, and is only in this answer. Run the command on the other compute. Ask for the code's status with its id. A submitter gets 404.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "201": { "description": "The code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerCode" } } } },
@@ -2951,7 +2951,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only POST is supported on this path." },
-          "409": { "description": "This server takes no other computers (workers_off), or 20 codes already wait for one (too_many).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "This server takes no other compute (workers_off), or 20 codes already wait for one (too_many).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "The code could not be saved, or the certificate file could not be read (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
@@ -2960,7 +2960,7 @@
       "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The id of the code, not the code itself.", "schema": { "type": "string" } } ],
       "get": {
         "operationId": "getWorkerCode",
-        "summary": "Read whether a computer used a code",
+        "summary": "Read whether compute used a code",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
         "description": "The code itself is not in the answer. A code is forgotten a day after it ended. A submitter gets 404.",
         "security": [{ "bearerAuth": [] }],
@@ -2969,40 +2969,40 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET is supported on this path." },
-          "503": { "description": "The computers could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+          "503": { "description": "The compute could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
-    "/v1/joined-computers": {
+    "/v1/joined-compute": {
       "get": {
-        "operationId": "listJoinedComputers",
-        "summary": "List the computers that joined with a code",
+        "operationId": "listJoinedCompute",
+        "summary": "List the compute that joined with a code",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "Ordered by ID. Each has a key of its own, which is in no answer. Computers with the shared secret are only in /v1/compute, where the agents of every computer are. A submitter gets 404.",
+        "description": "Ordered by ID. Each has a key of its own, which is in no answer. Compute with the shared secret is only in /v1/compute, where the agents of every compute are. A submitter gets 404.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
-          "200": { "description": "The computers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JoinedComputerList" } } } },
+          "200": { "description": "The compute.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JoinedComputeList" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET is supported on this path." },
-          "503": { "description": "The computers could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+          "503": { "description": "The compute could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
-    "/v1/joined-computers/{id}": {
-      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The ID of a computer of the list.", "schema": { "type": "string" } } ],
+    "/v1/joined-compute/{id}": {
+      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The ID of compute of the list.", "schema": { "type": "string" } } ],
       "delete": {
-        "operationId": "removeJoinedComputer",
-        "summary": "Remove a computer that joined with a code",
+        "operationId": "removeJoinedCompute",
+        "summary": "Remove compute that joined with a code",
         "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "Its key stops at the next request, also for a run it has now. That run ends as the run of a computer that went away. The computer can join again with a new code, under a new name. A submitter gets 404.",
+        "description": "Its key stops at the next request, also for a run it has now. That run ends as the run of compute that went away. The compute can join again with a new code, under a new name. A submitter gets 404.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
-          "204": { "description": "The key of the computer works no more." },
+          "204": { "description": "The key of the compute works no more." },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only DELETE is supported on this path." },
-          "503": { "description": "The computers could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+          "503": { "description": "The compute could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
@@ -4349,20 +4349,20 @@
     "/v1/worker/join": {
       "post": {
         "operationId": "joinWorker",
-        "summary": "Trade a code for a key of this computer",
-        "description": "factory worker join calls this. The computer makes its own key and sends it once; the server keeps only its hash. The same code with the same key gives the same answer again, until the code ends. A wrong, a used and an old code get the same answer. After too many wrong codes an address gets 429 for every code. At the limit over all, only a good code still works.",
+        "summary": "Trade a code for a key of this compute",
+        "description": "factory worker join calls this. The compute makes its own key and sends it once; the server keeps only its hash. The same code with the same key gives the same answer again, until the code ends. A wrong, a used and an old code get the same answer. After too many wrong codes an address gets 429 for every code. At the limit over all, only a good code still works.",
         "security": [],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerJoin" } } } },
         "responses": {
-          "200": { "description": "The computer joined.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerJoined" } } } },
+          "200": { "description": "The compute joined.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerJoined" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "403": { "description": "The code is wrong, was already used, or is older than 15 minutes (code_refused).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "404": { "description": "This server takes no other computers." },
+          "404": { "description": "This server takes no other compute." },
           "405": { "description": "Only POST is supported on this path." },
           "413": { "description": "The body is larger than 2 KiB.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
-          "429": { "description": "Too many wrong codes, or too many computers at this moment (too_many_tries).", "headers": { "Retry-After": { "schema": { "type": "integer" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "503": { "description": "The computer could not be saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+          "429": { "description": "Too many wrong codes, or too many Workers joining at this moment (too_many_tries).", "headers": { "Retry-After": { "schema": { "type": "integer" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "The compute could not be saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }
     },
@@ -4412,7 +4412,7 @@
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
-        "parameters": [ { "name": "Factory-No-Publish", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept no_publish runs and use the Controller for Git reads." }, { "name": "Factory-Working-Notes", "in": "header", "schema": { "type": "string", "enum": ["0", "1"] }, "description": "1: with thread sessions, accept a writable copy of database notes instead of a local folder. 0: the Worker could do that, but its sandbox image is too old." }, { "name": "Factory-Notes-Hand-In", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, hand in the new notes, tickets, files and proof of a run on database notes. Without it the Worker gets no such run." }, { "name": "Factory-Note-Sources", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that name documents. Read them through note-file." }, { "name": "Factory-Note-Research", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that ask for web research. Keep each page through note-result before the agent starts." }, { "name": "Factory-Return-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept private file hand-ins on supported tickets and replies." }, { "name": "Factory-Database-Notes", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept database_notes independently of local folder support." }, { "name": "Factory-Ticket-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept prior_work separately from the position in ticket history. Requires thread sessions." }, { "name": "Factory-Ticket-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer ticket steps with a disposable copy and no publication or write hand-in on checks. Only the host sandbox enforces read-only access. Requires thread sessions." }, { "name": "Factory-Ticket-Start", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts ticket_start and records the start with the checkout. Required to resume an interrupted recorded start, not because an earlier start succeeded. An incompatible computer cannot confirm that recovery and the ticket reports that an update is needed. This alone does not let another Worker take a correction. The named agent must have moved there, or the Worker with the files must have reported a missing or unusable checkout and recovery must be allowed or confirmed." }, { "name": "Factory-Fresh-Copy", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts fresh_copy on a confirmed fresh start." }, { "name": "Factory-Continue-PR", "in": "header", "schema": { "type": "string", "enum": ["1", "2"] }, "description": "Both versions support corrections and publication retries. Only version 2 can claim automatic updates, merge the target before checks, skip the agent on clean updates and recheck both branches before pushing." }, { "name": "Factory-Move-PR", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Continue-PR: 1 or 2, offer to take a moved review. Claims select the first eligible queued job without provider calls. For publication.moved or a review with no installed checkout, check the open pull request, repository, base, head branch and delivered commit before starting the agent. Allow three one-second reads with 250 ms between attempts for temporary errors and five seconds total for lookup. Allow a separate two minutes for Git fetch, within the job timeout. Fail the run on mismatch or exhaustion. The Worker fetches only the named branch under refs/heads/, not a tag. For both automatic moves and fresh_copy, start at the checked branch head if it contains the recorded commit. Reject a different fetched head or a rewritten history. An existing folder requires consent unless its record proves an earlier start. Only a Worker report of failure before the agent starts leaves the files with the previous Worker. If a moved run stops without a report, resume on the new Worker unless a fresh start is confirmed. Another destination must check the review again. A Worker with an installed checkout from the current start resumes in place, keeping drafts and local commits or stopping if it cannot advance safely." }, { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Criteria", "in": "header", "schema": { "type": "string", "enum": ["2"] }, "description": "The Worker can receive success criteria in agent_prompt and keep reports out of logs and publication text." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." }, { "name": "Factory-Ticket-Tasks", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept agent tasks with thread sessions." }, { "name": "Factory-Worker-Profile", "in": "header", "schema": { "type": "string", "maxLength": 61 }, "description": "Name and version of the Worker, as Linux/1.0.0. Kept with the run." }, { "name": "Factory-Agent-Versions", "in": "header", "schema": { "type": "string", "maxLength": 1600 }, "description": "For each agent its name in the configuration, its adapter and, when known, its version, as claude=claude/2.1.358, second=codex. Kept with the run that the agent gets. Wrong parts are left out without an error." }, { "name": "Factory-Hand-In-Report", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept hand_in_report and send the report of an agent in evidence.report." }, { "name": "Factory-Hand-In-Tasks", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Understands hand_in_tasks on claims." } ],
+        "parameters": [ { "name": "Factory-No-Publish", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept no_publish runs and use the Controller for Git reads." }, { "name": "Factory-Working-Notes", "in": "header", "schema": { "type": "string", "enum": ["0", "1"] }, "description": "1: with thread sessions, accept a writable copy of database notes instead of a local folder. 0: the Worker could do that, but its sandbox image is too old." }, { "name": "Factory-Notes-Hand-In", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, hand in the new notes, tickets, files and proof of a run on database notes. Without it the Worker gets no such run." }, { "name": "Factory-Note-Sources", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that name documents. Read them through note-file." }, { "name": "Factory-Note-Research", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that ask for web research. Keep each page through note-result before the agent starts." }, { "name": "Factory-Return-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept private file hand-ins on supported tickets and replies." }, { "name": "Factory-Database-Notes", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept database_notes independently of local folder support." }, { "name": "Factory-Ticket-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept prior_work separately from the position in ticket history. Requires thread sessions." }, { "name": "Factory-Ticket-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer ticket steps with a disposable copy and no publication or write hand-in on checks. Only the host sandbox enforces read-only access. Requires thread sessions." }, { "name": "Factory-Ticket-Start", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts ticket_start and records the start with the checkout. Required to resume an interrupted recorded start, not because an earlier start succeeded. Incompatible compute cannot confirm that recovery and the ticket reports that an update is needed. This alone does not let another Worker take a correction. The named agent must have moved there, or the Worker with the files must have reported a missing or unusable checkout and recovery must be allowed or confirmed." }, { "name": "Factory-Fresh-Copy", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts fresh_copy on a confirmed fresh start." }, { "name": "Factory-Continue-PR", "in": "header", "schema": { "type": "string", "enum": ["1", "2"] }, "description": "Both versions support corrections and publication retries. Only version 2 can claim automatic updates, merge the target before checks, skip the agent on clean updates and recheck both branches before pushing." }, { "name": "Factory-Move-PR", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Continue-PR: 1 or 2, offer to take a moved review. Claims select the first eligible queued job without provider calls. For publication.moved or a review with no installed checkout, check the open pull request, repository, base, head branch and delivered commit before starting the agent. Allow three one-second reads with 250 ms between attempts for temporary errors and five seconds total for lookup. Allow a separate two minutes for Git fetch, within the job timeout. Fail the run on mismatch or exhaustion. The Worker fetches only the named branch under refs/heads/, not a tag. For both automatic moves and fresh_copy, start at the checked branch head if it contains the recorded commit. Reject a different fetched head or a rewritten history. An existing folder requires consent unless its record proves an earlier start. Only a Worker report of failure before the agent starts leaves the files with the previous Worker. If a moved run stops without a report, resume on the new Worker unless a fresh start is confirmed. Another destination must check the review again. A Worker with an installed checkout from the current start resumes in place, keeping drafts and local commits or stopping if it cannot advance safely." }, { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Criteria", "in": "header", "schema": { "type": "string", "enum": ["2"] }, "description": "The Worker can receive success criteria in agent_prompt and keep reports out of logs and publication text." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." }, { "name": "Factory-Ticket-Tasks", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept agent tasks with thread sessions." }, { "name": "Factory-Worker-Profile", "in": "header", "schema": { "type": "string", "maxLength": 61 }, "description": "Name and version of the Worker, as Linux/1.0.0. Kept with the run." }, { "name": "Factory-Agent-Versions", "in": "header", "schema": { "type": "string", "maxLength": 1600 }, "description": "For each agent its name in the configuration, its adapter and, when known, its version, as claude=claude/2.1.358, second=codex. Kept with the run that the agent gets. Wrong parts are left out without an error." }, { "name": "Factory-Hand-In-Report", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept hand_in_report and send the report of an agent in evidence.report." }, { "name": "Factory-Hand-In-Tasks", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Understands hand_in_tasks on claims." } ],
         "summary": "Claim a queued job for a remote Worker",
         "description": "Optional Worker-only endpoint, enabled by remote_worker_api on a PostgreSQL-backed Controller. It is authenticated with the separately configured shared-secret Worker bearer credential, not the human/operator API credential or worker-session credential. Claim ID retries from the same worker and boot return the same active claim and owner token only when the allowed repository set is exactly unchanged; reuse with a changed set, worker, or boot conflicts. Returns 204 when no queued job or worker capacity is available. The returned owner_token is a worker-only fencing value: it is present only in this authenticated claim response and is required for that attempt's heartbeat and finish. It is not exposed in public job snapshots. The HTTP API server does not terminate TLS; use HTTPS except for loopback-only development. Standalone Workers reject non-loopback HTTP unless the local config explicitly sets allow_insecure_http=true; redirects are not followed.",
         "security": [ { "remoteWorkerBearer": [] } ],
@@ -4999,7 +4999,7 @@
         "operationId": "startFresh",
         "summary": "Allow a returned ticket to start without local changes",
         "x-allowed-roles": [ "submitter or owner who can read the run", "operator who holds the ticket" ],
-        "description": "Send the fresh object shown on the first outstanding correction in the dashboard ticket detail unchanged. Its job field identifies that correction, even when a later one is queued, canceled or failed. The previous Worker keeps ownership if the new Worker reports that preparation failed before the agent started. Without a report, a stopped run counts as local work on the new Worker. If the Worker cannot use the retained folder, the next queued correction offers a fresh start, even on the same Worker or without a named agent. The offer and confirmation use only the project of that correction. A folder of unknown origin requires confirmation even after interruption. A ready destination may have worked on the ticket before. A Build requires a destination that supports ticket steps. A Check never accepts a fresh start: unpublished changes must be read on the builder’s Worker. Consent applies only to that run and move. Confirmation updates the ticket’s last change time and records the person who confirmed. A confirmed GitHub result with no later local run follows the agent automatically without a fresh object. A refusal can pause an automatic move and offer a fresh start. A general preparation failure such as workspace or review_permission does not prevent the owning Worker from retrying in place, with or without start records. Temporary review lookup and fetch failures allow automatic retry. Confirmation never overrides a failed review check. The latest full ticket job can include computer, the display name of the Worker that took the correction. Starting afresh after later local work keeps the project’s GitHub review and uses its current head if it contains the recorded commit. A changed base branch prevents confirmation. An uncertain first GitHub or GitLab publication must be resolved before another send. No files are deleted and the job keeps its queue position. A successful response does not mean the Worker has started.",
+        "description": "Send the fresh object shown on the first outstanding correction in the dashboard ticket detail unchanged. Its job field identifies that correction, even when a later one is queued, canceled or failed. The previous Worker keeps ownership if the new Worker reports that preparation failed before the agent started. Without a report, a stopped run counts as local work on the new Worker. If the Worker cannot use the retained folder, the next queued correction offers a fresh start, even on the same Worker or without a named agent. The offer and confirmation use only the project of that correction. A folder of unknown origin requires confirmation even after interruption. A ready destination may have worked on the ticket before. A Build requires a destination that supports ticket steps. A Check never accepts a fresh start: unpublished changes must be read on the builder’s Worker. Consent applies only to that run and move. Confirmation updates the ticket’s last change time and records the person who confirmed. A confirmed GitHub result with no later local run follows the agent automatically without a fresh object. A refusal can pause an automatic move and offer a fresh start. A general preparation failure such as workspace or review_permission does not prevent the owning Worker from retrying in place, with or without start records. Temporary review lookup and fetch failures allow automatic retry. Confirmation never overrides a failed review check. The latest full ticket job can include compute, the display name of the Worker that took the correction. Starting afresh after later local work keeps the project’s GitHub review and uses its current head if it contains the recorded commit. A changed base branch prevents confirmation. An uncertain first GitHub or GitLab publication must be resolved before another send. No files are deleted and the job keeps its queue position. A successful response does not mean the Worker has started.",
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["job", "source", "destination", "revision"], "properties": { "job": { "type": "string" }, "source": { "type": "string" }, "destination": { "type": "string" }, "revision": { "type": "integer", "minimum": 0 } } } } } },
         "responses": {
@@ -5347,7 +5347,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "POST only." },
-          "409": { "description": "secret_held, delivery_uncertain, computer_offline or delivery_done." }
+          "409": { "description": "secret_held, delivery_uncertain, compute_offline or delivery_done." }
         }
       }
     },
@@ -5363,7 +5363,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "POST only." },
-          "409": { "description": "delivery_uncertain, computer_offline or delivery_done." }
+          "409": { "description": "delivery_uncertain, compute_offline or delivery_done." }
         }
       }
     },
@@ -5528,8 +5528,8 @@
       "remoteWorkerBearer": {
         "type": "http",
         "scheme": "bearer",
-        "bearerFormat": "Worker shared secret, or the key of one computer",
-        "description": "Separate operator-provisioned shared secret for the optional PostgreSQL-backed remote Worker API, or the key that one computer got with a code through /v1/worker/join. A request with such a key must name that computer as worker_id, and one with the shared secret must not name a computer that joined: otherwise it gets 403 (wrong_computer). It is not an operator, submitter, or worker-session credential. Use only over HTTPS except for loopback or a private network explicitly opted into by the standalone Worker configuration; the API server does not terminate TLS."
+        "bearerFormat": "Worker shared secret, or the key of one compute",
+        "description": "Separate operator-provisioned shared secret for the optional PostgreSQL-backed remote Worker API, or the key that one compute got with a code through /v1/worker/join. A request with such a key must name that compute as worker_id, and one with the shared secret must not name compute that joined: otherwise it gets 403 (wrong_compute). It is not an operator, submitter, or worker-session credential. Use only over HTTPS except for loopback or a private network explicitly opted into by the standalone Worker configuration; the API server does not terminate TLS."
       }
     },
     "parameters": {
@@ -5830,7 +5830,7 @@
           "label": { "type": "string", "description": "What people see: the admin's name for the agent, or a default." },
           "initials": { "type": "string", "maxLength": 2 },
           "program": { "type": "string", "description": "The program it runs, such as Claude Code." },
-          "compute": { "type": "string", "description": "Display name of the assigned computer for an agent made in Factory." },
+          "compute": { "type": "string", "description": "Display name of the assigned compute for an agent made in Factory." },
           "role": { "type": "string", "maxLength": 80, "description": "Its responsibility in one line. Omitted when empty." },
           "instructions": { "type": "string", "maxLength": 4000, "description": "How it should work, as plain text with line breaks. Omitted when empty." },
           "capabilities": {
@@ -5861,7 +5861,7 @@
           "id": { "type": "string", "description": "Names the code without being it." },
           "status": { "type": "string", "enum": ["waiting", "used", "expired"] },
           "expires_at": { "type": "string", "format": "date-time", "description": "When the code ends." },
-          "worker_id": { "type": "string", "description": "The computer that used the code." }
+          "worker_id": { "type": "string", "description": "The compute that used the code." }
         }
       },
       "WorkerCode": {
@@ -5873,18 +5873,18 @@
           "code": { "type": "string", "description": "Such as K7QM-2XPD-9HTV. It is not kept and not shown again." },
           "address": { "type": "string", "description": "Where this request reached the server." },
           "certificate": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The fingerprint of the certificate of remote_worker_api.certificate_file. Left out without that setting, or when the address is not https." },
-          "command": { "type": "string", "description": "The line to run on the other computer. It does not hold the code, because other accounts there could read it: the command asks for it." }
+          "command": { "type": "string", "description": "The line to run on the other compute. It does not hold the code, because other accounts there could read it: the command asks for it." }
         }
       },
-      "JoinedComputerList": {
-        "type": "object", "required": ["computers", "can_join", "local_only"],
+      "JoinedComputeList": {
+        "type": "object", "required": ["compute", "can_join", "local_only"],
         "properties": {
-          "computers": { "type": "array", "items": { "$ref": "#/components/schemas/JoinedComputer" } },
+          "compute": { "type": "array", "items": { "$ref": "#/components/schemas/JoinedCompute" } },
           "can_join": { "type": "boolean", "description": "The server supports Worker codes and offers the local repository." },
-          "local_only": { "type": "boolean", "description": "The address used for this request is a loopback address, unreachable from other computers." }
+          "local_only": { "type": "boolean", "description": "The address used for this request is a loopback address, unreachable from other compute." }
         }
       },
-      "JoinedComputer": {
+      "JoinedCompute": {
         "type": "object", "required": ["id", "name", "joined_at", "online"],
         "properties": {
           "id": { "type": "string", "description": "Also its worker_id and its ID in /v1/compute." },
@@ -5898,8 +5898,8 @@
         "type": "object", "required": ["code", "key"], "additionalProperties": false,
         "properties": {
           "code": { "type": "string" },
-          "key": { "type": "string", "pattern": "^fwk_[0-9a-f]{64}$", "description": "Made by the computer from 32 random bytes." },
-          "name": { "type": "string", "description": "The name the computer would like. A name that is in use gets a number." }
+          "key": { "type": "string", "pattern": "^fwk_[0-9a-f]{64}$", "description": "Made by the compute from 32 random bytes." },
+          "name": { "type": "string", "description": "The name the compute would like. A name that is in use gets a number." }
         }
       },
       "WorkerJoined": {
@@ -5917,31 +5917,31 @@
         "type": "object", "additionalProperties": false,
         "required": [ "id", "online", "sandboxed", "paused", "needs_update", "running", "harnesses", "agents" ],
         "properties": {
-          "id": { "type": "string", "description": "The worker_id that the computer chose itself." },
-          "project_checks": { "type": "array", "description": "Unresolved program requirements on this computer, one per environment and program. No project output or commands.", "items": { "$ref": "#/components/schemas/CheckSetup" } },
+          "id": { "type": "string", "description": "The worker_id that the compute chose itself." },
+          "project_checks": { "type": "array", "description": "Unresolved program requirements on this compute, one per environment and program. No project output or commands.", "items": { "$ref": "#/components/schemas/CheckSetup" } },
           "name": { "type": "string", "maxLength": 40, "description": "An admin's name for it. Omitted when there is none." },
           "online": { "type": "boolean" },
-          "last_seen_at": { "type": "string", "format": "date-time", "description": "Omitted when the computer was not there since the server started." },
-          "sandboxed": { "type": "boolean", "description": "The computer says that its agents run in the sandbox. Factory has no proof of it." },
+          "last_seen_at": { "type": "string", "format": "date-time", "description": "Omitted when the compute was not there since the server started." },
+          "sandboxed": { "type": "boolean", "description": "The compute says that its agents run in the sandbox. Factory has no proof of it." },
           "paused": { "type": "boolean" },
-          "needs_update": { "type": "boolean", "description": "The Factory program on the computer is too old to tell agents their responsibility and instructions. It still gets work." },
+          "needs_update": { "type": "boolean", "description": "The Factory program on the compute is too old to tell agents their responsibility and instructions. It still gets work." },
           "running": { "type": "integer", "minimum": 0, "description": "Runs that go on there now." },
           "harnesses": {
             "type": "array",
             "items": {
               "type": "object", "additionalProperties": false, "required": [ "name", "adapter", "program", "ready" ],
               "properties": {
-                "name": { "type": "string", "description": "The setup's name, chosen on the computer." },
+                "name": { "type": "string", "description": "The setup's name, chosen on the compute." },
                 "adapter": { "type": "string" },
                 "program": { "type": "string" },
                 "ready": { "type": "boolean", "description": "An agent of it passed its check there or, while none uses it, one can be made of it." },
-                "reason": { "type": "string", "enum": [ "offline", "checking", "needs_model", "update_worker", "not_ready", "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "quota_exhausted", "timeout", "unknown" ], "description": "Only when it is not ready. not_ready: the computer says that it cannot run any agent now." }
+                "reason": { "type": "string", "enum": [ "offline", "checking", "needs_model", "update_worker", "not_ready", "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "quota_exhausted", "timeout", "unknown" ], "description": "Only when it is not ready. not_ready: the compute says that it cannot run any agent now." }
               }
             }
           },
           "agents": {
             "type": "array",
-            "description": "The agents made for this computer and, while it is online, those of its own harnesses, which other computers can have too.",
+            "description": "The agents made for this compute and, while it is online, those of its own harnesses, which other compute can have too.",
             "items": { "type": "object", "additionalProperties": false, "required": [ "name", "label" ], "properties": { "name": { "type": "string" }, "label": { "type": "string" } } }
           }
         }
@@ -6293,7 +6293,7 @@
       "OwnerRun": {
         "type": "object",
         "required": ["service_label", "isolation"],
-        "properties": {"service_label": {"type": "string"}, "isolation": {"type": "string"}, "model": {"type": "string"}, "worker_profile": {"type": "string", "description": "The Worker that did the run, such as Linux. This and the next three are as its computer said them at the claim, and left out when it did not say them."}, "worker_profile_version": {"type": "string"}, "program": {"type": "string", "description": "The coding agent, such as Claude Code."}, "program_version": {"type": "string"}}
+        "properties": {"service_label": {"type": "string"}, "isolation": {"type": "string"}, "model": {"type": "string"}, "worker_profile": {"type": "string", "description": "The Worker that did the run, such as Linux. This and the next three are as its compute said them at the claim, and left out when it did not say them."}, "worker_profile_version": {"type": "string"}, "program": {"type": "string", "description": "The coding agent, such as Claude Code."}, "program_version": {"type": "string"}}
       },
       "HarnessAgentReport": {
         "type": "object",
@@ -7597,7 +7597,7 @@
       },
       "CheckSetup": {
         "type": "object", "additionalProperties": false, "required": [ "program", "environment" ],
-        "description": "A known program in the check environment. An outdated Go report includes both versions. Missing programs have neither. A passing check can confirm the installed Go version without a minimum. The Controller derives the computer from the attempt.",
+        "description": "A known program in the check environment. An outdated Go report includes both versions. Missing programs have neither. A passing check can confirm the installed Go version without a minimum. The Controller derives the compute from the attempt.",
         "properties": {
           "program": { "type": "string", "enum": [ "cmp", "make", "npm", "node", "python3", "cargo", "dotnet", "git", "go" ] },
           "environment": { "type": "string", "enum": [ "host", "sandbox" ] },
@@ -8129,13 +8129,13 @@
           "checking": { "type": "boolean", "description": "True for a queued or running read-only check, manual or automatic. State is sending until the checks finish, including waits between automatic checks." },
           "state": { "type": "string", "enum": ["refused", "sending", "uncertain", "held"] }, "job_id": { "type": "string" },
           "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string", "description": "workflows when GitHub explicitly refused a workflow file change; missing after a complete lookup found no request; change_missing when the original pull request exists without the correction (retry allowed); review_* for a stopped correction; description_* when the commit arrived but the review edit was refused; update_worker when the Worker cannot continue the pull request." },
-          "message": { "type": "string", "description": "Fixed Controller explanation for a stopped correction or a computer that needs an update." },
+          "message": { "type": "string", "description": "Fixed Controller explanation for a stopped correction or compute that needs an update." },
           "tries": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
           "findings": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/SecretFinding" } },
           "findings_total": { "type": "integer", "minimum": 0 }, "checked": { "type": "boolean" },
           "commit": { "type": "string" }, "can_allow": { "type": "boolean" },
           "can_retry": { "type": "boolean" }, "can_check": { "type": "boolean" },
-          "computer": { "type": "object", "properties": { "name": { "type": "string" }, "online": { "type": "boolean" }, "last_seen": { "type": "string", "format": "date-time" } } }
+          "compute": { "type": "object", "properties": { "name": { "type": "string" }, "online": { "type": "boolean" }, "last_seen": { "type": "string", "format": "date-time" } } }
         }
       },
       "ThreadSummary": {
@@ -9366,7 +9366,7 @@
           "run": { "description": "Submitter dashboard only. The configured model and the harness report are independent.", "type": "object", "properties": {
             "isolation": { "type": "string", "enum": [ "process", "sandbox" ] },
             "service_label": { "type": "string" }, "model": { "type": "string" },
-            "worker_profile": {"type": "string", "description": "The Worker that did the run, such as Linux. This and the next three are as its computer said them at the claim, and left out when it did not say them."}, "worker_profile_version": {"type": "string"}, "program": {"type": "string", "description": "The coding agent, such as Claude Code."}, "program_version": {"type": "string"},
+            "worker_profile": {"type": "string", "description": "The Worker that did the run, such as Linux. This and the next three are as its compute said them at the claim, and left out when it did not say them."}, "worker_profile_version": {"type": "string"}, "program": {"type": "string", "description": "The coding agent, such as Claude Code."}, "program_version": {"type": "string"},
             "usage": { "$ref": "#/components/schemas/ModelUsage" }
           } },
           "steps": { "description": "Dashboard ticket jobs only. Oldest first. Repeated codes update the last time.", "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/AgentStep" } },

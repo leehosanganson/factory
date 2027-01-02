@@ -39,7 +39,7 @@ func TestPostgresCheckSetupFromWorkerToTicketAndCompute(t *testing.T) {
 	handler.config.DashboardOperatorID = "admin"
 	handler.config.HarnessSettingsFile = t.TempDir() + "/settings.json"
 	if got := computeOf(t, handler)["http-worker"]; got.Online || len(got.ProjectChecks) != 1 || got.ProjectChecks[0].Program != "cmp" {
-		t.Fatalf("offline computer: %+v", got)
+		t.Fatalf("offline compute: %+v", got)
 	}
 	path := "/v1/threads/" + ticket.Thread.ID
 	for _, name := range []string{"Spruce", "Birch"} {
@@ -58,6 +58,6 @@ func TestPostgresCheckSetupFromWorkerToTicketAndCompute(t *testing.T) {
 	}
 	changeCompute(t, handler, 204, "DELETE", "http-worker", "", "")
 	if _, exists := computeOf(t, handler)["http-worker"]; exists {
-		t.Error("project checks restored a forgotten computer")
+		t.Error("project checks restored forgotten compute")
 	}
 }

@@ -43,13 +43,13 @@ func ValidPagePath(pagePath string) bool {
 }
 
 // ValidNewPagePath reports whether Factory may make a page with this path. A few names that ValidPagePath allows for
-// pages that already exist are refused here, because another computer could not hold them.
+// pages that already exist are refused here, because another device could not hold them.
 func ValidNewPagePath(pagePath string) bool {
 	base, ok := strings.CutPrefix(pagePath, notebookPagesDir+"/")
 	return ok && validPageName(base)
 }
 
-// validPageName is the rule for a page's file name: words a person writes, in any script, that every computer can
+// validPageName is the rule for a page's file name: words a person writes, in any script, that every device can
 // hold as a file name, that look the same to everyone who reads them, and that have one form only.
 func validPageName(file string) bool {
 	name, ok := strings.CutSuffix(file, pageExtension)
@@ -160,18 +160,18 @@ func shortPageName(name, number string) string {
 	return name
 }
 
-// pageKey is the same for two names that a Mac or Windows computer holds as one file: names that differ only in
+// pageKey is the same for two names that a Mac or Windows device holds as one file: names that differ only in
 // upper and lower case, or in how an accent is written.
 func pageKey(name string) string {
 	return norm.NFC.String(cases.Fold().String(norm.NFD.String(name)))
 }
 
-// SamePageFile reports whether some computers hold these two names as one file.
+// SamePageFile reports whether some devices hold these two names as one file.
 func SamePageFile(a, b string) bool { return pageKey(a) == pageKey(b) }
 
 // pageOnDisk looks for a page's file in pages/. Exact says that a file has this very name; twin is another name there
-// that some computers treat as the same file, or empty. It reads the folder rather than asking for the file, because
-// on such a computer asking for either name finds the other.
+// that some devices treat as the same file, or empty. It reads the folder rather than asking for the file, because
+// on such a device asking for either name finds the other.
 func pageOnDisk(dir, pagePath string) (exact bool, twin string, err error) {
 	entries, err := os.ReadDir(filepath.Join(dir, notebookPagesDir))
 	if err != nil {
@@ -190,7 +190,7 @@ func pageOnDisk(dir, pagePath string) (exact bool, twin string, err error) {
 }
 
 // addedPageProblems finds the pages and pictures a result adds under a name the notebook cannot take: one that Factory would not
-// make, or one that some computers treat as the same file as another one. present holds the files of the notebook
+// make, or one that some devices treat as the same file as another one. present holds the files of the notebook
 // now, or nil for a result that is already kept; inResult holds the files of the result itself.
 func addedPageProblems(changes []resultChange, inResult, present map[string]int64) map[string]string {
 	added := map[string]bool{}

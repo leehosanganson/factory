@@ -201,7 +201,7 @@ func TestPostgresNotes(t *testing.T) {
 	t.Run("names in any script", func(t *testing.T) {
 		store := open(t)
 		cafe := create(t, store, "pages/Café 計画.md", "one")
-		// The accent of the last name is written apart, as some computers do.
+		// The accent of the last name is written apart, as some devices do.
 		for path, want := range map[string]error{"pages/CAFÉ 計画.md": projectsfolder.ErrPageExists, "pages/Cafe\u0301 計画.md": projectsfolder.ErrBadPageName} {
 			_, err := store.CreateNote(t.Context(), "plan", path, "two", byYou)
 			wantError(t, err, want)
@@ -576,7 +576,7 @@ func TestPostgresNotes(t *testing.T) {
 		for _, key := range []string{"gone", "old", "never"} {
 			remove(key)
 		}
-		publish(t, store, "new", "Same.png") // the same file on some computers
+		publish(t, store, "new", "Same.png") // the same file on some devices
 		_, err := store.RestoreNote(t.Context(), first.NoteRef, 1, first.Hash, byYou)
 		wantError(t, err, projectsfolder.ErrPageChanged)
 		if got := ready(t, store); got != "new" {

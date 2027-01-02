@@ -6,7 +6,7 @@ The operator manages agents Factory runs. For an agent you run yourself, use [pe
 
 | In Users | Effect |
 | --- | --- |
-| Add | Choose a computer and harness (agent program). Up to 16 added agents. Setups that require an explicit model cannot host additional agents |
+| Add | Choose compute and a harness (agent program). Up to 16 added agents. Setups that require an explicit model cannot host additional agents |
 | Change setup | Keeps tickets and assignments, starts a new session. Check readiness; select the old setup again if needed. Original Worker agents cannot move |
 | Edit profile | Name up to 40 characters, initials up to 2 letters or digits, responsibility one line up to 80 characters, instructions up to 4,000. Update older Workers to pass instructions |
 | Remove | Current work finishes. Waiting tickets and schedules need reassignment |
@@ -19,9 +19,9 @@ The operator manages agents Factory runs. For an agent you run yourself, use [pe
 
 | Operator action | Rule |
 | --- | --- |
-| [Add a computer](../guides/add-a-computer.md) | Trust the machine first. Join code works once for 15 minutes; closing the window does not revoke it. Enter it at the prompt, not on the command line |
-| Pause or resume a computer | Current work finishes. Queued work that only a paused computer can take waits until an admin resumes it |
-| Remove computer | Revokes a joined computer's key even for active runs. Added agents remain. Not available for shared-secret connections |
+| [Add compute](../guides/add-compute.md) | Trust the machine first. Join code works once for 15 minutes; closing the window does not revoke it. Enter it at the prompt, not on the command line |
+| Pause or resume compute | Current work finishes. Queued work that only paused compute can take waits until an admin resumes it |
+| Remove compute | Revokes joined compute's key even for active runs. Added agents remain. Not available for shared-secret connections |
 | Forget compute | Clears settings for offline machines with no join key or agents. Remove agents first |
 
 ## An agent's model

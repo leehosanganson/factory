@@ -30,9 +30,9 @@ func TestPostgresMovedTicketCheck(t *testing.T) {
 	must(s.FinishRemoteAttempt(build.Attempt, restjobs.StatusSucceeded, changed("title")))
 	ticket, err = s.GetThread(id)
 	must(err)
-	h.harness.compute = map[string]computeRecord{"one": {name: "Birch"}}
+	h.harness.compute = map[string]computeEntry{"one": {name: "Birch"}}
 	h.harness.isolation = map[string]workerIsolation{}
-	h.harness.compute["two"] = computeRecord{name: "Alder"}
+	h.harness.compute["two"] = computeEntry{name: "Alder"}
 	a := h.harness.agents["tester"]
 	a.created = createdAgent{worker: "two", harness: "tester"}
 	a.moved = 2

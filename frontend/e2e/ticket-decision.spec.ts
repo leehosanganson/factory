@@ -496,7 +496,7 @@ test('the owner of a teammate\'s ticket gets the same row', async ({ page }) => 
 });
 
 test('work that is held back keeps its choice in sight', async ({ page }) => {
-  const delivery = { state: 'held', provider: 'github', reason: 'secret', tries: 0, at, job_id: 'run-1', computer: { name: 'mac-mini', online: true }, can_allow: true, commit: 'b'.repeat(40), checked: true,
+  const delivery = { state: 'held', provider: 'github', reason: 'secret', tries: 0, at, job_id: 'run-1', compute: { name: 'mac-mini', online: true }, can_allow: true, commit: 'b'.repeat(40), checked: true,
     findings_total: 1, findings: [{ kind: 'Password', path: 'app.env', line: 4 }] };
   await openReview(page, { ...long, thread: { mine: true, delivery, outcome: 'failed' }, jobs: [result({ status: 'failed', delivery, download: true, pull_request: undefined, reply })] });
   await scrollTo(page, .5);

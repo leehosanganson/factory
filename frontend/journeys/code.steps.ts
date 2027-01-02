@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
-Given('a computer with the folder {string} that Factory does not follow yet', ({ factory }, name: string) => factory.addPlainFolder(name));
+Given('compute with the folder {string} that Factory does not follow yet', ({ factory }, name: string) => factory.addPlainFolder(name));
 When('I set up the folder {string} in the settings', async ({ page }, name: string) => {
   await openSettings(page, 'Code');
   await page.getByRole('link', { name: /^Folder on your server/ }).click();
@@ -18,15 +18,15 @@ async function openMovedReview(page: Page, failure?: 'no_files' | 'workspace') {
   const at = new Date().toISOString();
   const thread = { id, mine: true, status: 'in_progress', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
   const run = { created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title } };
-  const jobs = [{ ...run, id: 'first', status: 'succeeded', computer: 'Birch', pull_request: { number: 3, url: 'https://github.com/example/site/pull/3', commit: 'a'.repeat(40) } },
-    ...(failure ? [{ ...run, id: 'failed', status: 'failed', computer: 'Birch', failure }] : []),
-    { ...run, id: 'next', status: 'running', computer: failure === 'workspace' ? 'Birch' : 'Alder' }];
+  const jobs = [{ ...run, id: 'first', status: 'succeeded', compute: 'Birch', pull_request: { number: 3, url: 'https://github.com/example/site/pull/3', commit: 'a'.repeat(40) } },
+    ...(failure ? [{ ...run, id: 'failed', status: 'failed', compute: 'Birch', failure }] : []),
+    { ...run, id: 'next', status: 'running', compute: failure === 'workspace' ? 'Birch' : 'Alder' }];
   await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs } }));
   await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(id => { location.hash = '#request/' + id; }, id);
 }
-Then('I see the agent working on {word} with the original pull request', async ({ page }, computer: string) => {
-  await expect(page.getByText(`On ${computer}`, { exact: true })).toBeVisible();
+Then('I see the agent working on {word} with the original pull request', async ({ page }, compute: string) => {
+  await expect(page.getByText(`On ${compute}`, { exact: true })).toBeVisible();
   await expect(page.locator('.fresh-start a')).toHaveAttribute('href', 'https://github.com/example/site/pull/3');
   await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
 });
@@ -45,8 +45,8 @@ When('I open a correction after Birch could not use its ticket folder on a ticke
   });
   await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread: { ...thread, queued: !started }, jobs: [
     { ...run, id: 'earlier', status: 'succeeded', specification: { repository: 'other', task: 'Check the map.' } },
-    { ...run, id: 'failed', status: 'failed', failure: 'ticket_identity', computer: 'Birch' },
-    { ...run, id: fresh.job, ...(started ? { status: 'running', computer: 'Birch' } : { status: 'queued', fresh }) },
+    { ...run, id: 'failed', status: 'failed', failure: 'ticket_identity', compute: 'Birch' },
+    { ...run, id: fresh.job, ...(started ? { status: 'running', compute: 'Birch' } : { status: 'queued', fresh }) },
   ] } }));
   await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(id => { location.hash = '#request/' + id; }, id);
@@ -196,7 +196,7 @@ async function openCorrection(page: Page, host: string, denied: boolean) {
   const thread = { id: 'confirm-push', mine: true, status: 'done', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
   const delivery = { job_id: 'run-2', ...(denied
     ? { state: 'refused', can_retry: true, reason: 'description_permission', message: 'The commit arrived, but the description was not updated. Access was denied. Check permissions.' }
-    : { state: 'sending', checking: true }), provider: host.toLowerCase(), tries: 1, at, computer: { online: true } };
+    : { state: 'sending', checking: true }), provider: host.toLowerCase(), tries: 1, at, compute: { online: true } };
   const job = { id: delivery.job_id, created_at: at, updated_at: at, reply: 'Changed the greeting.', specification: { repository: 'site', task: thread.title }, verification: { checks: [{ name: 'tests', outcome: 'passed' }] } };
   const pull_request = { number: 3, url: host === 'GitHub' ? 'https://github.com/example/site/pull/3' : 'https://gitlab.com/example/site/-/merge_requests/3', commit: checkedCommit, review: { state: 'waiting' } };
   if (!denied) await page.route(correctionPath, route => route.fulfill({ json: { thread, jobs: [{ ...job, status: 'succeeded', pull_request }] } }));
@@ -253,8 +253,8 @@ Given('an approved change in {string}', async ({ page }, project: string) => {
   await approve(page);
   await isIn(page, project);
 });
-Then('the note {string} in the folder {string} says {string}', ({ factory }, note: string, folder: string, words: string) => expect(factory.fileOnComputer(folder, `${note}.md`)).toContain(words));
-Then(/^the folder "([^"]*)" has no note "([^"]*)" (?:yet|any more)$/, ({ factory }, folder: string, note: string) => expect.poll(() => factory.fileOnComputer(folder, `${note}.md`)).toBe(''));
+Then('the note {string} in the folder {string} says {string}', ({ factory }, note: string, folder: string, words: string) => expect(factory.fileOnCompute(folder, `${note}.md`)).toContain(words));
+Then(/^the folder "([^"]*)" has no note "([^"]*)" (?:yet|any more)$/, ({ factory }, folder: string, note: string) => expect.poll(() => factory.fileOnCompute(folder, `${note}.md`)).toBe(''));
 Then('the check says {string}', ({ page }, words: string) => expect(review(page).locator('button.check-mark').and(page.getByRole('button', { name: new RegExp('^' + words + '(:|$)') }))).toBeVisible());
 Then('the check {string} passed', async ({ page }, label: string) => {
   const check = review(page).locator('button.check-mark').filter({ has: page.getByText(label, { exact: true }) });

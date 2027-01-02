@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const checkDiskFull = "The computer has too little space to run this check."
+const checkDiskFull = "The compute has too little space to run this check."
 
 var diskFullOutput = regexp.MustCompile(`(?i)\b(no space left on device|ENOSPC)\b`)
 

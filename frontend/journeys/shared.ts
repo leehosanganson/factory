@@ -81,7 +81,7 @@ export async function makeProject(page: Page, name: string) {
 
 export const startTicket = (page: Page) => page.getByRole('button', { name: 'New ticket', exact: true }).first().click();
 
-// activateAgent puts the computer's agent to use, for the journeys that start after setup.
+// activateAgent puts the compute's agent to use, for the journeys that start after setup.
 export async function activateAgent(request: APIRequestContext, origin: string) {
   type State = { settings: { revision: number; validation: number }; setups: object[]; agents: { name: string }[]; execution_ready: boolean };
   const path = `${origin}/ui/api/v1/harness`;
@@ -89,7 +89,7 @@ export async function activateAgent(request: APIRequestContext, origin: string) 
   await request.post(`${origin}/ui/login`, { form: owner, headers: { Origin: origin } });
   const { csrf } = await (await request.get(`${origin}/ui/session`)).json() as { csrf: string };
   const send = async (data: object) => await (await request.post(path, { data, headers: { Origin: origin, 'X-CSRF-Token': csrf }, failOnStatusCode: true })).json() as State['settings'];
-  await expect.poll(async () => (await read()).setups?.length, { message: 'the computer connects' }).toBeGreaterThan(0);
+  await expect.poll(async () => (await read()).setups?.length, { message: 'the compute connects' }).toBeGreaterThan(0);
   const { settings: { revision, validation }, agents } = await read();
   const agent = agents[0].name;
   const saved = await send({ agent, action: 'save', revision, validation });

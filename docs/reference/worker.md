@@ -1,6 +1,6 @@
 # Workers
 
-A Worker asks the Controller for jobs, runs an agent and sends the result back. To set one up: [Add a computer](../guides/add-a-computer.md), or [compare the Workers](../../workers/README.md).
+A Worker asks the Controller for jobs, runs an agent and sends the result back. To set one up: [Add compute](../guides/add-compute.md), or [compare the Workers](../../workers/README.md).
 
 **Without a sandbox, agents and project checks can do everything the account of the Worker can**: read its files and keys, and change its setup. Use an account only for the Worker.
 
@@ -8,7 +8,7 @@ A Worker asks the Controller for jobs, runs an agent and sends the result back. 
 | --- | --- |
 | `factory server` | Built-in workers on by default |
 | `factory worker remote` | [HTTP protocol](worker-protocol.md), no database credentials. Used by Compose. Requires PostgreSQL Controller with [Worker API enabled](worker-keys.md) |
-| `factory worker check` | None. Says [what this computer lacks](#check-a-computer) |
+| `factory worker check` | None. Says [what this compute lacks](#check-compute) |
 | [`factory worker`](postgres-worker.md) | Legacy direct PostgreSQL connection; separate config and claims |
 
 The modes can run side by side: turning one on does not turn another off. Queued jobs go on after a restart. A job that was running stays for a person to decide: see [Interrupted work](../guides/interrupted-work.md). A lost Worker does not prove that its programs stopped.
@@ -19,9 +19,9 @@ The modes can run side by side: turning one on does not turn another off. Queued
 factory worker remote --config /etc/factory/remote-worker.json
 ```
 
-The computer and its agents appear in **Settings → Compute**. See [JSON and storage](worker-config.md), [adapters](agent-adapters.md), [managed agents](managed-agents.md), [results](agent-results.md), [checks](project-checks.md), [publication](publishing.md) and [Nix](../guides/nix-worker.md).
+The compute and its agents appear in **Settings → Compute**. See [JSON and storage](worker-config.md), [adapters](agent-adapters.md), [managed agents](managed-agents.md), [results](agent-results.md), [checks](project-checks.md), [publication](publishing.md) and [Nix](../guides/nix-worker.md).
 
-## Check a computer
+## Check compute
 
 ```sh
 factory worker check [--config <absolute-path>] [--json]
@@ -35,7 +35,7 @@ It takes no job and no lock, calls no server and leaves the configuration alone.
 | Programs | One from the [description](../../workers/README.md) is missing | |
 | Sandbox | The configured one is not ready | The Worker has none: personal skills and settings then load. Or Docker has few networks left, or its image is too old for a [build and check](ticket-build-check.md) |
 | Agents | A configured one is missing, or gives no answer within 10 seconds | Its version cannot be read, or is older than the oldest that Factory was tried with. It still gets work, but a later release may not use it |
-| Sign-in | No agent is left that can take work | No login on this computer. The check cannot see keys in Factory or in the model gateway |
+| Sign-in | No agent is left that can take work | No login on this compute. The check cannot see keys in Factory or in the model gateway |
 | Capabilities | | One that the configuration promises is missing |
 
 At startup the Worker lists missing agent programs in its log. If none of its configured agents has a program, it stops. Otherwise the other agents keep working. If a program disappears, jobs for that agent wait. Install it again at the same path. The Worker picks it up without a restart. An old version gives one warning per version and still gets work. The Worker does not start a wrapper script, such as an `npx` or `asdf` one, to read a version, so it cannot warn about that one.

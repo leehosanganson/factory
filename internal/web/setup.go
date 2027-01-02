@@ -31,7 +31,7 @@ var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 type LocalFront struct {
 	Host     string
 	Loopback bool
-	// SignInOff lets requests from this computer through the proxy use the
+	// SignInOff lets requests from this device through the proxy use the
 	// UI as the operator without an account or password.
 	SignInOff bool
 	// SignInNote says why FACTORY_SIGN_IN=off was not applied, for the log.
@@ -60,12 +60,12 @@ func localFrontFromEnvironment(lookup func(context.Context, string) ([]string, e
 	case mode != "off":
 		front.SignInNote = "FACTORY_SIGN_IN must be off or required; sign-in stays required"
 	case !front.Loopback:
-		front.SignInNote = "FACTORY_SIGN_IN=off ignored: the UI is published beyond this computer (FACTORY_UI_BIND)"
+		front.SignInNote = "FACTORY_SIGN_IN=off ignored: the UI is published beyond this device (FACTORY_UI_BIND)"
 	case sharedUIName() != "":
 		front.SignInNote = "FACTORY_SIGN_IN=off ignored: other people reach the UI by FACTORY_UI_HOSTNAME"
 	default:
 		// Docker Desktop lets containers, including the Worker that runs agent
-		// code, reach this computer's loopback ports through
+		// code, reach this device's loopback ports through
 		// host.docker.internal, so the Worker could use the UI as the operator.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -75,7 +75,7 @@ func localFrontFromEnvironment(lookup func(context.Context, string) ([]string, e
 		var dnsErr *net.DNSError
 		switch {
 		case err == nil:
-			front.SignInNote = "FACTORY_SIGN_IN=off ignored: on Docker Desktop, containers can reach this computer's loopback ports"
+			front.SignInNote = "FACTORY_SIGN_IN=off ignored: on Docker Desktop, containers can reach this device's loopback ports"
 		case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 			front.SignInOff = true
 		default:
@@ -92,7 +92,7 @@ func (f *LocalFront) opensWithoutSignIn(r *http.Request) bool {
 }
 
 // allowsBrowserSetup reports whether the request came through the proxy from
-// this computer, so the first person to open the page may create the account.
+// this device, so the first person to open the page may create the account.
 func (f *LocalFront) allowsBrowserSetup(r *http.Request) bool {
 	if f == nil || !f.Loopback {
 		return false

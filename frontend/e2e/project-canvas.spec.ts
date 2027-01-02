@@ -894,7 +894,7 @@ test.describe('cards that others move', () => {
     const say = await mockCanvasEvents(page);
     const state = await openCanvas(page, { places: [spot('menu.md', 0, 0), spot('plan.md', 500, 0)] });
     const seen = await box(page, 'Opening plan');
-    // A slow computer may miss the short way there, so it gets a few chances.
+    // A slow device may miss the short way there, so it gets a few chances.
     let x = 0;
     await expect(async () => {
       const from = x;

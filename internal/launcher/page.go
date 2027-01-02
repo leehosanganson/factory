@@ -227,11 +227,11 @@ func (p *statusPage) describe(err error, attempt dockerAttempt) *problemView {
 	case problemDownload:
 		return &problemView{Kind: string(kind), Title: "Download did not finish", Body: "Factory could not download what it needs. Check your internet connection, then click Try again."}
 	case problemDiskFull:
-		return &problemView{Kind: string(kind), Title: "Docker is out of disk space", Body: "Docker ran out of disk space while Factory was starting. Free some disk space on this computer, then click Try again."}
+		return &problemView{Kind: string(kind), Title: "Docker is out of disk space", Body: "Docker ran out of disk space while Factory was starting. Free some disk space on this device, then click Try again."}
 	case problemNotReady:
-		return &problemView{Kind: string(kind), Title: "Factory did not become ready in time", Body: "Factory's services did not start in time. This can happen on a slow computer. Click Try again. If it keeps happening, the details are in the log below."}
+		return &problemView{Kind: string(kind), Title: "Factory did not become ready in time", Body: "Factory's services did not start in time. This can happen on a slow device. Click Try again. If it keeps happening, the details are in the log below."}
 	case problemSettings:
-		return &problemView{Kind: string(kind), Title: "Factory's settings cannot be used", Body: "Factory's settings are not valid on this computer, so Factory cannot start. Reinstall Factory or ask whoever set it up to check the settings, then click Try again. The details are in the log below."}
+		return &problemView{Kind: string(kind), Title: "Factory's settings cannot be used", Body: "Factory's settings are not valid on this device, so Factory cannot start. Reinstall Factory or ask whoever set it up to check the settings, then click Try again. The details are in the log below."}
 	}
 	return &problemView{Kind: string(problemFailed), Title: "Factory did not start", Body: "Something went wrong while starting Factory. Click Try again. If it keeps happening, the details are in the log below."}
 }
@@ -240,9 +240,9 @@ func (p *statusPage) describe(err error, attempt dockerAttempt) *problemView {
 // was free in the search range.
 func portProblem(port int) *problemView {
 	if port == 0 {
-		return &problemView{Kind: string(problemPort), Title: "No port is free for Factory", Body: "Every port Factory tries is in use by other programs. Close a program that uses one of them, or restart the computer, then click Try again."}
+		return &problemView{Kind: string(problemPort), Title: "No port is free for Factory", Body: "Every port Factory tries is in use by other programs. Close a program that uses one of them, or restart the device, then click Try again."}
 	}
-	return &problemView{Kind: string(problemPort), Title: fmt.Sprintf("Another program is using port %d", port), Body: fmt.Sprintf("Another program on this computer is using port %d, so Factory cannot start. Close that program or restart the computer, then click Try again.", port)}
+	return &problemView{Kind: string(problemPort), Title: fmt.Sprintf("Another program is using port %d", port), Body: fmt.Sprintf("Another program on this device is using port %d, so Factory cannot start. Close that program or restart the device, then click Try again.", port)}
 }
 
 // displayPath shortens a path under the person's home folder to ~, so the page

@@ -224,8 +224,8 @@ func TestPostgresMovedReview(t *testing.T) {
 			a := h.harness.agents["codex"]
 			a.created = createdAgent{worker: "two", harness: "codex"}
 			a.moved = 2
-			h.harness.compute["one"] = computeRecord{name: "Birch"}
-			h.harness.compute["two"] = computeRecord{name: "Alder"}
+			h.harness.compute["one"] = computeEntry{name: "Birch"}
+			h.harness.compute["two"] = computeEntry{name: "Alder"}
 			h.harness.isolation["two"] = workerIsolation{moveAgents: true, seen: f.now}
 			if mode == "gone" {
 				delete(h.harness.isolation, "one")
@@ -368,7 +368,7 @@ func TestPostgresMovedReview(t *testing.T) {
 						t.Fatalf("offered a delivery for a failed preparation: %s", failure)
 					}
 					if v := ticket.Jobs[1].Verification; v == nil || len(v.Checks) != 1 || v.Checks[0].Output != "Birch passed" || v.Checks[0].DurationMS != 1234 {
-						t.Errorf("lost the earlier computer's check result after %s", failure)
+						t.Errorf("lost the earlier compute's check result after %s", failure)
 					}
 					if w.Code != 200 || !strings.Contains(bodyAfter, failure.Reason()) {
 						t.Fatalf("missing reason for %s; status %d", failure, w.Code)
@@ -480,7 +480,7 @@ func TestPostgresMovedReview(t *testing.T) {
 				}
 				claim("two", key+"-duplicate", 204)
 				if body := detail(); strings.Contains(body, `"fresh":`) || !strings.Contains(body, "Alder") || !strings.Contains(body, out.URL) {
-					t.Fatal("missing computer or review")
+					t.Fatal("missing compute or review")
 				}
 				out.Commit = strings.Repeat([]string{"b", "c"}[i], 40)
 				finish(c, "published")

@@ -1,3 +1,3 @@
-# Add a computer
+# Add compute
 
-This page moved to [docs/guides/add-a-computer.md](../guides/add-a-computer.md).
+This page moved to [docs/guides/add-compute.md](../guides/add-compute.md).

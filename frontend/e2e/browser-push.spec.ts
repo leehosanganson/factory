@@ -104,7 +104,7 @@ test('an iPhone that has not added Factory to the Home Screen is told how', asyn
   });
   await signIn(page);
   // This page is on localhost, which the phone cannot reach, so the address is the first thing to fix.
-  await expect(page.getByText('This address only works on this computer', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('This address only works on this device', { exact: false }).first()).toBeVisible();
   await expect(page.getByText('On iPhone or iPad, add Factory to your Home Screen first', { exact: false })).toHaveCount(0);
 });
 

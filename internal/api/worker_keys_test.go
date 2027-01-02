@@ -19,18 +19,18 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-const testWrongComputer = `"wrong_computer"`
+const testWrongCompute = `"wrong_compute"`
 
 func testWorkerKey(digit string) string { return workerKeyPrefix + strings.Repeat(digit, 64) }
 
 func newJoinFixture(t *testing.T) (*restjobs.PostgresStore, *sql.DB, *Handler) {
 	t.Helper()
 	store, db := newPostgresAPIDatabase(t, 4, restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 4, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
-	return store, db, takesComputers(newPostgresRemoteWorkerHandler(t, store))
+	return store, db, takesCompute(newPostgresRemoteWorkerHandler(t, store))
 }
 
-// takesComputers gives a handler the repository that every computer that joins works in.
-func takesComputers(handler *Handler) *Handler {
+// takesCompute gives a handler the repository that every compute that joins works in.
+func takesCompute(handler *Handler) *Handler {
 	handler.config.RepositoryAliases[joinedRepository] = struct{}{}
 	handler.config.DashboardOperatorID = "admin"
 	return handler
@@ -50,8 +50,8 @@ func tryJoin(h *Handler, code, key, name string) *httptest.ResponseRecorder {
 	return remoteRequest(h, workerJoinPath, fmt.Sprintf(`{"code":%q,"key":%q,"name":%q}`, code, key, name), "")
 }
 
-// joinTestComputer returns the name that the computer got.
-func joinTestComputer(t *testing.T, h *Handler, key, name string) string {
+// joinTestCompute returns the name that the compute got.
+func joinTestCompute(t *testing.T, h *Handler, key, name string) string {
 	t.Helper()
 	w := tryJoin(h, makeWorkerCode(t, h).Code, key, name)
 	var answer struct {
@@ -70,7 +70,7 @@ func claimAs(h *Handler, key, worker, claim string) *httptest.ResponseRecorder {
 func TestPostgresOnlyAnAdminMakesAWorkerCode(t *testing.T) {
 	_, _, h := newJoinFixture(t)
 	id := strings.Repeat("a", 32)
-	for _, call := range [][2]string{{"POST", "/v1/worker-codes"}, {"GET", "/v1/worker-codes/" + id}, {"GET", "/v1/joined-computers"}, {"DELETE", "/v1/joined-computers/desk"}} {
+	for _, call := range [][2]string{{"POST", "/v1/worker-codes"}, {"GET", "/v1/worker-codes/" + id}, {"GET", "/v1/joined-compute"}, {"DELETE", "/v1/joined-compute/desk"}} {
 		if w := asMember(h, call[0], call[1], ""); w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
 			t.Errorf("a member: %s %s: %d %s", call[0], call[1], w.Code, w.Body)
 		}
@@ -133,10 +133,10 @@ func TestPostgresAWorkerCodeSaysHowToReachAndTrustTheServer(t *testing.T) {
 	}
 }
 
-func TestPostgresJoinedComputersSaysWhenToOfferCodes(t *testing.T) {
+func TestPostgresJoinedComputeSaysWhenToOfferCodes(t *testing.T) {
 	_, _, h := newJoinFixture(t)
 	for host, local := range map[string]bool{"localhost:8443": true, "127.0.0.1": true, "[::1]": true, "factory.example": false} {
-		r := httptest.NewRequest("GET", "/v1/joined-computers", nil)
+		r := httptest.NewRequest("GET", "/v1/joined-compute", nil)
 		r.Host = host
 		w := httptest.NewRecorder()
 		h.ServeAsDashboardOperator(w, r)
@@ -145,12 +145,12 @@ func TestPostgresJoinedComputersSaysWhenToOfferCodes(t *testing.T) {
 			LocalOnly bool `json:"local_only"`
 		}
 		if json.Unmarshal(w.Body.Bytes(), &list) != nil || !list.CanJoin || list.LocalOnly != local {
-			t.Errorf("joined computers at %s: %d %s", host, w.Code, w.Body)
+			t.Errorf("joined compute at %s: %d %s", host, w.Code, w.Body)
 		}
 	}
 }
 
-func TestPostgresAServerThatTakesNoComputersMakesNoCode(t *testing.T) {
+func TestPostgresAServerThatTakesNoComputeMakesNoCode(t *testing.T) {
 	_, h := newPostgresRemoteWorkerHTTPFixture(t)
 	h.config.DashboardOperatorID = "admin"
 	if w := asAdmin(h, "POST", "/v1/worker-codes", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"workers_off"`) {
@@ -160,16 +160,16 @@ func TestPostgresAServerThatTakesNoComputersMakesNoCode(t *testing.T) {
 		t.Errorf("join without the repository local: %d %s", w.Code, w.Body)
 	}
 	h.config.RemoteWorkerAPI = nil
-	takesComputers(h)
+	takesCompute(h)
 	if w := asAdmin(h, "POST", "/v1/worker-codes", ""); w.Code != http.StatusConflict {
 		t.Errorf("without the Worker API: %d %s", w.Code, w.Body)
 	}
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"computers":[],"local_only":false}` {
+	if w := asAdmin(h, "GET", "/v1/joined-compute", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"compute":[],"local_only":false}` {
 		t.Errorf("list without the Worker API: %d %s", w.Code, w.Body)
 	}
 }
 
-func TestPostgresAComputerJoinsOnce(t *testing.T) {
+func TestPostgresComputeJoinsOnce(t *testing.T) {
 	var logged bytes.Buffer
 	writer := log.Writer()
 	log.SetOutput(&logged)
@@ -198,7 +198,7 @@ func TestPostgresAComputerJoinsOnce(t *testing.T) {
 	if got := status(made.ID); got != "used desk" {
 		t.Fatalf("a used code is %q", got)
 	}
-	// The answer was lost: the same computer asks again.
+	// The answer was lost: the same compute asks again.
 	if again := tryJoin(h, made.Code, key, "desk"); again.Code != http.StatusOK || again.Body.String() != first.Body.String() {
 		t.Fatalf("again: %d %s", again.Code, again.Body)
 	}
@@ -224,7 +224,7 @@ func TestPostgresAComputerJoinsOnce(t *testing.T) {
 	if w := remoteRequest(h, "/v1/worker/probe", "", testWorkerKey("b")); w.Code != http.StatusUnauthorized {
 		t.Fatalf("a refused key works: %d", w.Code)
 	}
-	logged.WriteString(asAdmin(h, "GET", "/v1/joined-computers", "").Body.String())
+	logged.WriteString(asAdmin(h, "GET", "/v1/joined-compute", "").Body.String())
 	logged.WriteString(asAdmin(h, "GET", "/v1/compute", "").Body.String())
 	for _, secret := range []string{key, strings.Repeat("a", 64), made.Code, readWorkerCode(made.Code), old.Code, hashWorkerKey(key)} {
 		if strings.Contains(logged.String(), secret) {
@@ -284,7 +284,7 @@ func TestPostgresTheJoinRouteIsSmallAndLimited(t *testing.T) {
 		h.joins <- struct{}{}
 	}
 	if w := from("192.0.2.3", makeWorkerCode(t, h).Code); w.Code != http.StatusTooManyRequests {
-		t.Errorf("a fifth computer at the same moment: %d", w.Code)
+		t.Errorf("fifth compute at the same moment: %d", w.Code)
 	}
 }
 
@@ -311,21 +311,21 @@ func TestPostgresWrongCodesCountForAnAddressAndNotForAConnection(t *testing.T) {
 	}
 }
 
-// An idle computer with the shared secret is known to one server only, and a server forgets it when it starts again.
-func TestPostgresAnIdleSharedComputerKeepsItsNameAtEveryServer(t *testing.T) {
+// Idle compute with the shared secret is known to one server only, and a server forgets it when it starts again.
+func TestPostgresIdleSharedComputeKeepsItsNameAtEveryServer(t *testing.T) {
 	store, _, h := newJoinFixture(t)
-	other := takesComputers(newPostgresRemoteWorkerHandler(t, store))
+	other := takesCompute(newPostgresRemoteWorkerHandler(t, store))
 	claim := func(server *Handler, name string) {
 		t.Helper()
 		body := `{"claim_id":"claim-` + name + `","worker_id":"Desk","former_worker_ids":["Shelf"],"boot_id":"boot-one","repositories":["widget"]}`
 		if w := remoteRequest(server, "/v1/worker/claims", body, remoteTestSecret); w.Code != http.StatusNoContent {
-			t.Fatalf("the shared computer, %s: %d %s", name, w.Code, w.Body)
+			t.Fatalf("the shared compute, %s: %d %s", name, w.Code, w.Body)
 		}
 	}
 	claim(h, "before")
 	for i, name := range []string{"desk", "shelf"} {
-		if got := joinTestComputer(t, other, testWorkerKey(fmt.Sprint(i)), name); got != name+"-2" {
-			t.Errorf("the new computer at the other server is %q", got)
+		if got := joinTestCompute(t, other, testWorkerKey(fmt.Sprint(i)), name); got != name+"-2" {
+			t.Errorf("the new compute at the other server is %q", got)
 		}
 	}
 	claim(h, "after")
@@ -334,7 +334,7 @@ func TestPostgresAnIdleSharedComputerKeepsItsNameAtEveryServer(t *testing.T) {
 
 func TestPostgresOneOfManyJoinsWinsOverTwoServers(t *testing.T) {
 	store, _, h := newJoinFixture(t)
-	other := takesComputers(newPostgresRemoteWorkerHandler(t, store))
+	other := takesCompute(newPostgresRemoteWorkerHandler(t, store))
 	code := makeWorkerCode(t, h).Code
 	var wait sync.WaitGroup
 	codes := make([]int, 8)
@@ -351,30 +351,30 @@ func TestPostgresOneOfManyJoinsWinsOverTwoServers(t *testing.T) {
 		if code == http.StatusOK {
 			won++
 		} else if code != http.StatusForbidden {
-			t.Errorf("a late computer: %d", code)
+			t.Errorf("late compute: %d", code)
 		}
 	}
 	if won != 1 {
-		t.Fatalf("%d computers joined with one code: %v", won, codes)
+		t.Fatalf("%d joined with one code: %v", won, codes)
 	}
 }
 
-func TestPostgresAComputerWithAUsedNameGetsANumber(t *testing.T) {
+func TestPostgresComputeWithAUsedNameGetsANumber(t *testing.T) {
 	_, _, h := newJoinFixture(t)
-	// A computer with the shared secret that never ran anything.
+	// Compute with the shared secret that never ran anything.
 	if w := claimAs(h, remoteTestSecret, "Desk", "claim-shared"); w.Code != http.StatusNoContent {
 		t.Fatalf("shared claim: %d %s", w.Code, w.Body)
 	}
-	if got := joinTestComputer(t, h, testWorkerKey("a"), "desk"); got != "desk-2" {
-		t.Errorf("beside a shared computer: %q", got)
+	if got := joinTestCompute(t, h, testWorkerKey("a"), "desk"); got != "desk-2" {
+		t.Errorf("beside shared compute: %q", got)
 	}
-	if got := joinTestComputer(t, h, testWorkerKey("b"), "desk"); got != "desk-3" {
+	if got := joinTestCompute(t, h, testWorkerKey("b"), "desk"); got != "desk-3" {
 		t.Errorf("the third: %q", got)
 	}
 	if w := claimAs(h, remoteTestSecret, "Desk", "claim-shared-2"); w.Code != http.StatusNoContent {
-		t.Errorf("the shared computer lost its name: %d %s", w.Code, w.Body)
+		t.Errorf("the shared compute lost its name: %d %s", w.Code, w.Body)
 	}
-	for given, want := range map[string]string{"": "computer", "Ärger!": "rger", "My Mac.local": "my-mac", "--": "computer", strings.Repeat("x", 80): strings.Repeat("x", 60)} {
+	for given, want := range map[string]string{"": "compute", "Ärger!": "rger", "My Mac.local": "my-mac", "--": "compute", strings.Repeat("x", 80): strings.Repeat("x", 60)} {
 		if got := joinedName(given); got != want {
 			t.Errorf("name %q: %q, want %q", given, got, want)
 		}
@@ -400,47 +400,47 @@ func workerPaths(t *testing.T) []string {
 	return paths
 }
 
-func TestPostgresAKeyIsTiedToItsComputerOnEveryRoute(t *testing.T) {
+func TestPostgresAKeyIsTiedToItsComputeOnEveryRoute(t *testing.T) {
 	_, _, h := newJoinFixture(t)
 	key, other := testWorkerKey("a"), testWorkerKey("b")
-	desk, shelf := joinTestComputer(t, h, key, "desk"), joinTestComputer(t, h, other, "shelf")
+	desk, shelf := joinTestCompute(t, h, key, "desk"), joinTestCompute(t, h, other, "shelf")
 	if w := remoteRequest(h, "/v1/worker/probe", "", key); w.Code != http.StatusNoContent {
 		t.Fatalf("probe with the new key: %d %s", w.Code, w.Body)
 	}
 	for _, path := range workerPaths(t) {
 		for name, body := range map[string]string{
-			"another joined computer": fmt.Sprintf(`{"worker_id":%q}`, shelf),
-			"a shared computer":       `{"worker_id":"worker-one"}`,
-			"other letters":           fmt.Sprintf(`{"worker_id":%q}`, strings.ToUpper(desk)),
-			"its name, then another":  fmt.Sprintf(`{"worker_id":%q,"Worker_ID":%q}`, desk, shelf),
-			"a former name":           fmt.Sprintf(`{"worker_id":%q,"former_worker_ids":[%q]}`, desk, "worker-one"),
-			"no computer":             `{}`,
-			"two values":              fmt.Sprintf(`{"worker_id":%q}{"worker_id":%q}`, desk, shelf),
+			"another joined compute": fmt.Sprintf(`{"worker_id":%q}`, shelf),
+			"shared compute":         `{"worker_id":"worker-one"}`,
+			"other letters":          fmt.Sprintf(`{"worker_id":%q}`, strings.ToUpper(desk)),
+			"its name, then another": fmt.Sprintf(`{"worker_id":%q,"Worker_ID":%q}`, desk, shelf),
+			"a former name":          fmt.Sprintf(`{"worker_id":%q,"former_worker_ids":[%q]}`, desk, "worker-one"),
+			"no compute":             `{}`,
+			"two values":             fmt.Sprintf(`{"worker_id":%q}{"worker_id":%q}`, desk, shelf),
 		} {
 			w := remoteRequest(h, path, body, key)
-			if path == workerCleanupPath && name == "no computer" {
+			if path == workerCleanupPath && name == "no compute" {
 				continue // It names a ticket. See the test of the cleanup.
 			}
 			if name == "two values" && w.Code == http.StatusBadRequest {
 				continue // It is refused before anybody asks who it is.
 			}
-			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), testWrongComputer) {
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), testWrongCompute) {
 				t.Errorf("%s as %s: %d %s", path, name, w.Code, w.Body)
 			}
 		}
-		if w := remoteRequest(h, path, fmt.Sprintf(`{"worker_id":%q}`, desk), key); strings.Contains(w.Body.String(), testWrongComputer) || w.Code == http.StatusUnauthorized {
+		if w := remoteRequest(h, path, fmt.Sprintf(`{"worker_id":%q}`, desk), key); strings.Contains(w.Body.String(), testWrongCompute) || w.Code == http.StatusUnauthorized {
 			t.Errorf("%s as itself: %d %s", path, w.Code, w.Body)
 		}
 		if w := remoteRequest(h, path, fmt.Sprintf(`{"worker_id":%q}`, desk), testWorkerKey("f")); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s with an unknown key: %d %s", path, w.Code, w.Body)
 		}
-		// The shared secret does all it did, but not under the name of a computer that joined.
+		// The shared secret does all it did, but not under the name of compute that joined.
 		for _, body := range []string{fmt.Sprintf(`{"worker_id":%q}`, desk), fmt.Sprintf(`{"worker_id":%q}`, strings.ToUpper(desk)), fmt.Sprintf(`{"worker_id":"worker-one","former_worker_ids":[%q]}`, desk)} {
-			if w := remoteRequest(h, path, body, remoteTestSecret); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), testWrongComputer) {
+			if w := remoteRequest(h, path, body, remoteTestSecret); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), testWrongCompute) {
 				t.Errorf("%s: the shared secret with %s: %d %s", path, body, w.Code, w.Body)
 			}
 		}
-		if w := remoteRequest(h, path, `{"worker_id":"worker-one"}`, remoteTestSecret); strings.Contains(w.Body.String(), testWrongComputer) || w.Code == http.StatusUnauthorized {
+		if w := remoteRequest(h, path, `{"worker_id":"worker-one"}`, remoteTestSecret); strings.Contains(w.Body.String(), testWrongCompute) || w.Code == http.StatusUnauthorized {
 			t.Errorf("%s: the shared secret as before: %d %s", path, w.Code, w.Body)
 		}
 	}
@@ -460,11 +460,11 @@ func attemptBody(claim postgresHTTPWorkerClaim, worker string) string {
 	return fmt.Sprintf(`{"generation":%d,"owner_token":%q,"worker_id":%q,"boot_id":%q}`, claim.Attempt.Generation, claim.Attempt.OwnerToken, worker, claim.Attempt.BootID)
 }
 
-func TestPostgresARemovedComputerStopsInTheMiddleOfItsRun(t *testing.T) {
+func TestPostgresRemovedComputeStopsInTheMiddleOfItsRun(t *testing.T) {
 	store, db, h := newJoinFixture(t)
-	restarted := takesComputers(newPostgresRemoteWorkerHandler(t, store))
+	restarted := takesCompute(newPostgresRemoteWorkerHandler(t, store))
 	key, other := testWorkerKey("a"), testWorkerKey("b")
-	desk, shelf := joinTestComputer(t, h, key, "desk"), joinTestComputer(t, h, other, "shelf")
+	desk, shelf := joinTestCompute(t, h, key, "desk"), joinTestCompute(t, h, other, "shelf")
 	for _, id := range []string{"one", "two", "three"} {
 		if _, _, err := store.AdmitAs(id, "admin", restjobs.Request{Repository: "widget", Task: "Work"}); err != nil {
 			t.Fatal(err)
@@ -474,40 +474,40 @@ func TestPostgresARemovedComputerStopsInTheMiddleOfItsRun(t *testing.T) {
 	beat := func(h *Handler, key string, claim postgresHTTPWorkerClaim, as string) int {
 		return remoteRequest(h, "/v1/worker/attempts/"+claim.Job.ID+"/heartbeat", attemptBody(claim, as), key).Code
 	}
-	// Even with all that the run's own computer knows, another one cannot touch it.
+	// Even with all that the run's own compute knows, another one cannot touch it.
 	if code := beat(h, key, kept, desk); code < 400 || code >= 500 {
-		t.Errorf("a heartbeat for the run of another computer: %d", code)
+		t.Errorf("a heartbeat for the run of another compute: %d", code)
 	}
 	if w := remoteRequest(h, "/v1/worker/attempts/"+kept.Job.ID+"/finish", postgresHTTPFinishBody(kept), key); w.Code != http.StatusForbidden {
-		t.Errorf("the end of the run of another computer: %d %s", w.Code, w.Body)
+		t.Errorf("the end of the run of another compute: %d %s", w.Code, w.Body)
 	}
 	// A server that started again, or a second one, knows the keys as well.
 	if code := beat(restarted, key, lost, desk); code >= 300 {
 		t.Fatalf("heartbeat at the other server: %d", code)
 	}
 
-	listed := asAdmin(h, "GET", "/v1/joined-computers", "").Body.String()
+	listed := asAdmin(h, "GET", "/v1/joined-compute", "").Body.String()
 	if !strings.Contains(listed, `"id":"desk"`) || !strings.Contains(listed, `"id":"shelf"`) || strings.Contains(listed, "worker-one") || !strings.Contains(listed, `"online":true`) {
 		t.Errorf("the list: %s", listed)
 	}
-	if w := asAdmin(h, "DELETE", "/v1/joined-computers/"+desk, ""); w.Code != http.StatusNoContent {
+	if w := asAdmin(h, "DELETE", "/v1/joined-compute/"+desk, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
-	if w := asAdmin(h, "DELETE", "/v1/joined-computers/"+desk, ""); w.Code != http.StatusNotFound {
+	if w := asAdmin(h, "DELETE", "/v1/joined-compute/"+desk, ""); w.Code != http.StatusNotFound {
 		t.Errorf("remove again: %d", w.Code)
 	}
-	if w := asAdmin(h, "DELETE", "/v1/joined-computers/worker-one", ""); w.Code != http.StatusNotFound {
-		t.Errorf("remove a shared computer: %d", w.Code)
+	if w := asAdmin(h, "DELETE", "/v1/joined-compute/worker-one", ""); w.Code != http.StatusNotFound {
+		t.Errorf("remove shared compute: %d", w.Code)
 	}
 	for _, server := range []*Handler{h, restarted} {
 		if code := beat(server, key, lost, desk); code != http.StatusUnauthorized {
-			t.Errorf("heartbeat of a removed computer: %d", code)
+			t.Errorf("heartbeat of removed compute: %d", code)
 		}
 		if w := remoteRequest(server, "/v1/worker/attempts/"+lost.Job.ID+"/finish", postgresHTTPFinishBody(lost), key); w.Code != http.StatusUnauthorized {
-			t.Errorf("result of a removed computer: %d", w.Code)
+			t.Errorf("result of removed compute: %d", w.Code)
 		}
 		if w := claimAs(server, key, desk, "claim-late"); w.Code != http.StatusUnauthorized {
-			t.Errorf("claim of a removed computer: %d", w.Code)
+			t.Errorf("claim of removed compute: %d", w.Code)
 		}
 	}
 	// Nobody has the lease any more, so the run ends as that of a lost Worker.
@@ -515,29 +515,29 @@ func TestPostgresARemovedComputerStopsInTheMiddleOfItsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !store.RecoveryNeeded(lost.Job.ID) || store.RecoveryNeeded(kept.Job.ID) {
-		t.Error("the run of the removed computer is not lost, or that of another one is")
+		t.Error("the run of the removed compute is not lost, or that of another one is")
 	}
 	for key, claim := range map[string]postgresHTTPWorkerClaim{other: kept, remoteTestSecret: shared} {
 		if w := remoteRequest(h, "/v1/worker/attempts/"+claim.Job.ID+"/finish", postgresHTTPFinishBody(claim), key); w.Code >= 300 {
-			t.Errorf("another computer could not go on: %d %s", w.Code, w.Body)
+			t.Errorf("another compute could not go on: %d %s", w.Code, w.Body)
 		}
 	}
-	if listed := asAdmin(h, "GET", "/v1/joined-computers", "").Body.String(); strings.Contains(listed, `"desk"`) || !strings.Contains(listed, `"shelf"`) {
+	if listed := asAdmin(h, "GET", "/v1/joined-compute", "").Body.String(); strings.Contains(listed, `"desk"`) || !strings.Contains(listed, `"shelf"`) {
 		t.Errorf("the list afterwards: %s", listed)
 	}
-	// The name stays with the runs it has. A computer that joins again gets a new one.
-	if got := joinTestComputer(t, h, testWorkerKey("c"), "desk"); got != "desk-2" {
+	// The name stays with the runs it has. Compute that joins again gets a new one.
+	if got := joinTestCompute(t, h, testWorkerKey("c"), "desk"); got != "desk-2" {
 		t.Errorf("joined again as %q", got)
 	}
 	if w := claimAs(h, remoteTestSecret, desk, "claim-name"); w.Code != http.StatusForbidden {
-		t.Errorf("the shared secret took the name of a removed computer: %d", w.Code)
+		t.Errorf("the shared secret took the name of removed compute: %d", w.Code)
 	}
 }
 
-func TestPostgresAComputerHearsOnlyOfTicketsItWorkedOn(t *testing.T) {
+func TestPostgresComputeHearsOnlyOfTicketsItWorkedOn(t *testing.T) {
 	store, _, h := newJoinFixture(t)
 	key, other := testWorkerKey("a"), testWorkerKey("b")
-	desk, _ := joinTestComputer(t, h, key, "desk"), joinTestComputer(t, h, other, "shelf")
+	desk, _ := joinTestCompute(t, h, key, "desk"), joinTestCompute(t, h, other, "shelf")
 	ticket, _, err := store.AdmitThreadAs("ticket", "admin", restjobs.Request{Repository: "widget", Task: "Work"})
 	if err != nil {
 		t.Fatal(err)
@@ -559,20 +559,20 @@ func TestPostgresAComputerHearsOnlyOfTicketsItWorkedOn(t *testing.T) {
 		t.Fatalf("cleanup with the shared secret: %d %s", shared.Code, shared.Body)
 	}
 	if w := remoteRequest(h, workerCleanupPath, body, key); w.Code != shared.Code || w.Body.String() != shared.Body.String() {
-		t.Errorf("cleanup on its own computer: %d %s", w.Code, w.Body)
+		t.Errorf("cleanup on its own compute: %d %s", w.Code, w.Body)
 	}
 	if w := remoteRequest(h, workerCleanupPath, body, other); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
-		t.Errorf("cleanup on another computer: %d %s", w.Code, w.Body)
+		t.Errorf("cleanup on another compute: %d %s", w.Code, w.Body)
 	}
 	if ran, err := store.JobsOfWorker(context.Background(), desk, []string{claim.Job.ID}); err != nil || len(ran) != 1 {
 		t.Errorf("its jobs: %v %v", ran, err)
 	}
 }
 
-func TestPostgresAJoinedComputerReportsOnlyItsOwnFolders(t *testing.T) {
+func TestPostgresJoinedComputeTellsOnlyOfItsOwnFolders(t *testing.T) {
 	_, _, h := newJoinFixture(t)
 	key := testWorkerKey("a")
-	desk := joinTestComputer(t, h, key, "desk")
+	desk := joinTestCompute(t, h, key, "desk")
 	h.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}})
 	w := remoteRequest(h, folderSyncPath, fmt.Sprintf(`{"worker_id":%q,"boot_id":"boot-two","projects":[{"name":"site","state":"ready","versioned":true},{"name":"garden","state":"ready","versioned":true}],"truncated":false,"results":[],"published":[{"job_id":"11111111-1111-4111-8111-111111111111","project":"site"}]}`, desk), key)
 	if w.Code != http.StatusOK {
@@ -587,11 +587,11 @@ func TestPostgresAJoinedComputerReportsOnlyItsOwnFolders(t *testing.T) {
 	}
 }
 
-// Two computers tell of a folder that nobody had, at the same moment: one of them has it.
-func TestPostgresOneOfTwoComputersGetsANewFolder(t *testing.T) {
+// Two Workers tell of a folder that nobody had, at the same moment: one of them has it.
+func TestPostgresOneOfTwoGetsANewFolder(t *testing.T) {
 	_, _, h := newJoinFixture(t)
 	keys := []string{testWorkerKey("a"), testWorkerKey("b")}
-	names := []string{joinTestComputer(t, h, keys[0], "desk"), joinTestComputer(t, h, keys[1], "shelf")}
+	names := []string{joinTestCompute(t, h, keys[0], "desk"), joinTestCompute(t, h, keys[1], "shelf")}
 	for round := range 150 {
 		folder := fmt.Sprintf("site-%d", round)
 		start := make(chan struct{})
@@ -610,7 +610,7 @@ func TestPostgresOneOfTwoComputersGetsANewFolder(t *testing.T) {
 		has := len(h.folders.workers[names[0]].projects) + len(h.folders.workers[names[1]].projects)
 		h.folders.mu.Unlock()
 		if has != 1 {
-			t.Fatalf("round %d: %d computers have the new folder", round, has)
+			t.Fatalf("round %d: %d have the new folder", round, has)
 		}
 	}
 }
@@ -632,11 +632,11 @@ func TestOnlyTheTakerAnswersForAFolderAction(t *testing.T) {
 	}
 	report("shelf", folderResultDTO{ID: "act-1", OK: true})
 	if action.Status != "running" {
-		t.Fatalf("another computer ended the action: %s", action.Status)
+		t.Fatalf("another compute ended the action: %s", action.Status)
 	}
 	report("desk", folderResultDTO{ID: "act-1", OK: true})
 	if action.Status != "done" {
-		t.Fatalf("its own computer could not end it: %s", action.Status)
+		t.Fatalf("its own compute could not end it: %s", action.Status)
 	}
 }
 
@@ -654,10 +654,10 @@ func TestOnlyTheTakerAnswersANotebookCall(t *testing.T) {
 	}
 	n.sync(notebookSyncRequest{WorkerID: "shelf", BootID: "boot", Results: []notebookResultDTO{{ID: op.id, OK: true, Data: json.RawMessage(`"false"`)}}}, mine)
 	if len(op.result.data) != 0 {
-		t.Fatal("another computer answered the call")
+		t.Fatal("another compute answered the call")
 	}
 	n.sync(notebookSyncRequest{WorkerID: "desk", BootID: "boot", Results: []notebookResultDTO{{ID: op.id, OK: true, Data: json.RawMessage(`"true"`)}}}, mine)
 	if string(op.result.data) != `"true"` {
-		t.Fatalf("its own computer could not answer: %s", op.result.data)
+		t.Fatalf("its own compute could not answer: %s", op.result.data)
 	}
 }

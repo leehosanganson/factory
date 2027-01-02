@@ -111,7 +111,7 @@ func (c *remoteWorkerClient) agentPrograms() []agentProgram {
 
 type agentProgram struct{ name, executable string }
 
-// agentVersions knows the versions of the agents on this computer. It starts them beside the work, so a program that
+// agentVersions knows the versions of the agents on this compute. It starts them beside the work, so a program that
 // hangs delays no claim. A claim only looks whether the file is still the one that said its version.
 type agentVersions struct {
 	warnings versionWarnings

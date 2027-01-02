@@ -28,4 +28,4 @@ Pin a dated tag or a digest if an installation must not change by itself. The la
 | [Docker Compose](../guides/docker-compose.md), [Kubernetes](../guides/kubernetes.md) | `FACTORY_VERSION`; Compose also `FACTORY_REGISTRY` |
 | [`factory install`](../guides/server-install.md), [`factory start`](../guides/desktop-launcher.md) | `FACTORY_IMAGE_TAG` and `FACTORY_REGISTRY` |
 
-A release build of the `factory` binary uses the images of its own version, never `latest`. Any other build refuses to start without `FACTORY_IMAGE_TAG`. With `FACTORY_IMAGE_TAG=dev`, the binary uses `dev` images that are already on the computer and does not download newer ones: run `docker pull` for each image first, or use `nightly`.
+A release build of the `factory` binary uses the images of its own version, never `latest`. Any other build refuses to start without `FACTORY_IMAGE_TAG`. With `FACTORY_IMAGE_TAG=dev`, the binary uses `dev` images that are already on the device and does not download newer ones: run `docker pull` for each image first, or use `nightly`.

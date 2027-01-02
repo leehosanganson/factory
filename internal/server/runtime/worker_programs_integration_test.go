@@ -24,8 +24,8 @@ import (
 	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
-// workerPrograms is today's server as a real program, and one computer on which different Worker programs run one after
-// another. Like a real computer, it keeps the same configuration and state folder.
+// workerPrograms is today's server as a real program, and one compute on which different Worker programs run one after
+// another. Like real compute, it keeps the same configuration and state folder.
 type workerPrograms struct {
 	t                      *testing.T
 	root, factory, config  string
@@ -90,7 +90,7 @@ func newWorkerPrograms(t *testing.T) *workerPrograms {
 			"model_key_secret_file": f.write("model-key-secret", strings.Repeat("c3", 32), 0o600)},
 	})
 	f.config = f.writeJSON("worker.json", map[string]any{
-		"controller_base_url": f.origin, "shared_secret_file": secret, "worker_id": "test-computer", "require_harness_credentials": true,
+		"controller_base_url": f.origin, "shared_secret_file": secret, "worker_id": "test-compute", "require_harness_credentials": true,
 		"repositories": map[string]string{"local": checkout}, "projects_folder": f.folder("projects"),
 		"harness_profiles": map[string]any{"claude": map[string]any{"adapter": "claude", "executable": filepath.Join(root, "claude"), "repositories": []string{"local"}}},
 		"limits":           map[string]any{"job_timeout": "1m", "harness_output_bytes": 65536},
@@ -179,9 +179,9 @@ func (f *workerPrograms) start(name, program string, environment []string, args 
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	computer, _, _ := strings.Cut(name, "-")
+	compute, _, _ := strings.Cut(name, "-")
 	process := exec.Command(program, args...)
-	process.Env = append(os.Environ(), append(environment, "HOME="+f.folder(computer+"-home"), "XDG_STATE_HOME="+f.folder(computer+"-state"))...)
+	process.Env = append(os.Environ(), append(environment, "HOME="+f.folder(compute+"-home"), "XDG_STATE_HOME="+f.folder(compute+"-state"))...)
 	process.Stdout, process.Stderr = logs, logs
 	if err := process.Start(); err != nil {
 		f.t.Fatal(err)

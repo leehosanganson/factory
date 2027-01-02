@@ -210,7 +210,7 @@ func TestAgentProgramMissingStopsMentionUntilRestored(t *testing.T) {
 	}
 }
 
-// A computer without the program cannot answer, so the failure of the only other one is the agent's. Its own check
+// Compute without the program cannot answer, so the failure of the only other one is the agent's. Its own check
 // follows when the program is there again.
 func TestAgentProgramMissingDoesNotHideAFailureElsewhere(t *testing.T) {
 	type round struct{ aPassed, confirmed bool }
@@ -240,7 +240,7 @@ func TestAgentProgramMissingDoesNotHideAFailureElsewhere(t *testing.T) {
 				t.Fatalf("still missing: %+v", s)
 			}
 			if problem := f.h.harnessProblemLocked("worker-a", "claude", harnessSetup{}); problem == "checking" {
-				t.Error("the computer without the program says that it checks")
+				t.Error("the compute without the program says that it checks")
 			}
 			rounds(3, a, b)
 			if s := settings(); s.Status != "passed" || s.Confirmed != tc.confirmed || a.checks == 0 {

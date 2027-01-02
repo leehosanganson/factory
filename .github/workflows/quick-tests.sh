@@ -21,12 +21,12 @@ took=$SECONDS
 cat "$work/log"
 
 # timeout ends with 124 at the limit, and with 137 when it had to kill after the grace time. A 137 before then is
-# something else, such as a computer without memory.
+# something else, such as a runner without memory.
 if [[ $code == 124 || $code == 137 && $took -ge $((limit + grace)) ]]; then
   code=0
   if grep -q '^Failed: ' "$work/log"; then code=1; else echo 'Time is up and nothing failed so far. The full tests run the rest.'; fi
 fi
 if [[ $code != 0 ]]; then
-  echo "The quick tests failed (exit $code). To repeat them on your computer: make test-changed" >&2
+  echo "The quick tests failed (exit $code). To repeat them on your device: make test-changed" >&2
   exit "$code"
 fi

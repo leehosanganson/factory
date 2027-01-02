@@ -8,7 +8,7 @@ import (
 )
 
 // signInTestOriginVariable points the sign-in providers at a fake provider on
-// this computer, for browser tests. It accepts only a loopback http origin.
+// this device, for browser tests. It accepts only a loopback http origin.
 const signInTestOriginVariable = "FACTORY_SIGN_IN_TEST_ORIGIN"
 
 // loadSignInProviders reads the configured providers' client secrets. note,

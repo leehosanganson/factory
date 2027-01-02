@@ -1,18 +1,18 @@
 # Connect an agent
 
-Let an agent on your own computer, such as Claude Code, manage projects, tickets and notes in Factory through the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Agents that a Worker runs need no key.
+Let an agent on your own device, such as Claude Code, manage projects, tickets and notes in Factory through the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Agents that a Worker runs need no key.
 
 ## Requirements
 
 - A server with SQLite or PostgreSQL.
 - Your own account. A sign-in with a shared access token cannot connect agents.
-- If the server uses its own certificate, [trust it](share-factory.md#trust-the-certificate) on the agent's computer. Claude Code may also need `NODE_EXTRA_CA_CERTS` with the path of `factory-root-ca.crt`.
+- If the server uses its own certificate, [trust it](share-factory.md#trust-the-certificate) on the agent's device. Claude Code may also need `NODE_EXTRA_CA_CERTS` with the path of `factory-root-ca.crt`.
 
 ## Connect Claude Code
 
 1. In Factory, open **Your account**, then **Users**, and add an agent that you run yourself.
 2. Choose its name, **Access** and **Projects**. See [Limit what it can do](#limit-what-it-can-do).
-3. Run the command that Factory shows, on the computer with Claude Code. Add `--scope user` after `mcp add` to use it in every folder.
+3. Run the command that Factory shows, on the device with Claude Code. Add `--scope user` after `mcp add` to use it in every folder.
 4. Ask Claude Code `List my Factory projects`, or for a memory-only agent `What decisions did we make in this project?`. The **Users** page then shows when it was last used.
 
 **The command contains the key, and Factory shows it only once.** Do not put it in `AGENTS.md`, `CLAUDE.md` or Git. If you lose it, disconnect the agent and connect it again.

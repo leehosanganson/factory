@@ -101,7 +101,7 @@ Then('{string} is linked from {string}', async ({ page }, title: string, from: s
 });
 
 // A scenario has a Worker only when one of its steps starts it, so this step checks that none of them did.
-Given('no computer is connected', async ({ page, factory }) => {
+Given('no compute is connected', async ({ page, factory }) => {
   const workers = await page.request.get(factory.url + '/ui/api/v1/harness');
   expect((await workers.json()).worker_online).toBe(false);
 });
@@ -195,7 +195,7 @@ Then('opening the picture {string} shows when it changed', async ({ page }, name
 
 Then('the note shows the picture {string}', async ({ page }, name: string) => {
   const picture = pageText(page).getByRole('img', { name, exact: true });
-  // While the picture is being sent, the note already shows the copy on this computer.
+  // While the picture is being sent, the note already shows the copy on this device.
   await expect.poll(() => picture.evaluate((shown: HTMLImageElement) => shown.naturalWidth > 0 && shown.src.startsWith('https:'))).toBe(true);
   await wordsSaved(page);
 });

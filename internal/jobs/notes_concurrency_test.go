@@ -262,7 +262,7 @@ func TestPostgresNoteFileTwoPublishesOfOneName(t *testing.T) {
 	store := postgresTicketStore(t)
 	noteWithPicture(t, store)
 	beginPicture(t, store, "plan", "k1", "b.png")
-	beginPicture(t, store, "plan", "k2", "B.png") // the same file on some computers, which the index does not know
+	beginPicture(t, store, "plan", "k2", "B.png") // the same file on some devices, which the index does not know
 	pause := pauseNotes(t, store, `AFTER UPDATE ON factory_note_files`, `NEW.state='ready'`)
 	first := pause.mustPause(func(ctx context.Context) error { return store.PublishNoteFile(ctx, "k1") })
 	second := pause.start(2, func(ctx context.Context) error { return store.PublishNoteFile(ctx, "k2") })

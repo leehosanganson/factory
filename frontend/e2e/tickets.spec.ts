@@ -575,7 +575,7 @@ test.describe('the Needs you shortcut on a phone', () => {
   });
 });
 
-// On a computer the card's action tray shows on hover and on keyboard focus. It must not cover the card's title, nor
+// On a desktop the card's action tray shows on hover and on keyboard focus. It must not cover the card's title, nor
 // the project of the card above it in the lane.
 test.describe('card tools on desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 } });

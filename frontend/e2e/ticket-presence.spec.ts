@@ -198,7 +198,7 @@ test('faces stay through a short break of the stream and go when it does not com
   await expect(faces(page)).toHaveCount(0, { timeout: 9000 });
 });
 
-for (const [name, size] of [['a computer', { width: 1280, height: 800 }], ['a phone', { width: 390, height: 844 }]] as const) {
+for (const [name, size] of [['a desktop', { width: 1280, height: 800 }], ['a phone', { width: 390, height: 844 }]] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`faces and typing fit on ${name} in ${scheme}`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: scheme });

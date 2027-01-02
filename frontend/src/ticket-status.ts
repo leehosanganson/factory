@@ -17,7 +17,7 @@ export type Status = Omit<(typeof statuses)[StatusKey], 'word'> & { key: StatusK
 export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] });
 
 // DeliveryFields are the parts of finished but undelivered work that decide who can act on it.
-export type DeliveryFields = { state: string; can_retry?: boolean; can_check?: boolean; can_allow?: boolean; commit?: string; computer?: { online: boolean } };
+export type DeliveryFields = { state: string; can_retry?: boolean; can_check?: boolean; can_allow?: boolean; commit?: string; compute?: { online: boolean } };
 
 // RequestFields are the request fields that decide its status. A goal row or a notification carries only some of them.
 export type RequestFields = { step_turn?: 'agent' | 'person' | 'nobody'; backlog?: boolean; delivery?: string | DeliveryFields; state?: string; started_at?: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };

@@ -20,7 +20,7 @@ Leave out `localWorker.enable = false` to keep a Worker here too. `remoteWorkers
 
 ## On the other machine
 
-These steps are for a Worker from the Nix module, on NixOS or a Mac. On any other computer, do steps 1 and 2, then continue at step 3 of [Another computer](add-a-computer.md#another-computer).
+These steps are for a Worker from the Nix module, on NixOS or a Mac. On any other compute, do steps 1 and 2, then continue at step 3 of [Other compute](add-compute.md#other-compute).
 
 1. Make `factory.home.arpa` resolve to the server.
 2. With `internalTLS`, trust the server's [`root.crt`](nixos-server.md#install) in the system's list:

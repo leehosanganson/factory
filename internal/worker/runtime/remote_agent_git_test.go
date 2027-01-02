@@ -369,7 +369,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	}
 	script, _ := agent.(scriptAgent)
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: script.host}
-	// The checks of a run share 40% of this. A busy GitHub computer needs more than 24 seconds to build their tests.
+	// The checks of a run share 40% of this. A busy GitHub runner needs more than 24 seconds to build their tests.
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "180s", HarnessOutputBytes: 4096}}
 	if check == nil {
 		config.VerificationChecks = nil
@@ -1722,7 +1722,7 @@ func TestReviewFetchOmitsOldFiles(t *testing.T) {
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "history refused", "linked temp", "dirty equal", "deleted", "tag", "returning", "dirty", "rewritten", "question", "corrected", "conflict", "binary", "ticket-deleted", "project-deleted", "update", "sandbox", "failed-check", "stop", "timeout", "denied", "lookup", "fetch", "moved", "moved-again", "moved computer", "already current"} {
+	for _, mode := range []string{"fresh", "history refused", "linked temp", "dirty equal", "deleted", "tag", "returning", "dirty", "rewritten", "question", "corrected", "conflict", "binary", "ticket-deleted", "project-deleted", "update", "sandbox", "failed-check", "stop", "timeout", "denied", "lookup", "fetch", "moved", "moved-again", "moved compute", "already current"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -1763,7 +1763,7 @@ func TestReviewCheckout(t *testing.T) {
 				json.NewEncoder(w).Encode(pr)
 			})
 			p := restprovider.NewGitHubPublisherWithTokenPush("fake", &http.Client{Transport: handlerTransport{github}}, restprovider.GitPushBranchWithToken)
-			if mode != "dirty equal" && mode != "fresh" && mode != "corrected" && mode != "moved computer" {
+			if mode != "dirty equal" && mode != "fresh" && mode != "corrected" && mode != "moved compute" {
 				script := "echo ok"
 				if mode == "dirty" {
 					script = "echo draft > keep.txt; exit 1"
@@ -1816,7 +1816,7 @@ func TestReviewCheckout(t *testing.T) {
 			main := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			script, check := "grep -qx human keep.txt", "true"
-			if mode == "fresh" || mode == "moved computer" {
+			if mode == "fresh" || mode == "moved compute" {
 				c.review.Moved = true
 				c.start = 2
 				c.worker = "alder"
@@ -1834,7 +1834,7 @@ func TestReviewCheckout(t *testing.T) {
 				}
 			}
 			interrupted := mode == "failed-check" || mode == "stop" || mode == "timeout"
-			clean := mode == "update" || interrupted || mode == "sandbox" || mode == "moved computer" || mode == "moved" || mode == "already current"
+			clean := mode == "update" || interrupted || mode == "sandbox" || mode == "moved compute" || mode == "moved" || mode == "already current"
 			conflict := mode == "conflict" || mode == "binary" || mode == "ticket-deleted" || mode == "project-deleted"
 			c.update = clean || conflict || mode == "denied" || mode == "lookup" || mode == "fetch" || mode == "moved-again"
 			if clean || conflict {
@@ -1944,8 +1944,8 @@ func TestReviewCheckout(t *testing.T) {
 					}
 				}()
 			}
-			if mode == "moved computer" {
-				// The new computer has neither a project checkout nor the old ticket folder.
+			if mode == "moved compute" {
+				// The new compute has neither a project checkout nor the old ticket folder.
 				root = ""
 			}
 			runScriptAttempt(t, c, attempt, runner, commands, root, results, p)
@@ -1994,7 +1994,7 @@ func TestReviewCheckout(t *testing.T) {
 				if prompt != "" || c.finished.Evidence.Failure != want || c.finished.Publication != nil || (mode == "moved-again" && reads != 2) {
 					t.Fatalf("ran=%t reads=%d failure=%s", prompt != "", reads, c.finished.Evidence.Failure)
 				}
-			case "update", "sandbox", "failed-check", "stop", "timeout", "moved computer", "moved":
+			case "update", "sandbox", "failed-check", "stop", "timeout", "moved compute", "moved":
 				if mode == "update" {
 					checks := c.finished.Evidence.Checks
 					if staleHead != "" || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "merged" {

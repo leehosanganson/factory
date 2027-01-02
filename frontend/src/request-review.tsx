@@ -95,7 +95,7 @@ export type Job = RunDetails & {
   agent_name?: string;
   // waiting says that a queued run's agent is not available.
   waiting?: string;
-  computer?: string;
+  compute?: string;
   fresh?: { job: string; source: string; destination: string; revision: number };
   requested_agent?: string;
   steps?: AgentStep[];
@@ -221,7 +221,7 @@ export function RequestReview(props: ReviewProps) {
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
   const blocked = threadJobs.find(job => job.fresh);
-  const continued = latest?.computer && !threadReadOnly && latest.status === 'running' ? [...threadJobs].reverse().find(job => job.pull_request) : undefined;
+  const continued = latest?.compute && !threadReadOnly && latest.status === 'running' ? [...threadJobs].reverse().find(job => job.pull_request) : undefined;
   const agent = thread.step_turn && thread.step_turn !== 'agent' ? undefined : threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
   const assignee = assignedAgentLabel(assign.agents, thread) || agent;
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
@@ -415,7 +415,7 @@ export function RequestReview(props: ReviewProps) {
             {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
           </div>
         </div>
-        {continued && <div className="fresh-start"><span>On {latest?.computer}</span><ChangesLink job={continued}/></div>}
+        {continued && <div className="fresh-start"><span>On {latest?.compute}</span><ChangesLink job={continued}/></div>}
         {blocked?.fresh && <FreshStart key={blocked.id} choice={blocked.fresh} waiting={blocked.waiting} review={props} onStarted={() => outcome.current?.focus()}/>}
         {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}

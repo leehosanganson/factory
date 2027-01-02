@@ -7,8 +7,8 @@ This page describes `factory worker remote`, which all Workers in this folder ru
 ## Before they can talk
 
 - The server uses PostgreSQL and has `remote_worker_api` turned on.
-- Both have the same secret of 32 to 4,096 bytes. The Worker sends it with each request. It is one secret for all Workers that do not have a key of their own, and whoever has it can take any work and the keys that go with it. A Worker that [joined with a code](../docs/reference/worker-keys.md#a-key-for-each-computer) sends its own key instead. That key works for one `worker_id`, and an admin can end it. A Worker with the shared secret cannot use the `worker_id` of one that joined.
-- The Worker reaches the server over HTTPS. Plain HTTP works only on the same computer, unless the Worker's settings allow it with `allow_insecure_http`. A Worker does not follow a redirect.
+- Both have the same secret of 32 to 4,096 bytes. The Worker sends it with each request. It is one secret for all Workers that do not have a key of their own, and whoever has it can take any work and the keys that go with it. A Worker that [joined with a code](../docs/reference/worker-keys.md#a-key-for-each-compute) sends its own key instead. That key works for one `worker_id`, and an admin can end it. A Worker with the shared secret cannot use the `worker_id` of one that joined.
+- The Worker reaches the server over HTTPS. Plain HTTP works only on the same compute, unless the Worker's settings allow it with `allow_insecure_http`. A Worker does not follow a redirect.
 - Each Worker has its own `worker_id` and keeps it together with its state folder. A ticket's next run waits for the Worker that has its files. It can move to another Worker when its agent moved there and the ticket's last result is on GitHub, when a person confirms **Start afresh**, or when the files are gone and no unpublished work is lost with them. See [Continuation](../docs/reference/publishing.md#continuation) for the exact rules.
 
 ## What a Worker must do
@@ -34,6 +34,6 @@ A Worker that sends `Factory-No-Publish: 1` can take a run with `job.request.no_
 
 ## What nobody promises
 
-- **That a Worker tells the truth.** What it says about its sandbox, agents and checks is a claim. The server cannot test it. Add only computers you trust.
+- **That a Worker tells the truth.** What it says about its sandbox, agents and checks is a claim. The server cannot test it. Add only compute you trust.
 - **That an agent's work is right.** A finished job means that the agent ended and that the checks gave the results shown.
 - **That a newer Worker works with every older server.** Factory's Worker leaves out some new fields when an older server refuses them, but not all of them are tested.

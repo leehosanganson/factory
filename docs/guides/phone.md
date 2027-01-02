@@ -2,7 +2,7 @@
 
 Use a [shared Factory address](share-factory.md) with HTTPS and a certificate the phone trusts. Loopback addresses such as `localhost` point to the phone itself.
 
-1. Open `https://<host>/ui/` on the phone. The computer's Notifications page offers a QR code containing this address, not credentials.
+1. Open `https://<host>/ui/` on the phone. The Notifications page on a desktop offers a QR code containing this address, not credentials.
 2. Use the browser's install prompt if available. On iPhone or iPad choose **Share → Add to Home Screen** and launch from there; Safari requires this for alerts.
 3. Sign in. Factory has no offline mode. The service worker covers `/ui/`, not the bare host, and caches the connection-error page and assets, not application pages or API replies.
 
@@ -21,7 +21,7 @@ Use a [shared Factory address](share-factory.md) with HTTPS and a certificate th
 
 ## External service without browser push
 
-1. Open phone settings on a computer. Choose Slack, Discord or ntfy. Keep webhook and topic links private. Anyone with an ntfy link can read the messages.
+1. Open phone settings on a desktop. Choose Slack, Discord or ntfy. Keep webhook and topic links private. Anyone with an ntfy link can read the messages.
 2. Paste the Slack incoming webhook or Discord channel webhook, or choose public ntfy.sh or your own ntfy server. For a private server enter just the scheme and host. Prefer HTTPS: HTTP exposes alerts and links. The phone must reach that network.
 3. Save and send a test. For ntfy, subscribe in the [ntfy app](https://ntfy.sh) using the generated topic QR code or link. Unlike the Factory address QR, this code is secret. Save it before closing; the server never returns it. To recover access, replace the link.
 4. Check the test message and destination. Alerts use the Factory address at setup, with no return link for loopback addresses.

@@ -14,7 +14,7 @@ Where a Factory server keeps its records and files, and what an upgrade does to 
 | Backend | Keeps records after a restart | Server processes | Use |
 | --- | --- | --- | --- |
 | `memory` | **No: everything is lost** | 1 | A try-out. |
-| `sqlite` | Yes | 1 | One computer. |
+| `sqlite` | Yes | 1 | One server. |
 | `postgres` | Yes | Several | Remote Workers, GitHub webhooks, Kubernetes. |
 
 The server does not start when the configured database is unavailable. It never falls back to memory. Schedules need SQLite or PostgreSQL.

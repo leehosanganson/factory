@@ -541,7 +541,7 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 		return s.ClaimRemoteAttemptWithFolders(t.Context(), "return", "third", "boot", []string{"widget"}, folders, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
 	}
 	if _, err := take(); !errors.Is(err, ErrNoQueuedJobs) {
-		t.Fatalf("unmoved builder on checker computer: %v", err)
+		t.Fatalf("unmoved builder on checker compute: %v", err)
 	}
 	folders.MovedAgents = []string{"builder"}
 	correction, err := take()

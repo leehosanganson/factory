@@ -19,7 +19,7 @@ Use Linux, Docker, Compose v2 and a name pointing here. Tested with Engine 29 an
 5. Sign in as `admin` at `https://factory.home.arpa:8443` or your proxy. Without a proxy, [trust the certificate](share-factory.md#trust-the-certificate) to clear browser warnings: `docker compose cp ui:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt`.
 6. Under **Users → Agents**, open the agent, choose a model and save its key.
 
-[Use programs on this computer](docker-host-worker.md).
+[Use programs on this server](docker-host-worker.md).
 
 ## Behind your reverse proxy
 
@@ -27,9 +27,9 @@ Set these in `.env`. Factory then serves plain HTTP on port 8443.
 
 | Your proxy | `FACTORY_PROXY_ADDRESS` | `FACTORY_UI_BIND` | Forward to |
 | --- | --- | --- | --- |
-| In a container on this computer | `10.213.0.33` | `172.17.0.1` | `http://172.17.0.1:8443` |
-| On this computer, not in a container | `10.213.0.33` | `127.0.0.1` | `http://127.0.0.1:8443` |
-| On another computer | Its address | Leave it out | Port 8443 of this computer |
+| In a container on this server | `10.213.0.33` | `172.17.0.1` | `http://172.17.0.1:8443` |
+| On this server, not in a container | `10.213.0.33` | `127.0.0.1` | `http://127.0.0.1:8443` |
+| On another server | Its address | Leave it out | Port 8443 of this server |
 | In a container on this stack's `web` network | `10.213.0.32/28` | `127.0.0.1` | `http://ui:8443` |
 
 - Without `FACTORY_UI_BIND`, your network can reach port 8443 and send passwords unencrypted.

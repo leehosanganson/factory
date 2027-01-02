@@ -435,7 +435,7 @@ var initRuntime = runInitInWorker
 
 // runInitInWorker runs `factory compose init` inside the worker image as the
 // host user, the same way `make up` does. The host's git is never used, so a
-// fresh computer needs only Docker. The state directory is mounted at the same
+// fresh device needs only Docker. The state directory is mounted at the same
 // path, so the paths the setup writes are the host's paths.
 func runInitInWorker(ctx context.Context, paths statePaths, image string, uid, gid int, out io.Writer, session *session) error {
 	return initWorker(ctx, paths, image, uid, gid, out, session, "--harness", "claude")

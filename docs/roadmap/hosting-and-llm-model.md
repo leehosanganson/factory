@@ -14,7 +14,7 @@ Design boundary for potential multi-tenant managed hosting and a Factory-managed
 | Non-developers | Safe defaults: no terminal and no security decisions | Same |
 | Portability | One codebase preferred; goal (uncommitted) is export/import between self-hosted and managed | Same |
 
-Current starting point: [account sign-in](../features/sign-in.md) and [project access](../reference/project-access.md) separate users inside one install, and HTTP Workers support per-computer keys alongside a shared secret ([Workers](../reference/worker-keys.md)). Neither these nor the [Docker sandbox](../reference/docker-sandbox.md) isolate unrelated tenants.
+Current starting point: [account sign-in](../features/sign-in.md) and [project access](../reference/project-access.md) separate users inside one install, and HTTP Workers support per-compute keys alongside a shared secret ([Workers](../reference/worker-keys.md)). Neither these nor the [Docker sandbox](../reference/docker-sandbox.md) isolate unrelated tenants.
 
 ## Multi-tenant gaps required before managed launch
 

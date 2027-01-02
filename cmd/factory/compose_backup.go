@@ -68,7 +68,7 @@ func runStackRestore(command string, args []string, out io.Writer) error {
 			fmt.Fprintln(out, "To start the server, run factory install.")
 			return nil
 		}
-		fmt.Fprintln(out, "Run factory install to start with this computer's sharing settings. A new server is local only. To share it, run factory install --share NAME. Sign in to your coding agent again after a restore.")
+		fmt.Fprintln(out, "Run factory install to start with this device's sharing settings. A new server is local only. To share it, run factory install --share NAME. Sign in to your coding agent again after a restore.")
 		return nil
 	}
 	if err := stackbackup.Restore(ctx, options); err != nil || *recoverOnly {

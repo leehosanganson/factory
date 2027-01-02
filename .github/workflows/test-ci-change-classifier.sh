@@ -333,7 +333,7 @@ quick_tests() {
   printf '#!/usr/bin/env bash\n%s\n' "$2" > "$tmp_root/bin/make"
   (cd "$TEST_REPO" && PATH="$tmp_root/bin:$PATH" QUICK_TESTS_SECONDS=1 QUICK_TESTS_GRACE=2 "$repo_root/.github/workflows/quick-tests.sh" HEAD~1 HEAD) > "$tmp_root/quick.log" 2>&1 || code=$?
   [[ $code == "$wanted" ]] || fail "quick tests ended with $code, expected $wanted: $2"
-  [[ $wanted == 0 ]] || grep -Fq 'To repeat them on your computer: make test-changed' "$tmp_root/quick.log" || fail "a failed quick test must name the command that repeats it: $2"
+  [[ $wanted == 0 ]] || grep -Fq 'To repeat them on your device: make test-changed' "$tmp_root/quick.log" || fail "a failed quick test must name the command that repeats it: $2"
 }
 mkdir -p "$tmp_root/bin"
 touch "$tmp_root/bin/make"

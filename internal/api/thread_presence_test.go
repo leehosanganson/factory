@@ -121,7 +121,7 @@ func TestPresenceIsToldAgainToATabThatOpens(t *testing.T) {
 	sayPresence(t, server, "bob", id, "b", "closed")
 	sayPresence(t, server, "alice", id, "a2", "open")
 	alice.hears(id)
-	// The same tab falls silent and comes back, as when a computer sleeps.
+	// The same tab falls silent and comes back, as when a device sleeps.
 	sayPresence(t, server, "bob", id, "b", "open")
 	alice.hears(id, "Bob")
 	sayPresence(t, server, "alice", id, "a2", "closed")

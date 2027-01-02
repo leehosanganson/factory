@@ -25,7 +25,7 @@ import (
 )
 
 // The real server behind a proxy with its own certificate, and the real command with the line that the server gave.
-func TestPostgresAComputerJoinsARealServerWithItsOwnCertificate(t *testing.T) {
+func TestPostgresComputeJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 	dsn := postgrestest.URL(t)
 	if os.Geteuid() == 0 {
 		t.Skip("a Worker does not run as root")
@@ -69,7 +69,7 @@ func TestPostgresAComputerJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 	if err := os.Symlink(git, filepath.Join(tools, "git")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", tools) // So that no other agent of this computer is found.
+	t.Setenv("PATH", tools) // So that no other agent of this compute is found.
 
 	repository := filepath.Join(root, "repository")
 	if err := makeCheckout(repository); err != nil {
@@ -172,25 +172,25 @@ func TestPostgresAComputerJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 		t.Errorf("the code afterwards: %d %s", code, body)
 	}
 
-	// The computer works with its key, and the admin sees it arrive.
+	// The compute works with its key, and the admin sees it arrive.
 	working, stopWorker := context.WithCancel(t.Context())
 	worker := make(chan error, 1)
 	go func() { worker <- workerruntime.RunRemoteWorker(working, joined) }()
 	t.Cleanup(func() { stopWorker(); <-worker })
-	until("the computer in the list", func() bool {
-		_, body := call("GET", "/v1/joined-computers", apiKey)
+	until("the compute in the list", func() bool {
+		_, body := call("GET", "/v1/joined-compute", apiKey)
 		return strings.Contains(body, `"online":true`) && strings.Contains(body, joined.WorkerID) && !strings.Contains(body, string(key))
 	})
 
-	// The shared secret still works, and the key of a removed computer stops.
+	// The shared secret still works, and the key of removed compute stops.
 	probe := func(secret string) int { code, _ := call("POST", "/v1/worker/probe", secret); return code }
 	if probe(shared) != http.StatusNoContent || probe(string(key)) != http.StatusNoContent {
-		t.Error("one of the two kinds of computers is refused")
+		t.Error("one of the two kinds of compute is refused")
 	}
-	if code, body := call("DELETE", "/v1/joined-computers/"+joined.WorkerID, apiKey); code != http.StatusNoContent {
+	if code, body := call("DELETE", "/v1/joined-compute/"+joined.WorkerID, apiKey); code != http.StatusNoContent {
 		t.Fatalf("remove: %d %s", code, body)
 	}
 	if probe(shared) != http.StatusNoContent || probe(string(key)) != http.StatusUnauthorized {
-		t.Error("the removed computer still works, or the others do not")
+		t.Error("the removed compute still works, or the others do not")
 	}
 }

@@ -153,7 +153,7 @@ func (h *Handler) assignmentAllowed(alias string) bool {
 }
 
 // assignmentProject also says whether that answer is certain. Folder reports are not saved, so after a restart a project
-// that nobody named yet may be on a computer that has not reported. It is gone only when it was there since the restart
+// that nobody named yet may be on compute that has not reported. It is gone only when it was there since the restart
 // and no report has it any more.
 func (h *Handler) assignmentProject(alias string) (allowed, certain bool) {
 	return h.assignmentIn(context.Background(), alias)

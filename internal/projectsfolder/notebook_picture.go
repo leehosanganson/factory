@@ -509,7 +509,7 @@ func (f *Folder) roomForPicture(dir string, more int64) bool {
 }
 
 // newPictureName finds the name for a new picture: the first of its name and its numbered names that no file in pages/
-// has. A name counts as taken when some computers treat the two as one file, as for pages. When one of those names is
+// has. A name counts as taken when some devices treat the two as one file, as for pages. When one of those names is
 // already this very picture, same is true and that name is returned. pictures is how many pictures pages/ holds.
 func newPictureName(pagesDir *os.File, file string, data []byte) (final string, same bool, pictures int, err error) {
 	// The folder may have been read before through this handle, so it is read from the start again.

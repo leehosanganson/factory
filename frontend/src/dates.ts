@@ -6,7 +6,7 @@ export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 export const zoneName = (zone: string) => zone.split('/').at(-1)!.replaceAll('_', ' ');
 
 // ageOf is the one rule for how old a time reads everywhere: minutes, hours, days, then after a month the day, and for an
-// earlier year the month. A time ahead of this computer's clock is now.
+// earlier year the month. A time ahead of this device's clock is now.
 function ageOf(time: number, now: number): { count: number; unit: 'min' | 'hour' | 'day' } | string {
   const minutes = Math.floor((now - time) / 60_000);
   if (minutes < 1) return { count: 0, unit: 'min' };

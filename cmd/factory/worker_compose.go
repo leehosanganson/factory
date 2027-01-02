@@ -70,7 +70,7 @@ func (w workerService) composeSettings(dir string) (composeStack, error) {
 		}
 	}
 	if len(folders) != 0 {
-		return stack, errors.New("the data and projects of this Compose stack must be folders on this computer")
+		return stack, errors.New("the data and projects of this Compose stack must be folders on this server")
 	}
 	return stack, nil
 }
@@ -161,7 +161,7 @@ func (w workerService) prepare(dir string, noSandbox bool) (restserver.RemoteWor
 	return cfg, secret.Value(), nil
 }
 
-// chooseAgents puts the agents of this computer in the config and checks the sandbox they run in.
+// chooseAgents puts the agents of this compute in the config and checks the sandbox they run in.
 func (w workerService) chooseAgents(cfg *restserver.RemoteWorkerConfig, noSandbox bool) error {
 	if cfg.HarnessProfiles == nil {
 		cfg.HarnessProfiles = map[string]restserver.RemoteHarnessConfig{}

@@ -1,6 +1,6 @@
 # Detached jobs
 
-`factory implement`, `factory tidy` and `factory monitor` run in the background on your computer, without a server. `factory job` shows and stops them. Their files are in `${XDG_STATE_HOME:-~/.local/state}/factory/detached-jobs`.
+`factory implement`, `factory tidy` and `factory monitor` run in the background on your device, without a server. `factory job` shows and stops them. Their files are in `${XDG_STATE_HOME:-~/.local/state}/factory/detached-jobs`.
 
 ## Commands
 

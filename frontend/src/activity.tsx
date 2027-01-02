@@ -6,7 +6,7 @@ import { WorkerSessions } from './operations';
 import { ListError } from './page';
 import { RecentPanel, RunSheet } from './tasks-and-schedules';
 
-type InterruptedRun = { id: string; title?: string; thread_id?: string; submitter_name: string; agent?: string; computer?: string; updated_at: string };
+type InterruptedRun = { id: string; title?: string; thread_id?: string; submitter_name: string; agent?: string; compute?: string; updated_at: string };
 type InterruptedPage = { jobs: InterruptedRun[]; recovery_needed: number; has_more: boolean };
 
 export function Activity({ onOpen, ...sheet }: ComponentProps<typeof RunSheet> & { onOpen: (id: string) => void }) {
@@ -79,7 +79,7 @@ export function Activity({ onOpen, ...sheet }: ComponentProps<typeof RunSheet> &
           return <div className="interrupted-run" key={run.id}>
             <button type="button" className="quiet" onClick={() => { setMessage(''); onOpen(run.id); }}>
               <span>{name}</span>
-              <span className="muted">{run.agent || 'Unknown agent'} · {run.computer || 'Unknown computer'} · <time dateTime={run.updated_at}>{date(run.updated_at)}</time></span>
+              <span className="muted">{run.agent || 'Unknown agent'} · {run.compute || 'Unknown compute'} · <time dateTime={run.updated_at}>{date(run.updated_at)}</time></span>
             </button>
             {run.thread_id && <a aria-label={`Open ticket: ${name}`} href={`#request/${encodeURIComponent(run.thread_id)}`}>Open ticket</a>}
           </div>;

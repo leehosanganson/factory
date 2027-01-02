@@ -219,7 +219,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		if localFront != nil && localFront.SignInNote != "" {
 			logger.Print(localFront.SignInNote)
 		} else if localFront != nil && localFront.SignInOff {
-			logger.Print("sign-in is off for browsers on this computer (FACTORY_SIGN_IN=off)")
+			logger.Print("sign-in is off for browsers on this device (FACTORY_SIGN_IN=off)")
 		}
 	}
 	resultsBase := options.ResultsBase

@@ -200,7 +200,7 @@ test('a queued request says Queued once', async ({ page }) => {
 test('a moved agent continues on the original GitHub review', async ({ page }) => {
   const url = 'https://github.com/example/site/pull/3';
   const prior = finishedJob({ pull_request: { url, number: 3, commit: 'a'.repeat(40) } });
-  const running = finishedJob({ id: 'correction', status: 'running', agent: 'Codex', agent_name: 'codex', computer: 'Alder' });
+  const running = finishedJob({ id: 'correction', status: 'running', agent: 'Codex', agent_name: 'codex', compute: 'Alder' });
   await page.route(`**/ui/api/v1/threads/${agentThreadID}/entries**`, route => route.fulfill({ json: { entries: [], has_more: false } }));
   await openAgentThread(page, [prior, running], { body: null });
   for (const [name, width, height] of [['desktop', 1440, 960], ['tablet', 820, 1180], ['wide', 1180, 820], ['phone', 390, 844]] as const) {

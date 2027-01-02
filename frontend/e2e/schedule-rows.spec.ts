@@ -411,7 +411,7 @@ test('a compact desktop row fits the title and project without wrapping or clipp
   }
 });
 
-test('a row shows a long project whole on a computer and the next date on one line on a phone', async ({ page }) => {
+test('a row shows a long project whole on a desktop and the next date on one line on a phone', async ({ page }) => {
   // A Thursday, so the next Monday is a date and not "today" or "tomorrow".
   await page.clock.setFixedTime(new Date(2026, 0, 15, 7));
   await page.setViewportSize({ width: 1440, height: 900 });

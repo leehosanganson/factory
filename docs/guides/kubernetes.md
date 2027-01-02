@@ -8,7 +8,7 @@ See also [backup, restore and upgrade](kubernetes-backup.md), [GitOps, S3, Postg
 
 ## What you need
 
-- `kubectl` 1.27 or later, `git` and `openssl` on your computer.
+- `kubectl` 1.27 or later, `git` and `openssl` on your device.
 - An Ingress controller, a default storage class, and a host name with a TLS certificate.
 - A network plugin that enforces NetworkPolicy, such as the one in k3s, Calico or Cilium. **Without one, nothing keeps agents away from the database and your home network.**
 - About 1 GB of free memory, and up to 4 GB more while an agent works.

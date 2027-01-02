@@ -272,7 +272,7 @@ Feature: Tickets from the first idea to done
   Scenario: Close an interrupted run without starting it again
     When I ask for "Count the stars"
     Then the ticket says "Reading the files"
-    When Factory loses touch with the computer
+    When Factory loses touch with the compute
     And I mark the interrupted run for "Count the stars" as stopped in Activity
     Then Activity has no interrupted runs
     When I open the ticket "Count the stars"

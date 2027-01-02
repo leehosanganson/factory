@@ -412,7 +412,7 @@ async function stopAndSend(page: Page, words: string) {
   await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
 }
 Then('the agent answers {string} with {string}', ({ users }, name: string, words: string) => expect(review(users.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
-When('Factory loses touch with the computer', ({ factory }) => factory.interruptRun());
+When('Factory loses touch with the compute', ({ factory }) => factory.interruptRun());
 When('I mark the interrupted run for {string} as stopped in Activity', async ({ page }, title: string) => {
   await openSettings(page, 'Activity');
   await page.getByRole('heading', { name: 'Interrupted runs (1)' }).click();

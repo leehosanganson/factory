@@ -41,7 +41,7 @@ async function mockBoard(page: Page, rows: () => object[]) {
 }
 
 const card = (page: Page, id: string) => page.locator('article.ticket').filter({ has: page.locator(`[data-thread-id="${id}"]`) });
-// openTools opens a card's More menu, which holds the check follow-up on a computer.
+// openTools opens a card's More menu, which holds the check follow-up on a desktop.
 async function openTools(page: Page, id: string) {
   await card(page, id).hover();
   await card(page, id).getByRole('button', { name: 'More', exact: true }).click();

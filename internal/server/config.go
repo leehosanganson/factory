@@ -224,11 +224,11 @@ type WorkerListenerConfig struct {
 	Certificates          []WorkerCertificatePrincipal `json:"certificates,omitempty"`
 }
 
-// RemoteWorkerAPIConfig enables the PostgreSQL pull API, for computers with the shared secret and for those that joined.
+// RemoteWorkerAPIConfig enables the PostgreSQL pull API, for compute with the shared secret and for those that joined.
 type RemoteWorkerAPIConfig struct {
 	Enabled    bool   `json:"enabled"`
 	SecretFile string `json:"secret_file,omitempty"`
-	// CertificateFile is the certificate this server shows when it is not one that every computer trusts. A computer that
+	// CertificateFile is the certificate this server shows when it is not one that every compute trusts. Compute that
 	// joins gets its fingerprint and trusts only that certificate.
 	CertificateFile string `json:"certificate_file,omitempty"`
 }

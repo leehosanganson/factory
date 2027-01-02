@@ -160,7 +160,7 @@ async function openShop(page: Page, info: TestInfo, picture = false) {
   }, { event, data }) };
 }
 
-for (const [size, width, hasTouch] of [['a computer', 1440, false], ['a tablet', 820, true], ['a phone', 390, true]] as const) test.describe(`on ${size}`, () => {
+for (const [size, width, hasTouch] of [['a desktop', 1440, false], ['a tablet', 820, true], ['a phone', 390, true]] as const) test.describe(`on ${size}`, () => {
   test.use({ viewport: { width, height: 900 }, hasTouch });
 
   test(`a note counts on, and shows a change by somebody else, on ${size}`, async ({ page }, info) => {

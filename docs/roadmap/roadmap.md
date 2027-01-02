@@ -6,7 +6,7 @@ Target direction only; shipped behavior is in the [documentation index](../READM
 
 ## Phase 1: development MVP
 
-Ordered by [issue #1120](https://github.com/leehosanganson/factory/issues/1120). Release test, a target and not a shipped workflow: on a clean install, one agent delivers a reviewed change on ticket 1, and a fresh agent on another computer applies the recorded project decision to ticket 2 without access to the first agent's chat.
+Ordered by [issue #1120](https://github.com/leehosanganson/factory/issues/1120). Release test, a target and not a shipped workflow: on a clean install, one agent delivers a reviewed change on ticket 1, and a fresh agent on other compute applies the recorded project decision to ticket 2 without access to the first agent's chat.
 
 1. **Protect the work ([#981](https://github.com/leehosanganson/factory/issues/981)).** Finish database notebooks so a notebook restores with its pictures and history while the original Worker is offline.
 2. **Require project memory ([#1195](https://github.com/leehosanganson/factory/issues/1195)).** Find permitted decisions with sources, propose a correction, and check retrieval after approval. Test that correcting or revoking a decision changes what the next agent uses. Keep private projects isolated; treat retrieved text as evidence, never as permission.
@@ -21,7 +21,7 @@ Ordered by [issue #1120](https://github.com/leehosanganson/factory/issues/1120).
 
 ## Where work remains
 
-- **Self-hosting first.** Make Factory easier to update, to restore and to keep working when a computer is offline.
+- **Self-hosting first.** Make Factory easier to update, to restore and to keep working when compute is offline.
 - **Stateless server and Workers.** [Target architecture](architecture.md) and [storage design](storage-design.md): move notes, accounts, and unfinished work off Worker/server local disks.
 - **Independent evaluation.** [Independent evaluation proposal](dogfood-three-service-decision.md): verify exact diffs and checks before opt-in delivery, separate from current Approve controls.
 - **Safe remote recovery.** [Worker recovery contract](worker-recovery-cancellation-contract.md): require stop proof and side-effect disposition before reassigning interrupted work.

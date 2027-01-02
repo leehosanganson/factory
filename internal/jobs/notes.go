@@ -76,7 +76,7 @@ type NoteStore interface {
 	CarryLivePage(ctx context.Context, ref NoteRef) (string, bool, error)
 	ReadNoteByID(ctx context.Context, ref NoteRef) (Note, string, error)
 	ReadNote(ctx context.Context, notebook, path string) (Note, string, error)
-	// CreateNote refuses a name that some computers treat as the same file as another note's.
+	// CreateNote refuses a name that some devices treat as the same file as another note's.
 	CreateNote(ctx context.Context, notebook, path, text string, change NoteChange) (Note, error)
 	// SaveNote refuses with ErrPageChanged when baseHash is not the hash of the present text. The text the note already
 	// has succeeds without a version, whatever the base, so a retry after a lost answer is not refused.

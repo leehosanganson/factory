@@ -40,7 +40,7 @@ const failureMessages: Record<string, (service: string, model: string, keyBox: b
 const unknownFailure = 'Test failed. Check the harness logs and try again.';
 
 // Refusals that no change on this page can fix; the server's own words say why.
-const serverWords = ['Update Factory on that computer first.', 'This program needs a model there, so it cannot run on its own settings yet.'];
+const serverWords = ['Update Factory on that compute first.', 'This program needs a model there, so it cannot run on its own settings yet.'];
 
 // Turns a failed API response into a sentence that says what to do next.
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {

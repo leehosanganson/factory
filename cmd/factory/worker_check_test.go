@@ -59,7 +59,7 @@ func (h checkedHome) join(t *testing.T, sandbox bool, agents ...string) {
 		profiles[agent] = map[string]any{"adapter": agent, "executable": filepath.Join(h.bin, agent), "args": []string{}, "repositories": []string{"local"}}
 	}
 	body, err := json.Marshal(map[string]any{
-		"controller_base_url": "https://factory.test", "shared_secret_file": secret, "worker_id": "computer", "require_harness_credentials": true,
+		"controller_base_url": "https://factory.test", "shared_secret_file": secret, "worker_id": "compute", "require_harness_credentials": true,
 		"host_sandbox": map[string]any{"enabled": sandbox}, "repositories": map[string]string{"local": h.root}, "harness_profiles": profiles,
 		"limits": map[string]any{"job_timeout": "5m", "harness_output_bytes": 1 << 20},
 	})
@@ -130,7 +130,7 @@ func TestWorkerCheckWithAnEmptyHome(t *testing.T) {
 	h := newCheckedHome(t)
 	text, result, err := h.check(t)
 	if err == nil || result.Works {
-		t.Error("an empty computer is ready")
+		t.Error("empty compute is ready")
 	}
 	says(t, text, "Profile: "+map[string]string{"darwin": "Mac"}[runtime.GOOS], " 1.0.0\n", "\nPrograms\n", "\nSandbox\n", "\nAgents\n",
 		"problem  Configuration: not found.", "factory worker join", "problem  git: not found.", "Fix: Install git", "problem  Agents: none found.")
@@ -175,7 +175,7 @@ func TestWorkerCheckListsAllProblemsAndThenPasses(t *testing.T) {
 		}
 	}
 
-	h.join(t, false, "claude", "codex", "pi") // No test computer is sure to have a sandbox.
+	h.join(t, false, "claude", "codex", "pi") // No test compute is sure to have a sandbox.
 	h.program(t, "git", "")
 	h.program(t, "claude", "echo '2.1.358 (Claude Code)'")
 	text, result, err = h.check(t)

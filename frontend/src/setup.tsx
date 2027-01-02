@@ -99,11 +99,11 @@ export function SetupGate({ children }: { children: ReactNode }) {
   </EntryPage>;
   return <EntryPage titleID="setup-title" title="Set up Factory" headingRef={heading} mark={state.token === 'none'
     ? <ol className="entry-progress" aria-label="Setup steps"><li aria-current="step">Account</li><li>Agent</li></ol> : 'key'}
-    foot={<p><Icon name="info"/>Factory runs tasks on this computer. Only give it work you would do yourself.</p>}>
+    foot={<p><Icon name="info"/>Factory runs tasks on this compute. Only give it work you would do yourself.</p>}>
     {state.token !== 'elsewhere' && <p className="entry-lead">This account will own Factory.</p>}
     {state.token === 'ask' && <div className="entry-command"><span>Run this for a setup token</span><CommandLine what="setup command">docker compose exec controller /factory setup-token</CommandLine></div>}
     {state.token === 'elsewhere' ? <>
-      <p className="entry-lead">Factory can be reached from other computers, so it does not let the first visitor become its owner. Create the account on the computer that runs it.</p>
+      <p className="entry-lead">Factory can be reached from other devices, so it does not let the first visitor become its owner. Create the account on the device that runs it.</p>
       <ol className="entry-steps">
         <li><span>Save a password of at least 16 characters in</span><CommandLine what="password file">.local/factory-runtime/setup/admin-password</CommandLine></li>
         <li><span>Add to <code>.env</code>, with your own username</span><CommandLine what="username line">FACTORY_ADMIN_USERNAME=your-name</CommandLine><CommandLine what="password file line">FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password</CommandLine></li>

@@ -14,6 +14,6 @@ Links that open a server or an invitation in [Factory Desktop](../features/deskt
 | `<token>` | The 43 characters after `#` in the original invitation |
 
 - **Treat an invitation link as a secret, and check host and port before you confirm.** The page sends the token to the server you confirm.
-- On Linux, a `factory://` link becomes a process argument, which other users of the computer may see. Paste the web link to avoid that.
+- On Linux, a `factory://` link becomes a process argument, which other users of the device may see. Paste the web link to avoid that.
 - The app does not store the link. A newer link replaces one that waits for confirmation.
 - If the invitation page does not load, open the original link again. **Retry** opens the dashboard instead.

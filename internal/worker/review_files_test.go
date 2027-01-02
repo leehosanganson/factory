@@ -114,7 +114,7 @@ func TestReviewFilesListsWhatTheBuildChanged(t *testing.T) {
 	if old := reasonsOf(review.MissingBefore); !maps.Equal(old, map[string]sandbox.SkipReason{"gone-link": sandbox.SkipSymlink}) {
 		t.Errorf("missing before = %+v", old)
 	}
-	// A snapshot has no file that an ignore rule matches, whether the rule is in the project or on the computer.
+	// A snapshot has no file that an ignore rule matches, whether the rule is in the project or on the compute.
 	slices.Sort(hidden)
 	if want := []string{"built.local=built", "built.log=built"}; !slices.Equal(hidden, want) {
 		t.Errorf("ignored files = %q, want %q", hidden, want)
@@ -147,7 +147,7 @@ func TestReviewFilesSayWhenALinkIsReplaced(t *testing.T) {
 	}
 }
 
-// The build writes .gitattributes, so it must not choose which of the computer's filters run outside the sandbox.
+// The build writes .gitattributes, so it must not choose which of the compute's filters run outside the sandbox.
 func TestReviewFilesRunNoFilter(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
 	ran := filepath.Join(home, "ran")

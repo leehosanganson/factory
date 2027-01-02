@@ -15,19 +15,19 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-// computeRecord is what the Controller itself keeps about one computer that runs agents, by Worker ID. The name and the
-// pause are an admin's and survive a restart. isolation holds what the computer says about itself, and forgets it sooner.
-type computeRecord struct {
+// computeEntry is what the Controller itself keeps about one compute that runs agents, by Worker ID. The name and the
+// pause are an admin's and survive a restart. isolation holds what the compute says about itself, and forgets it sooner.
+type computeEntry struct {
 	name   string
 	paused bool
-	// seen is the last sign of the computer since this server started.
+	// seen is the last sign of the compute since this server started.
 	seen time.Time
 }
 
 // kept reports whether an admin set something, so that the record is saved and never dropped by itself.
-func (c computeRecord) kept() bool { return c.name != "" || c.paused }
+func (c computeEntry) kept() bool { return c.name != "" || c.paused }
 
-// computeFile is a computer with an admin's name or pause in the settings file.
+// computeFile is compute with an admin's name or pause in the settings file.
 type computeFile struct {
 	Name   string `json:"name,omitempty"`
 	Paused bool   `json:"paused,omitempty"`
@@ -46,7 +46,7 @@ type computeAgentView struct {
 	Label string `json:"label"`
 }
 
-// computeView is one computer as an admin sees it. The computer chose its ID and the names of its harnesses.
+// computeView is one compute as an admin sees it. The compute chose its ID and the names of its harnesses.
 type computeView struct {
 	ProjectChecks []restjobs.CheckSetup `json:"project_checks,omitempty"`
 	ID            string                `json:"id"`
@@ -61,9 +61,9 @@ type computeView struct {
 	Agents        []computeAgentView    `json:"agents"`
 }
 
-const computePausedWait = "The computer for this work is paused. This starts when an admin resumes it."
+const computePausedWait = "The compute for this work is paused. This starts when an admin resumes it."
 
-// noteComputeLocked keeps when a computer was last there. The oldest one that nothing holds makes room for a new one,
+// noteComputeLocked keeps when compute was last there. The oldest one that nothing holds makes room for a new one,
 // because a Worker chooses its own ID.
 func (h *Handler) noteComputeLocked(id string) {
 	record, known := h.harness.compute[id]
@@ -81,9 +81,9 @@ func (h *Handler) noteComputeLocked(id string) {
 	h.setComputeLocked(id, record)
 }
 
-func (h *Handler) setComputeLocked(id string, record computeRecord) {
+func (h *Handler) setComputeLocked(id string, record computeEntry) {
 	if h.harness.compute == nil {
-		h.harness.compute = map[string]computeRecord{}
+		h.harness.compute = map[string]computeEntry{}
 	}
 	h.harness.compute[id] = record
 }
@@ -127,7 +127,7 @@ func (h *Handler) computeFileLocked() map[string]computeFile {
 	return file
 }
 
-// loadComputeLocked takes in the stored computers. A pause that cannot be read is an error, because the computer would
+// loadComputeLocked takes in the stored compute. A pause that cannot be read is an error, because the compute would
 // silently work again. A name is only decoration.
 func (h *Handler) loadComputeLocked(data json.RawMessage) error {
 	var stored map[string]computeFile
@@ -141,19 +141,19 @@ func (h *Handler) loadComputeLocked(data json.RawMessage) error {
 		}
 		name, problem := cleanAgentName(agentName{Name: entry.Name})
 		if problem != "" {
-			log.Printf("harness: a stored name of a computer was left out because it cannot be used")
+			log.Printf("harness: a stored name of compute was left out because it cannot be used")
 		}
-		h.setComputeLocked(id, computeRecord{name: name.Name, paused: entry.Paused})
+		h.setComputeLocked(id, computeEntry{name: name.Name, paused: entry.Paused})
 	}
 	return nil
 }
 
-// pausedWait says that a queued run waits because every connected computer that could take it is paused.
+// pausedWait says that a queued run waits because every connected compute that could take it is paused.
 func (h *Handler) pausedWait(agent, project string) string {
-	paused, open := h.computersFor(agent, project, false)
-	// Only a paused computer makes it worth reading who may open the project.
+	paused, open := h.computeFor(agent, project, false)
+	// Only paused compute makes it worth reading who may open the project.
 	if paused && h.limitedProject(project) {
-		paused, open = h.computersFor(agent, project, true)
+		paused, open = h.computeFor(agent, project, true)
 	}
 	if !paused || open {
 		return ""
@@ -161,8 +161,8 @@ func (h *Handler) pausedWait(agent, project string) string {
 	return computePausedWait
 }
 
-// computersFor reports whether a paused computer could take such a run, and whether one that is not paused could.
-func (h *Handler) computersFor(agent, project string, sandboxed bool) (paused, open bool) {
+// computeFor reports whether paused compute could take such a run, and whether one that is not paused could.
+func (h *Handler) computeFor(agent, project string, sandboxed bool) (paused, open bool) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	for id, worker := range h.harness.isolation {
@@ -222,7 +222,7 @@ func (h *Handler) computeViewLocked(id string, running int, problems []restjobs.
 	return view
 }
 
-// harnessProblemLocked says why a harness cannot run on a computer now, or "". The check of an agent that uses it counts
+// harnessProblemLocked says why a harness cannot run on compute now, or "". The check of an agent that uses it counts
 // first. One that no agent uses yet is ready when an admin can make an agent of it.
 func (h *Handler) harnessProblemLocked(workerID, setupName string, setup harnessSetup) string {
 	worker := h.harness.isolation[workerID]
@@ -257,7 +257,7 @@ func (h *Handler) harnessProblemLocked(workerID, setupName string, setup harness
 			return reason
 		}
 	}
-	// The computer leaves an agent out of what it can run only while it has no key or login for it.
+	// The compute leaves an agent out of what it can run only while it has no key or login for it.
 	if worker.offer != nil && !slices.Contains(worker.ready, setupName) {
 		return "credentials_unavailable"
 	}
@@ -369,14 +369,14 @@ func (h *Handler) serveCompute(w http.ResponseWriter, r *http.Request, id string
 		if record.kept() {
 			kept++
 		}
-		// A name that is another computer's ID would pass this one off as that one.
+		// A name that is another compute's ID would pass this one off as that one.
 		if other != id && next.name != "" && (strings.EqualFold(next.name, record.name) || strings.EqualFold(next.name, other)) {
-			writeError(w, http.StatusConflict, "name_taken", "Another computer has this name.")
+			writeError(w, http.StatusConflict, "name_taken", "Another compute has this name.")
 			return
 		}
 	}
 	if next.kept() && !previous.kept() && kept >= maxKeptWorkers {
-		writeError(w, http.StatusConflict, "too_many", "There are too many computers with a name or a pause. Forget one first.")
+		writeError(w, http.StatusConflict, "too_many", "Too much compute has a name or a pause. Forget one first.")
 		return
 	}
 	h.setComputeLocked(id, next)
@@ -385,22 +385,22 @@ func (h *Handler) serveCompute(w http.ResponseWriter, r *http.Request, id string
 		if !recorded {
 			delete(h.harness.compute, id)
 		}
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "The computer could not be saved.")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "The compute could not be saved.")
 		return
 	}
 	writeJSON(w, http.StatusOK, h.computeViewLocked(id, running[id], problems[id]))
 }
 
-// forgetCompute drops a computer that is gone. When it connects again it is a new one.
+// forgetCompute drops compute that is gone. When it connects again it is a new one.
 func (h *Handler) forgetCompute(w http.ResponseWriter, ctx context.Context, id string) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	switch {
 	case h.workerThereLocked(id):
-		writeError(w, http.StatusConflict, "online", "This computer is connected. Stop Factory on it first.")
+		writeError(w, http.StatusConflict, "online", "This compute is connected. Stop Factory on it first.")
 		return
 	case h.hasMadeAgentsLocked(id):
-		writeError(w, http.StatusConflict, "has_agents", "Agents live on this computer. Remove them first.")
+		writeError(w, http.StatusConflict, "has_agents", "Agents live on this compute. Remove them first.")
 		return
 	}
 	forgotChecks := false
@@ -411,7 +411,7 @@ func (h *Handler) forgetCompute(w http.ResponseWriter, ctx context.Context, id s
 			var err error
 			forgotChecks, err = store.ForgetProjectChecks(ctx, id)
 			if err != nil {
-				writeError(w, http.StatusServiceUnavailable, "unavailable", "The computer could not be forgotten.")
+				writeError(w, http.StatusServiceUnavailable, "unavailable", "The compute could not be forgotten.")
 				return
 			}
 		}
@@ -425,7 +425,7 @@ func (h *Handler) forgetCompute(w http.ResponseWriter, ctx context.Context, id s
 	if previous.kept() {
 		if err := h.saveHarnessLocked(); err != nil {
 			h.setComputeLocked(id, previous)
-			writeError(w, http.StatusServiceUnavailable, "unavailable", "The computer could not be forgotten.")
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "The compute could not be forgotten.")
 			return
 		}
 	}

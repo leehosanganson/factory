@@ -221,7 +221,7 @@ func restore(ctx context.Context, options RestoreOptions) (err error) {
 		EnvFile: stagedEnv, RuntimeDir: stagedRuntime, FinalRuntimeDir: runtimeDir,
 		ServerEnv: s.serverSettings(), Project: s.setting("COMPOSE_PROJECT_NAME"), UID: os.Getuid(), GID: os.Getgid(),
 	}); err != nil {
-		return fmt.Errorf("fit the settings to this computer: %w", err)
+		return fmt.Errorf("fit the settings to this device: %w", err)
 	}
 
 	// From here on the stack changes.
@@ -428,7 +428,7 @@ func present(name string) (bool, error) {
 }
 
 // keepLogins carries over what a backup leaves out. The server stays on this
-// computer, so going back must not sign its coding agents out.
+// device, so going back must not sign its coding agents out.
 func keepLogins(runtimeDir, stagedRuntime, env, stagedEnv string) error {
 	for _, name := range []string{"pi", "claude"} {
 		if err := os.MkdirAll(filepath.Join(stagedRuntime, name), 0700); err != nil {

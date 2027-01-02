@@ -2,10 +2,10 @@
 // after another; this divides them over several processes. "go test -exec bin/test-cores" gives it each test program, so
 // the names, results and coverage stay those of go test. Only its saved results ("cached") do not work with -exec.
 //
-// All packages that run at the same time share one limit, also those of other commands on this computer:
+// All packages that run at the same time share one limit, also those of other commands on this device:
 // FACTORY_TEST_PROCESSES, or GOMAXPROCS, or the number of cores.
 // With FACTORY_TEST_POSTGRES_URL each process gets an empty database of its own, because some locks of Factory count for
-// a whole database. FACTORY_TEST_PART=2/3 runs the second of three shares, for a check that uses several computers.
+// a whole database. FACTORY_TEST_PART=2/3 runs the second of three shares, for a check that uses several runners.
 package main
 
 import (
@@ -83,7 +83,7 @@ func run(program string, args []string, out io.Writer) error {
 	defer os.RemoveAll(work)
 	groups := slices.Collect(slices.Chunk(tests, groupSize))
 	if len(groups) == 0 {
-		groups = [][]string{nil} // More computers than tests: this one still has to write its coverage.
+		groups = [][]string{nil} // More runners than tests: this one still has to write its coverage.
 	}
 	processes = min(processes, len(groups))
 	addresses, drop, err := createDatabases(os.Getenv(postgresURL), processes)
@@ -143,7 +143,7 @@ func runWhole(program string, args []string, slots slots, out io.Writer) error {
 }
 
 // testEnv is the surroundings of one test process. Tests put their files in GOTMPDIR when it is set. That is the disk,
-// where go test builds, and TMPDIR can be memory. Tests also run programs from there, and some computers forbid that in
+// where go test builds, and TMPDIR can be memory. Tests also run programs from there, and some runners forbid that in
 // memory: then GOTMPDIR stays.
 func testEnv(database string) []string {
 	env := os.Environ()
@@ -195,7 +195,7 @@ func listTests(program string, args []string) (tests []string, whole bool, err e
 	if err != nil {
 		return nil, false, fmt.Errorf("list the tests: %w", err)
 	}
-	// Every computer must see the same list, or a test could belong to none of them. So other printed text is an error.
+	// Every runner must see the same list, or a test could belong to none of them. So other printed text is an error.
 	for name := range strings.Lines(string(names)) {
 		name = strings.TrimSuffix(name, "\n")
 		switch {
@@ -208,8 +208,8 @@ func listTests(program string, args []string) (tests []string, whole bool, err e
 	return tests, false, nil
 }
 
-// share gives one of several computers its tests: every test belongs to exactly one of them. The name decides, not the
-// place in the list, so that computers with different lists cannot both leave out the same test.
+// share gives one of several runners its tests: every test belongs to exactly one of them. The name decides, not the
+// place in the list, so that runners with different lists cannot both leave out the same test.
 func share(tests []string, number, parts int) []string {
 	var mine []string
 	for _, name := range tests {

@@ -74,7 +74,7 @@ test('the card closed and with each choice open, at 1280 light and 390 dark', as
   test.setTimeout(90_000);
   await openNotifications(page);
   const card = phoneCard(page);
-  const scope = '.notify-choice[aria-labelledby="notify-computer"]';
+  const scope = '.notify-choice[aria-labelledby="notify-device"]';
   await checkScreen(page, 'alerts-closed', { tap: false, scope, dir: shots, dark: true });
   await cropScreen(page, card, 'alerts-closed', { dir: shots, dark: true });
   for (const [name, form, state] of [['Slack', 'Send alerts to Slack', 'alerts-slack'], ['Discord', 'Send alerts to Discord', 'alerts-discord'], ['My own ntfy server', 'Use my own ntfy server', 'alerts-own-server']] as const) {

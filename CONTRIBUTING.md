@@ -118,7 +118,7 @@ Before you open a pull request, update the branch from its target, resolve confl
 - For a promised size, add a browser test with `expectSizes` or `expectGap` from `frontend/e2e/sizes.ts`.
 - Escape a pipe with `\|`; use `<br>` for a line break.
 
-**Design compared** is required when a `feat`, `fix` or `style` change touches `frontend/src/**/*.tsx` or `.css`. Run the issue's journey with `--against` the agreed folder. Add one row per agreed state, phone and computer, with the same data:
+**Design compared** is required when a `feat`, `fix` or `style` change touches `frontend/src/**/*.tsx` or `.css`. Run the issue's journey with `--against` the agreed folder. Add one row per agreed state, phone and desktop, with the same data:
 
 | Screen and state | Agreed | Built | What differs and why |
 | --- | --- | --- | --- |

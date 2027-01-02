@@ -38,7 +38,7 @@ for (const role of ['operator', 'submitter'] as const) {
   });
 }
 
-test('the first visitor on this computer creates the account without a setup token', async ({ page }) => {
+test('the first visitor on this device creates the account without a setup token', async ({ page }) => {
   const fixture = await runtime();
   let posted = '';
   await page.route('**/ui/setup', (route) => {
@@ -1243,6 +1243,6 @@ test('with sign-in off the sidebar says so instead of offering Sign out', async 
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAccount(page);
-  await expect(page.getByText('Sign-in is off on this computer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Sign-in is off on this device', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 });

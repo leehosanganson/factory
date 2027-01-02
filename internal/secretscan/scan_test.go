@@ -40,7 +40,7 @@ func TestScan(t *testing.T) {
 }
 
 func TestScanFindsKnownText(t *testing.T) {
-	const known = "made-up-value-of-this-computer"
+	const known = "made-up-value-of-this-device"
 	ctx := WithKnown(t.Context(), []string{known, ""})
 	r := Scan(ctx, []Piece{
 		{Path: "new", First: 3, Text: "a\n" + known + "\n"},

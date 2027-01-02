@@ -112,17 +112,17 @@ type RemoteWorkerAPIConfig struct {
 	Secret              []byte
 	Authenticate        func(string) bool
 	Store               RemoteWorkerStore
-	// HashCode hashes the code of a new computer under a key that the store does not have. Without it, Secret is that key.
+	// HashCode hashes the code of new compute under a key that the store does not have. Without it, Secret is that key.
 	HashCode func(string) string
-	// Certificate returns the fingerprint that a new computer must see, such as "sha256:…". It is nil for a server whose
-	// certificate every computer trusts.
+	// Certificate returns the fingerprint that new compute must see, such as "sha256:…". It is nil for a server whose
+	// certificate every compute trusts.
 	Certificate func() (string, error)
 	// ClientAddress names whom the wrong codes of a request count for. Without it, that is the connection's address.
 	ClientAddress func(*http.Request) string
 }
 
 type Handler struct {
-	// joins limits how many computers join at the same moment.
+	// joins limits how many Workers join at the same moment.
 	joins       chan struct{}
 	commentRate commentLimiter
 	// combineMu serializes combine admissions, so the run count and the admission of a new run

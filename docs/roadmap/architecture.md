@@ -19,7 +19,7 @@ Dashed components are stateless; blue components hold durable state; numbers lin
 
 ## Deployment topologies
 
-![Three setups. One computer: server, Worker, database and a folder for files together. Workers on other computers: the server in one place, Workers on Linux or a Mac. Kubernetes: Pods without a volume, a database in the cluster or rented, and S3.](architecture/deployments.svg)
+![Three setups. All on one compute: server, Worker, database and a folder for files together. Workers on other compute: the server in one place, Workers on Linux or a Mac. Kubernetes: Pods without a volume, a database in the cluster or rented, and S3.](architecture/deployments.svg)
 
 | Dimension | Docker Compose (one host) | NixOS (one host) | Kubernetes |
 | --- | --- | --- | --- |
@@ -51,4 +51,4 @@ Workers run on any topology (offline Workers simply pause work) via [supported W
 | [#1275](https://github.com/leehosanganson/factory/issues/1275) | Converge on one standalone HTTP Worker with no direct database access |
 | [#1274](https://github.com/leehosanganson/factory/issues/1274) | Add scheduled offsite backup for operators without an external backup pipeline |
 
-Beside these, in any order: [#1265](https://github.com/leehosanganson/factory/issues/1265) describes the Workers to choose from, [#982](https://github.com/leehosanganson/factory/issues/982) adds a second computer with Docker, and [#1263](https://github.com/leehosanganson/factory/issues/1263) makes setup one command.
+Beside these, in any order: [#1265](https://github.com/leehosanganson/factory/issues/1265) describes the Workers to choose from, [#982](https://github.com/leehosanganson/factory/issues/982) adds more compute with Docker, and [#1263](https://github.com/leehosanganson/factory/issues/1263) makes setup one command.

@@ -1,10 +1,10 @@
 Feature: Write before an agent is set up
-  Notes are kept by Factory itself. Nobody has to connect a computer first.
+  Notes are kept by Factory itself. Nobody has to connect compute first.
 
   @phone @issue-981
   Scenario: Start notes on a new Factory
     Given I am signed in
-    And no computer is connected
+    And no compute is connected
     When I open Assets
     And I start the notes "Garden"
     And I add the line "Water the basil every day."
@@ -19,7 +19,7 @@ Feature: Write before an agent is set up
   @issue-981
   Scenario: Start a project on a new Factory
     Given I am signed in
-    And no computer is connected
+    And no compute is connected
     And the project "Garden"
     And the note "Seeds to buy" that says "Tomatoes and basil."
     When I load the page again
@@ -28,7 +28,7 @@ Feature: Write before an agent is set up
   @phone @issue-981
   Scenario: Let an agent change notes that I wrote before
     Given I am signed in
-    And no computer is connected
+    And no compute is connected
     And the project "Garden"
     And the note "Seeds to buy" that says "Tomatoes and basil."
     And a Factory that is ready for work

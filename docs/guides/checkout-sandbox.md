@@ -4,7 +4,7 @@ How a [stack from a checkout](checkout-stack.md) runs each job's agent in its ow
 
 The container sees only a copy of the job's files, has a read-only root filesystem, and reaches no network but the model gateway. The gateway holds the API keys, so the agent never sees them.
 
-**The Worker holds the Docker socket: anyone who controls the Worker container controls this computer.** For a shared or public service, point the Worker at a Docker host used only for sandboxes, for example with `DOCKER_HOST` and TLS client certificates in your own Compose override. The gateway must run on that host too.
+**The Worker holds the Docker socket: anyone who controls the Worker container controls this server.** For a shared or public service, point the Worker at a Docker host used only for sandboxes, for example with `DOCKER_HOST` and TLS client certificates in your own Compose override. The gateway must run on that host too.
 
 ## Turn it on or off
 

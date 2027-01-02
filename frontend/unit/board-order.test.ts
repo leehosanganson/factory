@@ -8,7 +8,7 @@ const ids = (rows: Ticket[]) => rows.map(({ id }) => id);
 suite('the lane of a ticket', () => {
   const lanes: [string, Partial<Ticket>, string][] = [
     ['nobody started it', { status: 'todo' }, 'todo'],
-    ['it waits for a computer', { status: 'in_progress', queued: true }, 'work'],
+    ['it waits for compute', { status: 'in_progress', queued: true }, 'work'],
     ['an agent works', { status: 'in_progress' }, 'work'],
     ['the agent asked something', { status: 'needs_answer' }, 'attention'],
     ['the run was cut off', { status: 'need_attention' }, 'attention'],

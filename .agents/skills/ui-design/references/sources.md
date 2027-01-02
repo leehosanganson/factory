@@ -15,4 +15,4 @@ The skill paraphrases these sources and adds Factory's own rules. Word budgets a
 | [Laws of UX](https://lawsofux.com/) | See site | Fewer choices speed decisions (Hick); bigger, closer targets (Fitts); familiar patterns (Jakob). The "7 items" rule is contested, so the skill says "keep lists short" instead. |
 | [Material: bottom navigation](https://m1.material.io/components/bottom-navigation.html) | Apache-2.0 | Icon-only only for well-known destinations; otherwise label them. |
 
-Where sources disagree, Factory picks calm over bold, 44px touch targets on a phone with a 24px minimum on a computer, and icons or words but never both ([taste](../../../../docs/ux/taste.md)).
+Where sources disagree, Factory picks calm over bold, 44px touch targets on a phone with a 24px minimum on a desktop, and icons or words but never both ([taste](../../../../docs/ux/taste.md)).

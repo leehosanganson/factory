@@ -174,10 +174,9 @@ test('the public ntfy.sh warning describes the button that chooses it', async ({
 test.describe('on a narrow touch screen that is not recognised as a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('the browser block is about this device, not this computer', async ({ page }) => {
+  test('the browser block is called On this device, as on a wide screen', async ({ page }) => {
     await openNotifications(page, off);
     await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'On this computer' })).toHaveCount(0);
     await noSidewaysScroll(page);
   });
 });

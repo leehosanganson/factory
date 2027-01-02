@@ -57,7 +57,7 @@ async function draw(browser, folder, agreed) {
   await page.close();
 }
 
-const sizes = ['computer', 'phone'];
+const sizes = ['desktop', 'phone'];
 
 // refusal says why a folder must not be used: an earlier journey is replaced, anything else is never deleted.
 export function refusal(out, against) {
@@ -84,7 +84,7 @@ async function main() {
   const made = run(['bddgen', '-c', config]);
   if (made.status) return made.status;
   const test = ['playwright', 'test', '-c', config, '--workers=1', '--retries=0', '--grep', name];
-  const picked = [...new Set([...run([...test, '--list'], 'pipe').stdout.matchAll(/^\s*\[(?:computer|phone)\] › (.+)$/gm)].map(one => one[1]))];
+  const picked = [...new Set([...run([...test, '--list'], 'pipe').stdout.matchAll(/^\s*\[(?:desktop|phone)\] › (.+)$/gm)].map(one => one[1]))];
   if (picked.length !== 1) {
     console.error(picked.length ? `This picks ${picked.length} scenarios. Name one:\n${picked.join('\n')}` : 'No scenario has this name or tag.');
     return 2;

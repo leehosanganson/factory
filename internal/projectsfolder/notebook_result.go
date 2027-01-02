@@ -25,7 +25,7 @@ const (
 	problemPageTooLarge = "This page is larger than 256 KB, which Factory can't keep. Discard these changes, then assign the work again and say the page must be shorter."
 	problemPageUnread   = "Factory couldn't read this page's changes. Discard these changes, then assign the work again."
 	problemPageTwin     = "Another page already has this name, or one that differs only in capital letters or accents. Discard these changes, then assign the work again and ask for another name."
-	problemPageNewName  = "Some computers can't hold a file with this page's name. Discard these changes, then assign the work again and ask for another name."
+	problemPageNewName  = "Some devices can't hold a file with this page's name. Discard these changes, then assign the work again and ask for another name."
 	keepSubjectPrefix   = "Kept Factory's changes"
 
 	problemPictureLink     = "This picture is a link to another file, which Factory can't show or keep. Discard these changes, then assign the work again and say the picture must be a normal file."

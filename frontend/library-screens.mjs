@@ -306,7 +306,7 @@ export async function captureScreens(browser, server, graph, assets, { layerId, 
       page.setDefaultTimeout(5000);
       try {
         await sample(page, server, assets, screen);
-        // Only the window: a full-page picture turns the phone into a computer with a mouse, which shows other buttons.
+        // Only the window: a full-page picture turns the phone into a desktop with a mouse, which shows other buttons.
         if (process.env.LIBRARY_PICTURES) await page.screenshot({ path: `${process.env.LIBRARY_PICTURES}/${name}.png` });
         const layout = await page.evaluate(measure, paths);
         const frame = graph.createNode('FRAME', sheet.id, { name, width, height: layout.height, x, y, fills: layout.fills, clipsContent: true });

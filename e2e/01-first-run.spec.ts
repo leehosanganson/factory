@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openAccount, operator, shot, signIn } from "./helpers";
 
-test("the first visitor on this computer creates the operator account without a token", async ({ page }) => {
+test("the first visitor on this device creates the operator account without a token", async ({ page }) => {
   await page.goto("/ui");
   await expect(page.getByRole("heading", { name: "Set up Factory" })).toBeVisible();
   await shot(page, "01-setup");

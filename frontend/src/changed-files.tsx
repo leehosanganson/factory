@@ -86,7 +86,7 @@ export function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile 
     previewButton.current?.focus();
   }
   useAnnounce(state.status === 'loading' && 'Loading the preview', 'polite', 1000);
-  useAnnounce(state.status === 'failed' && 'The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.', 'assertive');
+  useAnnounce(state.status === 'failed' && 'The preview could not be loaded. Download the changed files (.zip) to open this page on your device.', 'assertive');
   return (
     <div className="html-preview-row">
       <span id={panelID + '-name'}>{file.path}</span>
@@ -106,7 +106,7 @@ export function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile 
           <p className="muted">{htmlPreviewNote}</p>
           {state.status === 'loading' && <p data-message="note">Loading the preview…</p>}
           {state.status === 'failed' && (
-            <p data-message="error">The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.</p>
+            <p data-message="error">The preview could not be loaded. Download the changed files (.zip) to open this page on your device.</p>
           )}
           {state.status === 'ready' && (
             <iframe className="html-preview-frame" sandbox="" src={`${address}&view=page`} title={`Preview of ${file.path}`} />

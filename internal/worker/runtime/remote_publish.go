@@ -115,7 +115,7 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 	return result, nil
 }
 
-// countedPublisher counts a commit as sent before it can leave this computer, so a lost answer never leads to a second
+// countedPublisher counts a commit as sent before it can leave this compute, so a lost answer never leads to a second
 // pull request. When that cannot be saved, nothing is sent and Start again may send the commit.
 type countedPublisher struct {
 	restprovider.Publisher

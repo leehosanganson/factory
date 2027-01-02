@@ -665,8 +665,8 @@ var leakExamples = map[string][]leakCall{
 	"GET /v1/compute":                       {{}},
 	"POST /v1/worker-codes":                 {{}},
 	"GET /v1/worker-codes/{id}":             {{path: "/v1/worker-codes/{project}"}},
-	"GET /v1/joined-computers":              {{}},
-	"DELETE /v1/joined-computers/{id}":      {{path: "/v1/joined-computers/{project}"}},
+	"GET /v1/joined-compute":                {{}},
+	"DELETE /v1/joined-compute/{id}":        {{path: "/v1/joined-compute/{project}"}},
 	"PATCH /v1/compute/{id}":                {{path: "/v1/compute/{project}", body: `{"paused":true}`}},
 	"DELETE /v1/compute/{id}":               {{path: "/v1/compute/{project}"}},
 	"GET /v1/phone-alerts":                  {{}},
@@ -1180,7 +1180,7 @@ func (c leakCaller) kinds() routeCallers {
 // the Worker's secret.
 func leakRefusal(route route, caller leakCaller) string {
 	switch {
-	case route.path == workerJoinPath: // It has no sign-in, and this server takes no computers.
+	case route.path == workerJoinPath: // It has no sign-in, and this server takes no other compute.
 		return "404 "
 	case caller == signedOut || route.access == accessWorker && !caller.dashboard:
 		return "401 "

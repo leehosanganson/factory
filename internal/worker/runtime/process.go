@@ -1,4 +1,4 @@
-// Package runtime starts a Worker and does everything that it does on its own computer: it takes jobs, runs agents and
+// Package runtime starts a Worker and does everything that it does on its own compute: it takes jobs, runs agents and
 // checks, and sends results back. The Controller starts in internal/server/runtime, which uses this package when it runs
 // jobs itself.
 package runtime
@@ -43,7 +43,7 @@ func CloneVerificationChecks(checks [][]string) [][]string {
 	return cloned
 }
 
-// ServerResultsBase is the folder that holds what jobs on this computer leave behind.
+// ServerResultsBase is the folder that holds what jobs on this compute leave behind.
 func ServerResultsBase() (string, error) {
 	stateHome := os.Getenv("XDG_STATE_HOME")
 	if stateHome == "" {

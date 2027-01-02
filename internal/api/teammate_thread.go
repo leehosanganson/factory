@@ -83,7 +83,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	newest := snapshot.NewestInLines()
 	for _, job := range snapshot.Jobs {
 		projected := projectTeammateThreadJob(job, newest[job.ID])
-		h.showCheckComputer(projected.Verification, job.Worker, false)
+		h.showCheckCompute(projected.Verification, job.Worker, false)
 		projected.Interrupted = h.interrupted(job)
 		if job.ID == folderJob && restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {
 			projected.FolderResult = folder

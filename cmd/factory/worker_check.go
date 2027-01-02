@@ -21,7 +21,7 @@ const imageWorkerConfig = "/etc/factory/remote-worker.json"
 
 const workerCheckUsage = "usage: factory worker check [--config <absolute-path>] [--json]"
 
-// runWorkerCheck says what this computer has and what it lacks to work for Factory. It changes nothing.
+// runWorkerCheck says what this compute has and what it lacks to work for Factory. It changes nothing.
 func runWorkerCheck(args []string, out io.Writer) error {
 	w, err := newWorkerService(out)
 	if err != nil {

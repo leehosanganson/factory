@@ -668,7 +668,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// A project that went away since the comment fails the reply too, instead of asking for it again and again.
 	noPublish := claim.Job.Request.NoPublish
 	if noPublish && (!folders.NoPublish || claim.WorkingNotes || claim.Review != nil || reply) {
-		writeError(w, 409, "invalid_claim", "This run needs a computer that can work without publishing.")
+		writeError(w, 409, "invalid_claim", "This run needs compute that can work without publishing.")
 		return
 	}
 	if reply && (!request.ReplyJobs && !request.ProjectReplies || inProject && sources != 1 || claim.Job.CreatedAt.Before(folders.ReplyCutoff)) {

@@ -32,7 +32,7 @@ The Worker refuses links to private addresses. **This is not a full protection**
 
 ## Continuation
 
-The next run of a ticket waits for the computer that has its files. If that computer is gone, move the agent, choose **Start afresh**, or make a new ticket.
+The next run of a ticket waits for the compute that has its files. If that compute is gone, move the agent, choose **Start afresh**, or make a new ticket.
 
 | Case | Rule |
 | --- | --- |
@@ -40,8 +40,8 @@ The next run of a ticket waits for the computer that has its files. If that comp
 | Someone pushed to the branch | The Worker takes the new commits into a copy without local changes. Otherwise it stops and keeps the work. It never force-pushes |
 | **Update** | Merges the base branch into the pull request, runs the checks and pushes the merge. An agent starts only when there is a conflict or unsent work |
 | Closed or merged pull request | Stays as it is. Factory opens no other one for that run |
-| [Moved agent](managed-agents.md#admin-changes) | The new computer fetches the open pull request. **Unpublished changes and ignored files stay on the old one.** It has 5 seconds to read the pull request and 2 minutes to fetch it |
-| The move fails before the agent starts | The old computer keeps the ticket. Correct the access or the pull request, then **Start again** |
+| [Moved agent](managed-agents.md#admin-changes) | The new compute fetches the open pull request. **Unpublished changes and ignored files stay on the old one.** It has 5 seconds to read the pull request and 2 minutes to fetch it |
+| The move fails before the agent starts | The old compute keeps the ticket. Correct the access or the pull request, then **Start again** |
 | **Start afresh** | Needed when the ticket's folder is missing or not usable (`ticket_identity`). Starts at the newest commit of the pull request, or from the project. It leaves unpublished changes behind and needs 1 GiB of free space |
 | The old folder after a fresh start | Renamed to `.kept-<ticket ID>-<job ID>` beside it. Factory never deletes it: take what you need, then remove it |
 | Text on GitHub | Factory changes only its own section and an unchanged title. An edit by a person at the same moment can be lost |

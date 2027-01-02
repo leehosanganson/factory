@@ -1,6 +1,6 @@
 # Implement a task from the command line
 
-Let an agent implement one task in a Git repository on your computer, without a Factory server. By default Factory commits the result, pushes it and opens a pull request.
+Let an agent implement one task in a Git repository on your device, without a Factory server. By default Factory commits the result, pushes it and opens a pull request.
 
 The agent runs with all rights of your account, without a sandbox. Use repositories and tasks that you trust.
 
@@ -19,7 +19,7 @@ The agent runs with all rights of your account, without a sandbox. Use repositor
    cp -n config.json.example ~/.config/factory/config.json
    ```
 
-2. Set the checks that must pass. To keep the work on your computer, also set `auto_publish` to `false`:
+2. Set the checks that must pass. To keep the work on your device, also set `auto_publish` to `false`:
 
    ```json
    "auto_publish": false,

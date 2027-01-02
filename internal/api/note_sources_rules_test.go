@@ -56,7 +56,7 @@ func TestNoteSourcesWait(t *testing.T) {
 		{"one of two can", []workerIsolation{plain, able}, false, false, documents, ""},
 		{"an old sandbox image", []workerIsolation{{oldNotesImage: true}}, false, false, documents, "Update the sandbox image for Factory's helper to work on these notes."},
 		{"a Worker that loses what the agent hands in", []workerIsolation{{oldNotes: true}}, false, false, restjobs.Request{}, "Update Factory's helper to work on these notes."},
-		{"the computer is paused", []workerIsolation{able}, true, false, documents, computePausedWait},
+		{"the compute is paused", []workerIsolation{able}, true, false, documents, computePausedWait},
 		{"the notes are on their way", []workerIsolation{able}, false, true, documents, "These notes are being moved. The ticket will start after the move."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -68,7 +68,7 @@ func TestNoteSourcesWait(t *testing.T) {
 				worker.seen, worker.offer = time.Now(), &workerOffer{agents: []string{"pi"}}
 				h.harness.isolation[id] = worker
 				if test.paused {
-					h.harness.compute = map[string]computeRecord{id: {paused: true}}
+					h.harness.compute = map[string]computeEntry{id: {paused: true}}
 				}
 			}
 			test.request.Repository, test.request.Agent = "plan", "pi"

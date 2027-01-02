@@ -66,7 +66,7 @@ for (const size of sizes) {
       await expect(mark(page)).toHaveText('TO');
       await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Working');
       await expect(fact(page, 'Agent harness')).toHaveText('Claude Code');
-      await expect(main(page)).not.toContainText(/Computer|API key|AI service/);
+      await expect(main(page)).not.toContainText(/Compute|API key|AI service/);
       await expect(main(page).getByRole('button', { name: 'Edit agent', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
       await expect(main(page).locator('a[href$="/model"]')).toHaveCount(role === 'operator' ? 1 : 0);
       await noProblems(page);
@@ -182,7 +182,7 @@ test('the page says when another window changed the settings, and when the compu
   await expect(model(page).locator('[data-message="error"]')).toHaveText('These settings changed in another window. Reload this page, then try again.');
   for (const [status, message, shown] of [
     [400, 'Unknown agent.', 'This agent was removed.'],
-    [409, 'Update Factory on that computer first.', 'Update Factory on that computer first.'],
+    [409, 'Update Factory on that compute first.', 'Update Factory on that compute first.'],
   ] as const) {
     mock.refuse = { action: 'validate', status, code: status === 400 ? 'invalid_request' : 'conflict', message };
     await model(page).getByRole('button', { name: 'Test again', exact: true }).click();

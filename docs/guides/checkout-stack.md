@@ -1,6 +1,6 @@
 # Run Factory from a checkout
 
-Build and run Factory from its source with `make` and Docker Compose, on a computer you trust. To install published images instead, see [Docker Compose](docker-compose.md).
+Build and run Factory from its source with `make` and Docker Compose, on a device you trust. To install published images instead, see [Docker Compose](docker-compose.md).
 
 See also [share it with others](share-factory.md), [run agents in a sandbox](checkout-sandbox.md), [back up and restore](compose-backup-restore.md) and the [service layout](../reference/three-service-compose.md).
 
@@ -39,11 +39,11 @@ The first run makes two private places that Git ignores and later runs never ove
 
 ## Sign-in
 
-On Linux, the default `FACTORY_SIGN_IN=off` opens Factory without a password for **everyone and every program on this computer**, as its owner. On a shared computer, set `FACTORY_SIGN_IN=required` in `.env`.
+On Linux, the default `FACTORY_SIGN_IN=off` opens Factory without a password for **everyone and every program on this device**, as its owner. On a shared device, set `FACTORY_SIGN_IN=required` in `.env`.
 
-Factory ignores `off` and asks for an account when `FACTORY_UI_BIND` is not a loopback address, when `FACTORY_UI_HOSTNAME` names a shared address, or on Docker Desktop, where containers can reach this computer's loopback ports.
+Factory ignores `off` and asks for an account when `FACTORY_UI_BIND` is not a loopback address, when `FACTORY_UI_HOSTNAME` names a shared address, or on Docker Desktop, where containers can reach this device's loopback ports.
 
-**When sign-in is required, the first visitor on this computer becomes the owner.** To set the account yourself, which a non-loopback `FACTORY_UI_BIND` requires:
+**When sign-in is required, the first visitor on this device becomes the owner.** To set the account yourself, which a non-loopback `FACTORY_UI_BIND` requires:
 
 1. Save a password of 16 to 1024 characters in `.local/factory-runtime/setup/admin-password`, with mode `0600`.
 2. In `.env`, set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password`.

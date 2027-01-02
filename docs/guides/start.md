@@ -1,10 +1,10 @@
 # Start with Factory
 
-Run Factory on your own server, then [add a computer](#add-a-computer) if agents must work elsewhere too.
+Run Factory on your own server, then [add compute](#add-compute) if agents must work elsewhere too.
 
 | You have | Follow |
 | --- | --- |
-| A Linux computer with Docker. The shortest way | [Docker](#docker) |
+| Linux with Docker. The shortest way | [Docker](#docker) |
 | A Kubernetes cluster | [Kubernetes](#kubernetes) |
 | A NixOS machine, without Docker | [NixOS](#nixos) |
 
@@ -32,7 +32,7 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 Run the commands as an ordinary user that may use Docker. As root, put an ordinary user's numbers, such as `1000`, in place of `$(id -u)` and `$(id -g)`, or Factory runs as root.
 
-To open Factory from other computers, use a name that points at this one, such as `factory.home.arpa`, instead of `localhost`, and leave out `FACTORY_UI_BIND=127.0.0.1\n`. Then open `https://factory.home.arpa:8443`. An IP address does not work.
+To open Factory from other devices, use a name that points at this one, such as `factory.home.arpa`, instead of `localhost`, and leave out `FACTORY_UI_BIND=127.0.0.1\n`. Then open `https://factory.home.arpa:8443`. An IP address does not work.
 
 Next: [proxy, updates, backups and settings](docker-compose.md), or [let `factory install` manage a Docker server](server-install.md).
 
@@ -73,8 +73,8 @@ You need a machine managed with a NixOS flake, a nixpkgs that has `pkgs.pi-codin
 
 Next: [a public domain, other agents and updates](nixos-server.md), [backups](nixos-backup.md).
 
-## Add a computer
+## Add compute
 
-To let agents work on another computer too, follow [Add a computer](add-a-computer.md) on each one.
+To let agents work elsewhere too, follow [Add compute](add-compute.md).
 
-**A server from the Docker steps cannot take another computer yet.** It can [run agents on its own Linux computer](docker-host-worker.md), outside the containers.
+**A server from the Docker steps cannot take other compute yet.** It can [run agents directly on its own Linux](docker-host-worker.md), outside the containers.

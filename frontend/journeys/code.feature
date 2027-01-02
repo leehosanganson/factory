@@ -1,9 +1,9 @@
 Feature: Work on code in a folder
-  Code stays in a folder on the person's own computer. An agent changes a copy, and the folder changes only when somebody
+  Code stays in a folder on the person's own compute. An agent changes a copy, and the folder changes only when somebody
   approves.
 
   Scenario: Add a folder of code and put an agent's change in it
-    Given a computer with the folder "recipes" that Factory does not follow yet
+    Given compute with the folder "recipes" that Factory does not follow yet
     And a Factory that is ready for work
     And I am signed in
     When I set up the folder "recipes" in the settings
@@ -16,7 +16,7 @@ Feature: Work on code in a folder
     And the note "hello" in the folder "recipes" says "build a fort"
 
   Scenario: Take back a change that I approved
-    Given a computer with the code folder "shed"
+    Given compute with the code folder "shed"
     And a Factory that is ready for work
     And I am signed in
     And an approved change in "shed"
@@ -128,7 +128,7 @@ Feature: Work on code in a folder
     Then I can open the commit Factory checked
 
   Scenario: Read a review without a check verdict on the answer
-    Given a computer with the code folder "bakery"
+    Given compute with the code folder "bakery"
     And a Factory that is ready for work
     And I am signed in
     When I open the project "bakery"
@@ -136,7 +136,7 @@ Feature: Work on code in a folder
     Then the reply "There is no home page yet." explains why checks were skipped without a verdict
 
   Scenario: A broken link stays failed through an explanation until the agent fixes it
-    Given a computer with the code folder "bakery"
+    Given compute with the code folder "bakery"
     And a Factory that is ready for work
     And I am signed in
     When I open the project "bakery"
@@ -156,7 +156,7 @@ Feature: Work on code in a folder
     Then the change is in "bakery"
 
   Scenario: Say what to change beside a line of the result
-    Given a computer with the code folder "ideas"
+    Given compute with the code folder "ideas"
     And a Factory that is ready for work
     And I am signed in
     When I open the project "ideas"
@@ -170,7 +170,7 @@ Feature: Work on code in a folder
 
   @phone
   Scenario: See when code last changed
-    Given a computer with the code folder "shed"
+    Given compute with the code folder "shed"
     And a Factory that is ready for work
     And I am signed in
     When I open the code list in Assets

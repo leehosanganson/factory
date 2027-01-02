@@ -87,7 +87,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 		return nil
 	}
 	// An unassigned ticket can use any ready offer. Keep the choice stable
-	// when several computers are ready at the same time.
+	// when several Workers are ready at the same time.
 	for id, w := range h.harness.isolation {
 		if !missing && (id == source || slices.Contains(w.former, source)) || !h.workerThereLocked(id) || h.harness.compute[id].paused {
 			continue
@@ -127,7 +127,7 @@ func (h *Handler) startFresh(w http.ResponseWriter, r *http.Request, id string, 
 		return
 	}
 	if h.freshChoice(r.Context(), ticket, caller.ID, &input) == nil {
-		writeError(w, http.StatusConflict, "ticket_changed", "The ticket or computer changed. Check the ticket again.")
+		writeError(w, http.StatusConflict, "ticket_changed", "The ticket or compute changed. Check the ticket again.")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

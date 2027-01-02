@@ -34,7 +34,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: .github/workflows/classify-ci-changes.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
 
-  # The first answer to a pull request. It waits for no other job, so it gets a computer before the long ones ask for one.
+  # The first answer to a pull request. It waits for no other job, so it gets a runner before the long ones ask for one.
   # It finds out by itself what changed. Everything it tests is tested again in full, but only it checks format, vet and
   # the rules of the web app.
   quick-answer:

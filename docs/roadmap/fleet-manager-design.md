@@ -2,7 +2,7 @@
 
 Status: planned (option, not a commitment). Last checked: 2 January 2027.
 
-The [Controller and Workers](../reference/worker.md) already dispatch jobs across multiple computers, including pinning work to the computer holding local files. That is single-Controller dispatch, not multi-Controller fleet coordination.
+The [Controller and Workers](../reference/worker.md) already dispatch jobs across more than one compute, including pinning work to the compute holding local files. That is single-Controller dispatch, not multi-Controller fleet coordination.
 
 Before adding cross-Controller placement or automatic worker replacement, define and verify:
 

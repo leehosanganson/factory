@@ -6,7 +6,7 @@ import { saveSettingsDraft, settingsDraft } from './draft-storage';
 import { confirmedSetup, programLabel, setupNeed, type CheckSetup } from './check-setup';
 import { Face } from './face';
 import { Icon, IconButton, IconLink } from './icons';
-import { joinedPath, useJoinComputer } from './join-computer';
+import { joinedPath, useJoinCompute } from './join-compute';
 import { checkReason } from './model-step';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { agentHref, decodeRequestID } from './route';
@@ -18,7 +18,7 @@ export type Compute = {
   project_checks?: CheckSetup[];
   sandboxed: boolean; needs_update: boolean; running: number; harnesses: Harness[]; agents: { name: string; label: string }[];
 };
-export const computeGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/add-a-computer.md';
+export const computeGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/add-compute.md';
 export const computeLink = '#settings/compute';
 export const computeHref = (id: string) => computeLink + '/' + encodeURIComponent(id);
 const endpoint = '/v1/compute';
@@ -166,21 +166,21 @@ function Detail({ item, csrf, changed, forgotten, joined, reported }: { joined?:
     {!!item.agents.length && <section><h3>Agents</h3><ul className="agent-rows">
       {item.agents.map(agent => <li key={agent.name}><a className="agent-row" href={agentHref(agent.name)}><Face name={agent.label} agent captioned className="agent-mark"/><strong>{agent.label}</strong><Icon name="next"/></a></li>)}
     </ul></section>}
-    {joined !== undefined && (joined || !item.online) && (!joined && item.agents.length ? <p className="muted">Remove its agents before forgetting this compute.</p> : forget ? <div role="group" aria-label={joined ? 'Remove computer' : 'Forget compute'} className="compute-forget">
+    {joined !== undefined && (joined || !item.online) && (!joined && item.agents.length ? <p className="muted">Remove its agents before forgetting this compute.</p> : forget ? <div role="group" aria-label={joined ? 'Remove compute' : 'Forget compute'} className="compute-forget">
       <strong>{joined ? 'Remove' : 'Forget'} {name}?</strong><p>{joined ? 'Its key will stop working and active runs will stop. Its agents stay.' : 'Its name and pause setting will be lost.'}</p>
       <button autoFocus className="secondary" disabled={busy} onClick={() => { restoreFocus.current = 'forget'; setForget(false); setError(''); }}>Cancel</button>{' '}
       <button className="danger" disabled={busy} onClick={() => void change()}>{joined ? 'Remove' : 'Forget'}</button>
-    </div> : <div><button ref={forgetButton} className="danger-text agent-remove" disabled={busy} onClick={() => setForget(true)}>{joined ? 'Remove computer' : 'Forget compute'}</button></div>)}
+    </div> : <div><button ref={forgetButton} className="danger-text agent-remove" disabled={busy} onClick={() => setForget(true)}>{joined ? 'Remove compute' : 'Forget compute'}</button></div>)}
     {error && <p className="error" data-message="error">{error}</p>}
   </>;
 }
 
 export function ComputePage({ hash, csrf }: { hash: string; csrf: string }) {
-  const join = useJoinComputer(csrf);
+  const join = useJoinCompute(csrf);
   const id = decodeRequestID(hash.slice(computeLink.length + 1));
   const { rows: reported, unsupported, failed, refresh, setRows } = useCompute(true);
-  // A key survives a restart, even before the computer sends its first report.
-  const missing = join.joined?.computers.filter(c => !reported?.some(row => row.id === c.id)) ?? [];
+  // A key survives a restart, even before the compute sends its first report.
+  const missing = join.joined?.compute.filter(c => !reported?.some(row => row.id === c.id)) ?? [];
   const rows = reported?.concat(missing.map(c => ({ ...c, name: c.name === c.id ? undefined : c.name,
     paused: false, sandboxed: false, needs_update: false, running: 0, harnesses: [], agents: [] })));
   const arrived = rows?.find(row => row.id === join.connected);
@@ -192,11 +192,11 @@ export function ComputePage({ hash, csrf }: { hash: string; csrf: string }) {
     back={<IconLink className="settings-back" icon="back" label={id ? 'Back to Compute' : 'Back to Settings'} href={id ? computeLink : '#settings'}/>}>
     {error && <ListError message={error} retry={refresh}/>}
     {join.failure}
-    {unsupported ? <QuietEmpty>This server does not support Compute.</QuietEmpty> : !rows ? !failed && <LoadingRows/> : id ? item ? <Detail item={item} csrf={csrf} joined={join.joined?.computers.some(c => c.id === id)} reported={!!reported?.some(c => c.id === id)} changed={next => {
+    {unsupported ? <QuietEmpty>This server does not support Compute.</QuietEmpty> : !rows ? !failed && <LoadingRows/> : id ? item ? <Detail item={item} csrf={csrf} joined={join.joined?.compute.some(c => c.id === id)} reported={!!reported?.some(c => c.id === id)} changed={next => {
       setRows(current => current?.map(row => row.id === id ? next : row));
       refresh();
     }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : join.joined && <QuietEmpty>Compute not found</QuietEmpty> : <section>
-      {join.sheet(computeGuide + '#another-computer', id => {
+      {join.sheet(computeGuide + '#other-compute', id => {
         const name = arrived?.name || id;
         return arrived?.online ? <>
           <p><strong>{name}</strong> is connected.</p>

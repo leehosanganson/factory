@@ -22,7 +22,7 @@ factory install
 | --- | --- | --- |
 | `--harness` | Coding agent, such as `claude` or `codex` | `claude` |
 | `--sandbox` | `on`; `off` runs agents in the Worker, where they can read every project | `on` |
-| `--share` | DNS name, or `off` for this computer only | `off` |
+| `--share` | DNS name, or `off` for this device only | `off` |
 | `--public` | Public HTTPS certificate; needs `--share` with a domain | off |
 
 | Variable | Use | Default |
@@ -48,7 +48,7 @@ On the internet, with Compose 2.24.4 or later:
 1. Point a public domain at the server and open TCP ports 80 and 443.
 2. Run `factory install --share factory.example.com --public`. It waits up to two minutes for a certificate. See [what public mode protects](share-factory.md#what-public-mode-protects).
 
-`factory install --share off` returns to this computer only. To move a public server to a private network, turn sharing off first, then share without `--public`.
+`factory install --share off` returns to this device only. To move a public server to a private network, turn sharing off first, then share without `--public`.
 
 If a change fails halfway, the earlier settings can still run. Finish with `factory install`, or close the server with `factory server stop`.
 
@@ -73,7 +73,7 @@ Run `factory server rollback` to preview losses. Only if acceptable, run `factor
 factory server backup --destination /mnt/disk/factory --wait 1h
 ```
 
-The defaults are `~/factory-backups` and a 10 minute wait for running jobs. **The file is not encrypted and holds passwords, AI keys and the secret that unlocks them.** Keep it private and copy it off this computer. See [what is saved](compose-backup-restore.md#what-is-saved).
+The defaults are `~/factory-backups` and a 10 minute wait for running jobs. **The file is not encrypted and holds passwords, AI keys and the secret that unlocks them.** Keep it private and copy it off this device. See [what is saved](compose-backup-restore.md#what-is-saved).
 
 Daily with cron, which needs your shell's Docker access and `FACTORY_*` settings:
 
@@ -81,7 +81,7 @@ Daily with cron, which needs your shell's Docker access and `FACTORY_*` settings
 0 3 * * * /usr/local/bin/factory server backup >> "$HOME/factory-backup.log" 2>&1
 ```
 
-To restore on a new computer, get Docker and the binary in the same version or newer. Use only your own backups:
+To restore on a new server, get Docker and the binary in the same version or newer. Use only your own backups:
 
 ```sh
 chmod 600 FILE &&

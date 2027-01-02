@@ -84,7 +84,7 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 		}
 	}
 	path := "/v1/jobs/" + id + "/publish"
-	person("POST", path, 409, "computer_offline")
+	person("POST", path, 409, "compute_offline")
 	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"next-id","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Factory-Delivery", "1")
@@ -108,7 +108,7 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	machine := h.harness.compute["http-worker"]
 	machine.paused = true
 	if h.harness.compute == nil {
-		h.harness.compute = make(map[string]computeRecord)
+		h.harness.compute = make(map[string]computeEntry)
 	}
 	h.harness.compute["http-worker"] = machine
 	const take = `{"worker_id":"http-worker","boot_id":"new-boot"}`
@@ -138,10 +138,10 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker("/v1/worker/claims", `{"claim_id":"older-worker","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`, 204)
-	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, "This computer needs an update.")
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, "This compute needs an update.")
 	for _, state := range []string{"refused", "uncertain", "send", "check", "held"} {
 		view := h.deliveryView(id, restjobs.Delivery{Worker: "http-worker", Continuation: true, State: state}, false)
-		if view.Message != "This computer needs an update." || view.CanRetry || view.CanCheck || view.CanAllow {
+		if view.Message != "This compute needs an update." || view.CanRetry || view.CanCheck || view.CanAllow {
 			t.Errorf("%s: missing update notice or action enabled", state)
 		}
 	}

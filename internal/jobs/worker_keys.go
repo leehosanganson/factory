@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	// ErrWorkerCodesFull means too many codes wait for a computer.
-	ErrWorkerCodesFull = errors.New("too many codes wait for a computer")
+	// ErrWorkerCodesFull means too many codes wait for compute.
+	ErrWorkerCodesFull = errors.New("too many codes wait for compute")
 	// ErrWorkerCodeRefused means the code is wrong, used or too old. Nobody is told which of them.
 	ErrWorkerCodeRefused = errors.New("the code is wrong, used or too old")
 	// ErrWorkerCodeLimited means there were too many wrong codes.
@@ -26,7 +26,7 @@ var (
 const (
 	// WorkerCodeLifetime is how long a code can be used.
 	WorkerCodeLifetime = 15 * time.Minute
-	// maxWaitingWorkerCodes is how many codes can wait for their computers at the same time.
+	// maxWaitingWorkerCodes is how many codes can wait for their compute at the same time.
 	maxWaitingWorkerCodes = 20
 	// keptWorkerCodes is how long a page can still ask what became of a code.
 	keptWorkerCodes = "24 hours"
@@ -44,7 +44,7 @@ const (
 	maxWorkerNameSuffix = 1000
 )
 
-// WorkerCode is a code with which one computer can join. The code itself is never kept.
+// WorkerCode is a code with which one compute can join. The code itself is never kept.
 type WorkerCode struct {
 	ID string
 	// Prefix is the first group of the code. It finds the row and is not secret.
@@ -54,14 +54,14 @@ type WorkerCode struct {
 	CreatedBy string
 	ExpiresAt time.Time
 	Expired   bool
-	// WorkerID is the computer that used the code, or empty.
+	// WorkerID is the compute that used the code, or empty.
 	WorkerID string
 }
 
-// WorkerJoin is a computer that wants to trade a code for its own key.
+// WorkerJoin is compute that wants to trade a code for its own key.
 type WorkerJoin struct {
 	Prefix, CodeHash, KeyHash string
-	// Name is the name the computer would like. It must already be clean.
+	// Name is the name the compute would like. It must already be clean.
 	Name string
 	// Taken are more names that are in use, in lower case.
 	Taken map[string]bool
@@ -69,28 +69,28 @@ type WorkerJoin struct {
 	Address string
 }
 
-// JoinedWorker is a computer with a key of its own.
+// JoinedWorker is compute with a key of its own.
 type JoinedWorker struct {
 	ID       string
 	JoinedAt time.Time
 }
 
-// WorkerKeyStore keeps the keys of computers. Only PostgreSQL has it, like all that a remote Worker needs.
+// WorkerKeyStore keeps the keys of compute. Only PostgreSQL has it, like all that a remote Worker needs.
 type WorkerKeyStore interface {
 	// CreateWorkerCode keeps a new code and returns when it ends, or ErrWorkerCodesFull. ErrNotFound means that the first
 	// group is in use: make another code.
 	CreateWorkerCode(ctx context.Context, code WorkerCode) (time.Time, error)
 	WorkerCode(ctx context.Context, id string) (WorkerCode, error)
-	// JoinWorker uses a code up and returns the computer's ID. The same code with the same key gives the same answer again.
+	// JoinWorker uses a code up and returns the compute's ID. The same code with the same key gives the same answer again.
 	JoinWorker(ctx context.Context, join WorkerJoin) (string, error)
-	// WorkerKeyOwner returns the computer with this key, or ErrNotFound, also after it was removed.
+	// WorkerKeyOwner returns the compute with this key, or ErrNotFound, also after it was removed.
 	WorkerKeyOwner(ctx context.Context, keyHash string) (string, error)
-	// NameSharedWorker keeps the IDs for a Worker with the shared secret, so that no computer that joins gets them. It
-	// returns false when one of them belongs to a computer with its own key, or did.
+	// NameSharedWorker keeps the IDs for a Worker with the shared secret, so that no compute that joins gets them. It
+	// returns false when one of them belongs to compute with its own key, or did.
 	NameSharedWorker(ctx context.Context, ids []string) (bool, error)
 	JoinedWorkers(ctx context.Context) ([]JoinedWorker, error)
 	RemoveJoinedWorker(ctx context.Context, id string) error
-	// JobsOfWorker returns those of the jobs that the computer ran.
+	// JobsOfWorker returns those of the jobs that the compute ran.
 	JobsOfWorker(ctx context.Context, id string, jobs []string) ([]string, error)
 }
 
@@ -182,7 +182,7 @@ func (s *PostgresStore) JoinWorker(ctx context.Context, join WorkerJoin) (id str
 		var codeID, hash, used, maker string
 		var wrong int
 		var open bool
-		// The lock lets one of two computers with the same code go first.
+		// Of two Workers with the same code, the lock lets one go first.
 		err := tx.QueryRowContext(ctx, `SELECT id,code_hash,coalesce(worker_id,''),created_by,wrong,expires_at>clock_timestamp() FROM factory_worker_codes WHERE prefix=$1 FOR UPDATE`, join.Prefix).
 			Scan(&codeID, &hash, &used, &maker, &wrong, &open)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -195,7 +195,7 @@ func (s *PostgresStore) JoinWorker(ctx context.Context, join WorkerJoin) (id str
 			return countWrongCode(ctx, tx, join.Address, codeID)
 		}
 		if used != "" {
-			// The computer asks again because the answer did not arrive.
+			// The compute asks again because the answer did not arrive.
 			var same bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_worker_keys WHERE worker_id=$1 AND key_hash=$2 AND removed_at IS NULL)`, used, join.KeyHash).Scan(&same); err != nil {
 				return err
@@ -270,7 +270,7 @@ func countWrongCode(ctx context.Context, tx *sql.Tx, address, codeID string) err
 	return ErrWorkerCodeRefused
 }
 
-// freeWorkerName gives the first computer with a name that name, and the next ones a number. A name that a Worker with the
+// freeWorkerName gives the first compute with a name that name, and the next ones a number. A name that a Worker with the
 // shared secret used is taken too: see NameSharedWorker, which takes the same lock.
 func freeWorkerName(ctx context.Context, tx *sql.Tx, join WorkerJoin) (string, error) {
 	if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_worker_keys IN SHARE ROW EXCLUSIVE MODE`); err != nil {
@@ -348,7 +348,7 @@ func (s *PostgresStore) NameSharedWorker(ctx context.Context, ids []string) (fre
 			return err
 		}
 		if known < len(names) {
-			// Only the first time. A computer that joins chooses its name under this lock, so one of the two is first.
+			// Only the first time. Compute that joins chooses its name under this lock, so one of the two is first.
 			if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_worker_keys IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 				return err
 			}

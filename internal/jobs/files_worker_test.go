@@ -158,7 +158,7 @@ func TestPostgresFreshRaces(t *testing.T) {
 	}
 }
 
-func TestPostgresFreshCorrectionStaysOnItsNewComputer(t *testing.T) {
+func TestPostgresFreshCorrectionStaysOnItsNewCompute(t *testing.T) {
 	for _, end := range []Status{StatusSucceeded, StatusFailed, StatusCanceled} {
 		t.Run(string(end), func(t *testing.T) {
 			w := newFilesWorld(t)
@@ -356,13 +356,13 @@ func TestPostgresNextRunIsFreeWithoutFiles(t *testing.T) {
 	})
 }
 
-// The one computer of a local store takes every run of a ticket, also after a restart.
-func runNextRunOnOneComputer(t *testing.T, store ThreadStore) {
+// The one compute of a local store takes every run of a ticket, also after a restart.
+func runNextRunOnOneCompute(t *testing.T, store ThreadStore) {
 	claims := store.(interface {
 		ClaimNextAttempt() (AttemptClaim, error)
 		FinishAttempt(AttemptHandle, Status) error
 	})
-	created, _, err := store.AdmitThreadAs("one-computer", "alice", Request{Repository: "widget", Task: "first"})
+	created, _, err := store.AdmitThreadAs("one-compute", "alice", Request{Repository: "widget", Task: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,21 +388,21 @@ func runNextRunOnOneComputer(t *testing.T, store ThreadStore) {
 	}
 }
 
-func TestNextRunOnOneComputerMemory(t *testing.T) {
+func TestNextRunOnOneComputeMemory(t *testing.T) {
 	store := testManager(t, testConfig())
 	t.Cleanup(store.Close)
-	runNextRunOnOneComputer(t, store)
+	runNextRunOnOneCompute(t, store)
 }
 
-func TestNextRunOnOneComputerSQLite(t *testing.T) {
+func TestNextRunOnOneComputeSQLite(t *testing.T) {
 	store, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "files.db"), testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
-	runNextRunOnOneComputer(t, store)
+	runNextRunOnOneCompute(t, store)
 }
 
-func TestPostgresNextRunOnOneComputer(t *testing.T) {
-	runNextRunOnOneComputer(t, postgresTicketStore(t))
+func TestPostgresNextRunOnOneCompute(t *testing.T) {
+	runNextRunOnOneCompute(t, postgresTicketStore(t))
 }

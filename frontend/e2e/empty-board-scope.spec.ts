@@ -170,7 +170,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
     });
 
-    test('on a computer the switch keeps its place in the title row', async ({ page }, testInfo) => {
+    test('on a desktop the switch keeps its place in the title row', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await mockTickets(page, rows());
       await signIn(page, testInfo);

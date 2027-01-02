@@ -1,6 +1,6 @@
 # Standard Worker
 
-For most people, with a Linux computer that runs Docker. It is part of the Docker setup, so there is nothing to add.
+For most people, with Linux compute that runs Docker. It is part of the Docker setup, so there is nothing to add.
 
 ## What is in it
 
@@ -29,7 +29,7 @@ The images run as user 65532. In the Docker setup, `factory-worker` starts as ro
 - **Its AI service, through Factory's gateway.** Not the rest of the internet and not your home network, so it cannot download packages. The gateway keeps your key outside the container, unless you choose to [use your own login](../../docs/guides/sandbox-login.md) there.
 - **Limited power:** one processor, 4 GiB of memory and 256 processes, unless you change it.
 
-The Worker itself holds the Docker socket. Whoever controls the Worker controls the computer. A sandbox limits what an agent can reach, and is no promise that any code is safe.
+The Worker itself holds the Docker socket. Whoever controls the Worker controls the server. A sandbox limits what an agent can reach, and is no promise that any code is safe.
 
 ## Set it up
 

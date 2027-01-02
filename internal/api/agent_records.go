@@ -23,7 +23,7 @@ const (
 	maxRemovedAgents = 32
 )
 
-// createdAgent binds an agent an admin made to one computer and one of the harness setups that computer offers.
+// createdAgent binds an agent an admin made to one compute and one of the harness setups that compute offers.
 type createdAgent struct{ worker, harness string }
 
 // harnessSetup is one coding agent a Worker offers under the name in its harness_profiles.
@@ -71,7 +71,7 @@ type harnessSetupView struct {
 func (a *agentHarness) ownModel() bool { return a.settings.Revision != 0 && a.settings.Model == "" }
 
 // usedOncePassed reports whether every passed check puts the agent to work, with no person to confirm it. An agent an
-// admin made has no choice to confirm, and its owner changes its setup on the computer, so a restart there checks it again.
+// admin made has no choice to confirm, and its owner changes its setup on the compute, so a restart there checks it again.
 func (a *agentHarness) usedOncePassed() bool { return a.created.worker != "" }
 
 // agentRecordsLocked lists what saveHarnessLocked keeps as records.
@@ -151,7 +151,7 @@ func (h *Handler) adoptFormerLocked(workerID string, former []string) {
 	}
 	if changed {
 		if err := h.saveHarnessLocked(); err != nil {
-			log.Printf("harness: could not save the new ID of a computer: %v", err)
+			log.Printf("harness: could not save the new ID of compute: %v", err)
 		}
 	}
 }
@@ -184,11 +184,11 @@ func (w workerIsolation) withoutModel(setup harnessSetup) string {
 }
 
 var withoutModelMessages = map[string]string{
-	"update_worker": "Update Factory on that computer first.",
+	"update_worker": "Update Factory on that compute first.",
 	"needs_model":   "This program needs a model there, so it cannot run on its own settings yet.",
 }
 
-// ownModelProblemLocked says why an agent cannot give up its chosen model, or "". Every connected computer that offers
+// ownModelProblemLocked says why an agent cannot give up its chosen model, or "". Every connected compute that offers
 // the agent must be able to run it without one.
 func (h *Handler) ownModelProblemLocked(agent *agentHarness) string {
 	if agent.created.worker != "" {
@@ -200,7 +200,7 @@ func (h *Handler) ownModelProblemLocked(agent *agentHarness) string {
 		}
 	}
 	if len(agent.checks) == 0 {
-		return "No connected computer offers this agent."
+		return "No connected compute offers this agent."
 	}
 	return ""
 }
@@ -209,7 +209,7 @@ func (h *Handler) checkSetupLocked(w http.ResponseWriter, workerID, setupName st
 	worker := h.harness.isolation[workerID]
 	setup, offered := worker.setups[setupName]
 	if !offered || !h.workerThereLocked(workerID) {
-		writeError(w, 409, "not_connected", "That computer is not connected, or does not offer this program.")
+		writeError(w, 409, "not_connected", "That compute is not connected, or does not offer this program.")
 		return setup, false
 	}
 	reason := worker.withoutModel(setup)
@@ -256,7 +256,7 @@ func (h *Handler) serveMoveAgent(w http.ResponseWriter, name, worker, harness st
 	writeJSON(w, 200, h.agentViewLocked(name))
 }
 
-// serveCreateAgent makes an agent on one computer and has it checked. Making it is the wish to use it, so it takes work
+// serveCreateAgent makes an agent on one compute and has it checked. Making it is the wish to use it, so it takes work
 // as soon as the check passes.
 func (h *Handler) serveCreateAgent(w http.ResponseWriter, workerID, setupName string, typed agentName, texts agentTexts) {
 	if h.config.HarnessSettingsFile == "" {

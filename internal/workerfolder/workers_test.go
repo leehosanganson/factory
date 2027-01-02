@@ -245,7 +245,7 @@ func compareSetup(worker description, sandbox, agentImage string) []string {
 	return problems
 }
 
-// FACTORY_TEST_WORKER_IMAGES names images that are already on this computer, as name=reference with spaces between.
+// FACTORY_TEST_WORKER_IMAGES names images that are already on this device, as name=reference with spaces between.
 func TestImagesMatchTheirDescriptions(t *testing.T) {
 	named := strings.Fields(os.Getenv("FACTORY_TEST_WORKER_IMAGES"))
 	if len(named) == 0 {
