@@ -63,7 +63,7 @@ git init --initial-branch=main ~/factory-work/local
 git -C ~/factory-work/local -c user.name=Factory -c user.email=factory@localhost commit --allow-empty -m 'Initial commit'
 ```
 
-2. Securely copy `secrets/remote-worker-secret` from the Kubernetes overlay or `/var/lib/factory-secrets/remote-worker-secret` from NixOS (root only) to `~/.config/factory/remote/secret`, mode 0600. [Its holder can take any job](../reference/worker-keys.md).
+2. Securely copy `secrets/remote-worker-secret` from the Kubernetes overlay or `/var/lib/factory-secrets/remote-worker-secret` from NixOS (root only) to `~/.config/factory/remote/secret`, mode 0600. [Its holder can take jobs under any Worker ID except that of a joined computer](../reference/worker-keys.md).
 3. Save `~/.config/factory/remote/worker.json` with your paths, server and unique persistent ID. Remove `host_sandbox` on Mac.
 
 ```json

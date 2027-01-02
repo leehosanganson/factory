@@ -38,7 +38,7 @@ The creator is the person who made the ticket. The owner is the person responsib
 
 The creator and the owner must also still be able to open the project, and the projects of all its runs. When the owner changes, the former owner loses these rights, also for runs they started. Anyone else gets 404, so the answer does not show that the ticket exists. An admin can [limit who opens a project](project-access.md).
 
-An agent connected with its own key can create, comment, assign, change and complete tickets. It cannot merge, start working as a person, ask for more work on a ticket or choose a build-and-check step. For a ticket imported from GitHub it sees "GitHub issue" instead of the issue's current text and criteria, but it can read earlier job requests that it has access to. [Connect an agent](../guides/connected-agents.md) has the full list.
+An agent connected with its own key can create, comment, assign, change and complete tickets. It cannot merge, start working as a person or choose a build-and-check step. It can ask for more work with a comment that has `start_work: true`. For a ticket imported from GitHub it sees "GitHub issue" instead of the issue's current text and criteria, but it can read earlier job requests that it has access to. [Keys of connected agents](connected-agent-keys.md#tools) has the full list.
 
 ## Success criteria
 

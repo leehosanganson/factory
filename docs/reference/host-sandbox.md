@@ -1,6 +1,6 @@
 # Host sandbox
 
-Confines each agent run and project check on Linux 5.4 or later with bubblewrap, without a container. Off by default. [Turn it on](../guides/host-sandbox.md).
+Confines each agent run and project check on Linux 5.4 or later with bubblewrap, without a container. Off unless a hand-written configuration turns it on; `factory worker join` and `factory worker install` turn it on. [Turn it on](../guides/host-sandbox.md).
 
 **It does not limit the network, CPU, memory or disk.** An agent can send anywhere what it can read. The sandbox relies on the kernel: a break of its user namespaces is a break-out. For a network boundary use the [Docker sandbox](docker-sandbox.md).
 

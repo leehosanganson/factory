@@ -154,7 +154,7 @@ for (const [reason, words] of [
   await control(page, 'website').click();
   const box = popover(page, 'website');
   await expect(box).toHaveText(words);
-  await expect(box.getByRole('link', { name: words })).toHaveAttribute('href', /project-access\.md#limits$/);
+  await expect(box.getByRole('link', { name: words })).toHaveAttribute('href', /project-access\.md#requirements$/);
   await expect(choices(box)).toHaveCount(0);
   await page.keyboard.press('Escape');
 

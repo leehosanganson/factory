@@ -19,7 +19,7 @@ The latest run decides the status. A successful run that waits for review is `do
 | Action | Creator | Current owner | Operator | Others with project access |
 | --- | --- | --- | --- | --- |
 | Read the title, results and discussion | Yes | Yes | Yes | Yes |
-| Read the first task text | Yes | Yes | Yes | No |
+| Read the first task text | Yes | Yes | With an API token only | No |
 | Comment | Yes | Yes | Yes | Yes |
 | Change, assign, approve or complete | Yes | Yes | Yes | No (404) |
 | Start work with a comment | Yes | Yes | Only as creator or owner | No |

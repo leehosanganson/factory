@@ -39,13 +39,14 @@ Problems are the unmet criteria plus each failed required GitHub check. Sending 
 
 ## Required GitHub checks
 
-When a build is published to GitHub, the ticket waits for the required checks of exactly that commit. [Waiting needs token permissions](publishing.md).
+After a `good` check of a pull request on GitHub, the ticket waits for the required GitHub checks of exactly that commit. Without the [token permissions](publishing.md#github-projects) it does not wait.
 
 | Case | Result |
 | --- | --- |
 | Checks still run | Factory reads GitHub again, about once a minute |
-| A required check fails | The builder gets the failure as a correction |
-| A required check is cancelled, or waits for approval on GitHub | No correction: new code cannot fix it |
+| A required check fails | The builder gets it as a correction, if one is left and the pull request is open |
+| A required check is cancelled | Factory waits for a rerun |
+| A required check needs approval on GitHub | A person must act; no correction starts |
 | Output of failed checks | The last 60 lines or 4 KiB each, from at most five GitHub Actions logs |
 | A log may contain a secret | Nothing from that log is kept, only its name and link |
 
@@ -71,6 +72,7 @@ Approval needs a passing check of the current criteria and, for a published chan
 
 | Error (409) | Cause |
 | --- | --- |
+| `step_active` | A step is already queued or running |
 | `step_running` | The step is running; stop it first |
 | `step_changed` | The ticket changed since you read it |
 | `step_partner` | Both steps would have the same agent |
