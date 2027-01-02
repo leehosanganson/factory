@@ -884,6 +884,8 @@ func TestPostgresLimitedNotebooksOfTheDatabase(t *testing.T) {
 	if calls := w.worker.asked(limitedNotebook); len(calls) > 0 {
 		t.Errorf("the Worker was asked %q", calls)
 	}
+	// A new notebook is its maker's own as soon as one project is limited.
+	w.opensOnlyFor(w.made(bobAsks, "Own"), "bob", "admin")
 	for _, caller := range []leakCaller{{"alice", true}, {"admin", true}} {
 		if body := w.must(caller, "GET", "/v1/folder/notebooks/"+limitedNotebook+"/pages/"+leakMarker+".md", "").Body.String(); !strings.Contains(body, "See ["+leakMarker) {
 			t.Errorf("%s reads %s", caller, body)
