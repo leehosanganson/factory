@@ -41,7 +41,7 @@ Automatic checks are left out when Git shows that the run changed nothing and no
 | Names | Ordered `check-01` through `check-16` or unique tests, lint, vet, build; never mix. Outcomes passed, failed, canceled, not_completed |
 | Combined stdout/stderr tail | Passed 1 KiB/15 lines; otherwise 4 KiB/60 lines. Whole lines except >64 KiB. Strip controls, invisible formatting and known secrets. Website: timing only |
 | Who sees it | People who may see the changed lines of the run. Not in lists, events, logs or the pull request. **The commands themselves do appear in the pull request** |
-| Hidden in the output | The Worker's own secret and its provider token. **Not hidden**: secrets of your project, TLS keys, values under 8 characters, and encoded or split values |
+| Hidden in the output | [What the Worker knows](worker.md#values-that-a-worker-removes). **Not hidden**: secrets of your project, TLS keys, and encoded or split values |
 | No output | A change held for a secret, an older Controller, or a lost Worker |
 
 When Factory warns that a tool is missing on a computer, install it there. The warning goes after a check that uses the tool passes. A restart does not clear it.
