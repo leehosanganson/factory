@@ -19,20 +19,20 @@ colours --accent=rgb(48,76,174) --hover=rgb(221,229,242) --ink=rgb(15,25,41) --i
 presses "Add a computer"
 picture 02.png
 # dialog "Add a computer"
-h2 "Add a computer" 122x20 at 16,449 16/600 --ink
+h2 "Add a computer" 122x20 at 16,440 16/600 --ink
 button .icon-action "Close" 44x44 right 214 y+4 15/500 --ink-soft r7
 p "Do this on the computer where agents should work." 380x20 below 16 x16 15/400 --ink
 link "Install Factory" 94x19 below 16 x48 15/400 --accent
 span "Run this command to connect it" 214x19 below 17 x48 15/400 --ink
-code "factory worker join https://factory.test:44735" (Command) 280x40 below 15 x60 15/400 --ink
+code "factory worker join https://factory.test:40937" (Command) 280x40 below 15 x60 15/400 --ink
 button .icon-action "Copy command" 44x44 right 8 15/500 --ink-soft r7
-p .join-note "On a Mac, add . Agents can then change everything your account can." 348x36 below 4 x48 15/400 --muted
-code "--no-sandbox" 107x20 over x150 y-9 15/400 --muted
-span "Enter this code when it asks" 190x19 below 33 x48 15/400 --ink
+p .join-note "On a Mac, add . Agents can then change everything your account can." 348x37 below 12 x48 14/400 --muted
+code "--no-sandbox" 99x18 over x147 y-8 14/400 --muted
+span "Enter this code when it asks" 190x19 below 34 x48 15/400 --ink
 code "[one-time code]" (Code) 280x20 below 25 x60 15/400 --ink
 button .icon-action "Copy code" 44x44 right 8 15/500 --ink-soft r7
 span "Waiting for the computer…" 170x18 below 20 x16 14/400 --ink
-span .muted "Valid for 15 minutes" 130x18 right 80 15/400 --muted
+span .muted "Valid for 15 minutes" 124x18 right 86 14/400 --muted
 colours --accent=rgb(48,76,174) --ink=rgb(15,25,41) --ink-soft=rgb(55,62,73) --muted=rgb(80,87,100)
 
 ## I read "Waiting for the computer…"
@@ -44,16 +44,16 @@ same screen
 ## the code is too old
 picture 03.png
 # dialog "Add a computer"
-h2 "Add a computer" 122x20 at 16,491 16/600 --ink
+h2 "Add a computer" 122x20 at 16,482 16/600 --ink
 button .icon-action "Close" 44x44 right 214 y+4 15/500 --ink-soft r7
 p "Do this on the computer where agents should work." 380x20 below 16 x16 15/400 --ink
 link "Install Factory" 94x19 below 16 x48 15/400 --accent
 span "Run this command to connect it" 214x19 below 17 x48 15/400 --ink
-code "factory worker join https://factory.test:44735" (Command) 280x40 below 15 x60 15/400 --ink
+code "factory worker join https://factory.test:40937" (Command) 280x40 below 15 x60 15/400 --ink
 button .icon-action "Copy command" 44x44 right 8 15/500 --ink-soft r7
-p .join-note "On a Mac, add . Agents can then change everything your account can." 348x36 below 4 x48 15/400 --muted
-code "--no-sandbox" 107x20 over x150 y-9 15/400 --muted
-span "Enter this code when it asks" 190x19 below 33 x48 15/400 --ink
+p .join-note "On a Mac, add . Agents can then change everything your account can." 348x37 below 12 x48 14/400 --muted
+code "--no-sandbox" 99x18 over x147 y-8 14/400 --muted
+span "Enter this code when it asks" 190x19 below 34 x48 15/400 --ink
 strong "Code too old" 92x20 below 21 x48 15/500 --warn
 button .secondary "Get new code" 124x44 right 132 15/500 --ink on --button-face r7
 colours --accent=rgb(48,76,174) --button-face=rgb(237,241,247) --ink=rgb(15,25,41) --ink-soft=rgb(55,62,73) --muted=rgb(80,87,100) --warn=rgb(117,72,5)
@@ -62,60 +62,60 @@ colours --accent=rgb(48,76,174) --button-face=rgb(237,241,247) --ink=rgb(15,25,4
 presses "Get new code"
 picture 04.png
 # dialog "Add a computer"
-h2 "Add a computer" 122x20 at 16,449 16/600 --ink
+h2 "Add a computer" 122x20 at 16,440 16/600 --ink
 button .icon-action "Close" 44x44 right 214 y+4 15/500 --ink-soft r7
 p "Do this on the computer where agents should work." 380x20 below 16 x16 15/400 --ink
 link "Install Factory" 94x19 below 16 x48 15/400 --accent
 span "Run this command to connect it" 214x19 below 17 x48 15/400 --ink
-code "factory worker join https://factory.test:44735" (Command) 280x40 below 15 x60 15/400 --ink
+code "factory worker join https://factory.test:40937" (Command) 280x40 below 15 x60 15/400 --ink
 button .icon-action "Copy command" 44x44 right 8 15/500 --ink-soft r7
-p .join-note "On a Mac, add . Agents can then change everything your account can." 348x36 below 4 x48 15/400 --muted
-code "--no-sandbox" 107x20 over x150 y-9 15/400 --muted
-span "Enter this code when it asks" 190x19 below 33 x48 15/400 --ink
+p .join-note "On a Mac, add . Agents can then change everything your account can." 348x37 below 12 x48 14/400 --muted
+code "--no-sandbox" 99x18 over x147 y-8 14/400 --muted
+span "Enter this code when it asks" 190x19 below 34 x48 15/400 --ink
 code "[one-time code]" (Code) 280x20 below 25 x60 15/400 --ink
 button .icon-action "Copy code" 44x44 right 8 15/500 --ink-soft r7
 span "Waiting for the computer…" 170x18 below 20 x16 14/400 --ink
-span .muted "Valid for 15 minutes" 130x18 right 80 15/400 --muted
+span .muted "Valid for 15 minutes" 124x18 right 86 14/400 --muted
 colours --accent=rgb(48,76,174) --ink=rgb(15,25,41) --ink-soft=rgb(55,62,73) --muted=rgb(80,87,100)
 
 ## I press "Copy command"
 presses "Copy command"
 picture 05.png
 # dialog "Add a computer"
-h2 "Add a computer" 122x20 at 16,449 16/600 --ink
+h2 "Add a computer" 122x20 at 16,440 16/600 --ink
 button .icon-action "Close" 44x44 right 214 y+4 15/500 --ink-soft r7
 p "Do this on the computer where agents should work." 380x20 below 16 x16 15/400 --ink
 link "Install Factory" 94x19 below 16 x48 15/400 --accent
 span "Run this command to connect it" 214x19 below 17 x48 15/400 --ink
-code "factory worker join https://factory.test:44735" (Command) 280x40 below 15 x60 15/400 --ink
+code "factory worker join https://factory.test:40937" (Command) 280x40 below 15 x60 15/400 --ink
 button .icon-action "Copied" 44x44 right 8 15/500 --ink-soft on --raised-hover r7
-p .join-note "On a Mac, add . Agents can then change everything your account can." 348x36 below 4 x48 15/400 --muted
-code "--no-sandbox" 107x20 over x150 y-9 15/400 --muted
-span "Enter this code when it asks" 190x19 below 33 x48 15/400 --ink
+p .join-note "On a Mac, add . Agents can then change everything your account can." 348x37 below 12 x48 14/400 --muted
+code "--no-sandbox" 99x18 over x147 y-8 14/400 --muted
+span "Enter this code when it asks" 190x19 below 34 x48 15/400 --ink
 code "[one-time code]" (Code) 280x20 below 25 x60 15/400 --ink
 button .icon-action "Copy code" 44x44 right 8 15/500 --ink-soft r7
 span "Waiting for the computer…" 170x18 below 20 x16 14/400 --ink
-span .muted "Valid for 15 minutes" 130x18 right 80 15/400 --muted
+span .muted "Valid for 15 minutes" 124x18 right 86 14/400 --muted
 colours --accent=rgb(48,76,174) --ink=rgb(15,25,41) --ink-soft=rgb(55,62,73) --muted=rgb(80,87,100) --raised-hover=rgb(235,240,248)
 
 ## I press "Copy code"
 presses "Copy code"
 picture 06.png
 # dialog "Add a computer"
-h2 "Add a computer" 122x20 at 16,449 16/600 --ink
+h2 "Add a computer" 122x20 at 16,440 16/600 --ink
 button .icon-action "Close" 44x44 right 214 y+4 15/500 --ink-soft r7
 p "Do this on the computer where agents should work." 380x20 below 16 x16 15/400 --ink
 link "Install Factory" 94x19 below 16 x48 15/400 --accent
 span "Run this command to connect it" 214x19 below 17 x48 15/400 --ink
-code "factory worker join https://factory.test:44735" (Command) 280x40 below 15 x60 15/400 --ink
+code "factory worker join https://factory.test:40937" (Command) 280x40 below 15 x60 15/400 --ink
 button .icon-action "Copy command" 44x44 right 8 15/500 --ink-soft r7
-p .join-note "On a Mac, add . Agents can then change everything your account can." 348x36 below 4 x48 15/400 --muted
-code "--no-sandbox" 107x20 over x150 y-9 15/400 --muted
-span "Enter this code when it asks" 190x19 below 33 x48 15/400 --ink
+p .join-note "On a Mac, add . Agents can then change everything your account can." 348x37 below 12 x48 14/400 --muted
+code "--no-sandbox" 99x18 over x147 y-8 14/400 --muted
+span "Enter this code when it asks" 190x19 below 34 x48 15/400 --ink
 code "[one-time code]" (Code) 280x20 below 25 x60 15/400 --ink
 button .icon-action "Copied" 44x44 right 8 15/500 --ink-soft on --raised-hover r7
 span "Waiting for the computer…" 170x18 below 20 x16 14/400 --ink
-span .muted "Valid for 15 minutes" 130x18 right 80 15/400 --muted
+span .muted "Valid for 15 minutes" 124x18 right 86 14/400 --muted
 colours --accent=rgb(48,76,174) --ink=rgb(15,25,41) --ink-soft=rgb(55,62,73) --muted=rgb(80,87,100) --raised-hover=rgb(235,240,248)
 
 ## I use the new code on "mac-mini"
