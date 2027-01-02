@@ -22,7 +22,7 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 
 Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. There is no command or route to move a folder notebook here yet.
 
-- **Names:** The name is a slug of the title and a random suffix, such as `garden-k3wq9z`. If a Worker reports a folder with the same name, the database notebook wins and **Settings** > **Code** > **Projects folder** asks to rename the folder.
+- **Names:** The name is a slug of the title and a random suffix, such as `garden-k3wq7z`. A clash with a folder on a Worker is unlikely, but possible. Then the database notebook wins and **Settings** > **Code** > **Projects folder** asks to rename the folder. Factory sets up no Git in a folder with such a name.
 - **File store:** Pictures and source uploads live in the Controller's [file store](server-storage.md#files). If unavailable, text still opens and saves; file operations return `503 file_unavailable`.
 - **Uploads and cleanup:** Send all chunks of one upload to the same API process (a restart requires re-uploading). Unfinished or deleted files are purged daily after 7 days (`NoteFileKeep`), except pictures referenced by any saved version.
 - **Backup order:** Back up PostgreSQL first, then the file store within 7 days.

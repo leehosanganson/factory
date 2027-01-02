@@ -215,6 +215,19 @@ func TestAFolderWithTheNameOfADatabaseNotebook(t *testing.T) {
 		t.Errorf("folders = %s", folders)
 	}
 	assertError(t, w.ask(adminAsks, "POST", "/v1/folder/projects/new", `{"name":"`+name+`"}`), http.StatusConflict, "folder_state")
+	// A folder without Git has the button that runs "git init" in it. Not with this name, and not when that is unknown.
+	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
+		{Name: name, State: string(projectsfolder.StateNeedsSetup)}, {Name: "site", State: string(projectsfolder.StateNeedsSetup)},
+	}})
+	folders = w.must(adminAsks, "GET", "/v1/folder/projects", "").Body.String()
+	if !strings.Contains(folders, `"name":"`+name+`","versioned":false,"state":"rename"`) || !strings.Contains(folders, `"name":"site","versioned":false,"state":"needs_version_control"`) {
+		t.Errorf("folders without Git = %s", folders)
+	}
+	assertError(t, w.ask(adminAsks, "POST", "/v1/folder/projects/"+name+"/setup", `{}`), http.StatusConflict, "folder_state")
+	if len(w.handler.folders.actions) != 0 {
+		t.Errorf("queued %+v", w.handler.folders.actions)
+	}
+	w.must(adminAsks, "POST", "/v1/folder/projects/site/setup", `{}`)
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
 		{Name: "old-garden", State: "ready", Versioned: true, Kind: projectsfolder.NotebookKind, Title: "An older garden"},
 	}})
