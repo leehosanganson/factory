@@ -8,7 +8,7 @@ A ticket (`Thread`) holds work, an owner, an agent, a [discussion](comments.md) 
 | --- | --- |
 | `todo` | No run yet, or a person has the current step |
 | `in_progress` | A run is queued or running |
-| `needs_answer` | An agent asked a question |
+| `needs_answer` | Open question of an [agent](../reference/agent-results.md#report-about-the-turn) or Factory |
 | `need_attention` | A run was interrupted and an operator must check it |
 | `done` | The last run ended; `completed_at` says whether the ticket itself is complete |
 

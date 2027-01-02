@@ -312,7 +312,7 @@ func TestSandboxedCheckIgnoresReturnedFilesAndState(t *testing.T) {
 		}
 		prompt = spec.Prompt
 		result := succeeded("fine")
-		result.files, result.state = map[string]string{"planted.txt": "planted"}, map[string]string{"planted": "x"}
+		result.files, result.state = map[string]string{"planted.txt": "planted"}, map[string]string{"planted": "x", "hand-in/notes/a.md": "planted", "hand-in/report.json": finishedReport}
 		return result.write(t, out)
 	})
 	agent := testAgent(executor)
@@ -326,6 +326,22 @@ func TestSandboxedCheckIgnoresReturnedFilesAndState(t *testing.T) {
 	}
 	if left, err := os.ReadDir(stateDir); err != nil || len(left) != 0 {
 		t.Errorf("state came back: %v, %v", left, err)
+	}
+	// With a folder for its report, that one file comes back and nothing else.
+	folder := prepareHandIn(remoteWorkerClaim{HandInReport: true, Review: &restjobs.StepReview{}}, stateDir, true)
+	if _, _, err := agent.runAttempt(t.Context(), sandboxTestJob, 1, harness.Task{WorkDir: worktree, StateDir: stateDir, HandInDir: folder.dir(), Prompt: "check", ReplyLimit: 100}, nil, outputDir); err != nil {
+		t.Fatal(err)
+	}
+	if folder.turnReport(plainText) == nil {
+		t.Error("the report did not come back")
+	}
+	if err := filepath.WalkDir(stateDir, func(name string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && entry.Name() != "report.json" {
+			t.Errorf("state came back: %s", name)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if !strings.Contains(prompt, `- "a \"link\"" (`) {
 		t.Errorf("the prompt does not name the link: %q", prompt)

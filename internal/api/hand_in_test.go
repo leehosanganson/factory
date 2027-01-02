@@ -97,7 +97,7 @@ func (test *handInTest) restart() {
 		People:          []Person{{ID: "alice", Name: "Writer", Role: "submitter", Enabled: true}, {ID: "bob", Role: "submitter", Enabled: true}, {ID: "admin", Role: "operator", Enabled: true}},
 		RemoteWorkerAPI: &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: test.store},
 	}
-	h, err := New(test.store, newPrincipalTestHandler(test.T, test.store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}).key, config)
+	h, err := New(test.store, newPrincipalTestHandler(test.T, test.store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true}).key, config)
 	if err != nil {
 		test.Fatal(err)
 	}

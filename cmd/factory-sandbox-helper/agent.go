@@ -330,6 +330,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		if runErr == nil {
 			out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
 			out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+			out.addReport(r.state)
 		}
 		return out.write(resultDir)
 	}
@@ -348,6 +349,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		default:
 			out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
 			out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+			out.addReport(r.state)
 		}
 		out.status.Usage = task.Usage.Report()
 		return out.write(resultDir)
@@ -1152,7 +1154,7 @@ var handInKinds = []string{"notes", "tickets"}
 // maxHandInEntries is far more than the Worker names, and keeps a folder full of files from costing the state.
 const maxHandInEntries = 200
 
-// handIn reads the tasks, notes and tickets that the agent left. They are for people and not for its next run, so a secret
+// handIn reads the report, tasks, notes and tickets that the agent left. They are for people and not for its next run, so a secret
 // in one is taken out instead of withholding the file. Nothing else leaves the folder but names, for the person to see
 // what was refused: a link, also a hard one, is an empty file under HandInLinks, a folder or special file in notes or
 // tickets is a folder, and what is outside them is an empty file.
@@ -1181,6 +1183,10 @@ func (r *result) handIn(root *os.Root) []resultFile {
 		return entries[:min(len(entries), maxHandInEntries)]
 	}
 	for _, entry := range list(sandbox.HandInDir) {
+		if entry.Name() == sandbox.HandInReport {
+			files = append(files, r.report(root)...)
+			continue
+		}
 		if entry.Name() == "tasks.md" {
 			data, link := readHandInFile(root, sandbox.HandInDir+"/tasks.md")
 			if link {
@@ -1208,6 +1214,36 @@ func (r *result) handIn(root *os.Root) []resultFile {
 		}
 	}
 	return files
+}
+
+// report is the agent's report on its turn, cleaned field by field, because an escape in its JSON can hide a secret.
+// One that is not in its exact form does not leave the sandbox.
+func (r *result) report(root *os.Root) []resultFile {
+	data, link := readHandInFile(root, sandbox.HandInDir+"/"+sandbox.HandInReport)
+	report := restjobs.ParseAgentReport(data, r.secrets.redact)
+	if link || report == nil {
+		return nil
+	}
+	data, err := json.Marshal(report)
+	if err != nil || r.holdsSecret(data) {
+		return nil
+	}
+	return []resultFile{{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + sandbox.HandInReport, data: data}}
+}
+
+// addReport adds the report of a run that returns nothing else of its state.
+func (r *result) addReport(state string) {
+	root, err := os.OpenRoot(state)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	if info, err := root.Lstat(sandbox.HandInDir); err != nil || !info.IsDir() {
+		return
+	}
+	if files := r.report(root); r.budget.take(files, sandbox.ResultLimits()) {
+		r.files = append(r.files, files...)
+	}
 }
 
 // Binary hand-ins get only the space left after state and proof. Never redact

@@ -43,7 +43,7 @@ func TestTicketNotebookResult(t *testing.T) {
 			for range 2 {
 				var prompt string
 				runner := scriptAgent{prompt: &prompt, script: test.check + `; mkdir -p pages; echo checker > pages/welcome.md; echo checked`}
-				reply, _, err := runProjectReply(t.Context(), cfg, &remoteWorkerClient{}, claim, runner)
+				reply, _, _, err := runProjectReply(t.Context(), cfg, &remoteWorkerClient{}, claim, runner)
 				if missing {
 					if err == nil || prompt != "" {
 						t.Fatal("checked the wrong notes")

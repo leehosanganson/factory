@@ -298,7 +298,7 @@ func (a handInAgent) Run(_ context.Context, task harness.Task) (harness.Reply, e
 	if !a.wants {
 		return harness.Reply{Text: "Pass."}, nil
 	}
-	for name, text := range map[string]string{"tickets/beds.md": "Dig the beds\n\nTwo beds.", "notes/soil.md": "Soil\n\nClay.", "evidence/beds.png": "\x89PNG\r\n\x1a\n"} {
+	for name, text := range map[string]string{"tickets/beds.md": "Dig the beds\n\nTwo beds.", "notes/soil.md": "Soil\n\nClay.", "evidence/beds.png": "\x89PNG\r\n\x1a\n", "report.json": finishedReport} {
 		if err := os.WriteFile(filepath.Join(task.HandInDir, name), []byte(text), 0o600); err != nil {
 			return harness.Reply{}, err
 		}
@@ -340,6 +340,9 @@ func TestPostgresWorkingNotesHandIn(t *testing.T) {
 	now, err := s.Get(thread.Jobs[0].ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if now.Verification.Report == nil || now.Verification.Report.Result != "The links work." {
+		t.Errorf("report = %+v", now.Verification.Report)
 	}
 	answer := now.Verification.Reply
 	for _, want := range []string{"[Dig the beds](#asset/", "[Soil](#asset/"} {

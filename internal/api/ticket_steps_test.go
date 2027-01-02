@@ -397,7 +397,10 @@ func TestPostgresTicketStepResume(t *testing.T) {
 				if waiting == "tester" {
 					must(s.FinishRemoteAttempt(claim("builder", "first"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
 				}
-				must(s.FinishRemoteAttempt(claim(waiting, "ask"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Which title?"}}))
+				asked := claim(waiting, "ask")
+				if res := remoteRequest(h, "/v1/worker/attempts/"+asked.JobID+"/finish", reportBody(asked, "succeeded", "", askingReport), remoteTestSecret); res.Code != http.StatusOK {
+					t.Fatalf("ask: %d %s", res.Code, res.Body)
+				}
 				post := func(path, body, key string) *httptest.ResponseRecorder {
 					return keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/"+path, body, namedPrincipalToken("alice"), key)
 				}

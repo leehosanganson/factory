@@ -81,7 +81,7 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 	folderResult := h.folderResultFor(job)
 	if job.Verification != nil {
 		evidence := *job.Verification
-		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Reply, evidence.ReplyTruncated, evidence.Report = "", false, nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		evidence.Notes, evidence.NotesLeftOut = nil, nil
 		// What a check printed goes with the changed lines.

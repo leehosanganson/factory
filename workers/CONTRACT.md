@@ -20,7 +20,7 @@ This page describes `factory worker remote`, which all Workers in this folder ru
 5. **Say what it is about to publish.** Before it sends a commit to GitHub or GitLab, it tells the server which one. After a crash, the server can then look for that commit instead of sending it twice.
 6. **Finish once.** It sends the result with the outcome, up to 16 checks and what the agent could not do. When the answer is lost, it sends exactly the same result again. It says "canceled" only after someone asked for that.
 7. **Keep secrets out.** Keys, tokens and its own secret do not go into results or logs.
-8. **Refuse what it does not understand.** Unknown reply fields are errors. Send `tasks.md` only when the [claim](../docs/reference/worker-protocol.md#assignment) returns `hand_in_tasks: true`.
+8. **Refuse what it does not understand.** Unknown reply fields are errors. Send `tasks.md` only when the [claim](../docs/reference/worker-protocol.md#assignment) returns `hand_in_tasks: true`, and `evidence.report` only when it returns `hand_in_report: true`.
 
 A Worker that sends `Factory-No-Publish: 1` can take a run with `job.request.no_publish: true`. It can answer, ask questions and return files. It reports changed files but sends no provider intent, publication, project branch or automatic download. On a connected project there is no GitHub token. Fetch with the attempt's checkout endpoint before starting the agent. See the [Worker reference](../docs/reference/worker.md#runs-without-publication).
 

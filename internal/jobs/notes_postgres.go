@@ -160,6 +160,13 @@ func (s *PostgresStore) inNotebook(ctx context.Context, notebook string, options
 		return err
 	}
 	defer tx.Rollback()
+	// A first edit updates import_undoable. Take the same locks as undo in
+	// the same order, so a claim waiting for SHARE cannot split them.
+	if !options.ReadOnly {
+		if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_notebook_homes IN ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
+	}
 	var found int
 	err = tx.QueryRowContext(ctx, `SELECT 1 FROM factory_notebook_homes WHERE notebook=$1 AND home='database'`+more, notebook).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {

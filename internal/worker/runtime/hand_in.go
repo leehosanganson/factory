@@ -14,12 +14,13 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
-// A hand-in is the folder where an agent leaves pull request text, tasks, notes and tickets. It is in the agent's own state folder, which
+// A hand-in is the folder where an agent leaves the report on its turn, pull request text, tasks, notes and tickets. It is in the agent's own state folder, which
 // every agent can write to: with no sandbox, in the host sandbox, and in the Docker sandbox, whose helper sends the
 // state back. Proof and private files travel separately from notes and tickets.
 type handInFolder struct {
@@ -30,6 +31,8 @@ type handInFolder struct {
 	seen                                            string
 	notesAndTickets, publish, comment, files, tasks bool
 	unreported                                      bool
+	// report asks for the agent's report on its turn. A check hands in only that.
+	report, check bool
 	// criteria is how the agent was told to report on the success criteria, if it was.
 	criteria restjobs.ReportFormat
 }
@@ -40,10 +43,11 @@ var handInKinds = map[string]string{"notes": restjobs.HandInNote, "tickets": res
 // then the agent is not told of any.
 func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *handInFolder {
 	publish := claim.Publication != nil && claim.Publication.Provider != ""
-	if !claim.HandIn && !publish {
+	report := claim.HandInReport && !claim.Job.Request.Reply
+	if !claim.HandIn && !publish && !report {
 		return nil
 	}
-	folder := &handInFolder{tasks: claim.HandInTasks, files: claim.ReturnFiles, comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	folder := &handInFolder{report: report, check: claim.Review != nil, tasks: claim.HandInTasks, files: claim.ReturnFiles, comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
 	_, folder.criteria = restjobs.CriteriaInstructions(claim.AgentPrompt)
 	if sandboxed {
 		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
@@ -101,14 +105,18 @@ func (f *handInFolder) remove() error {
 		return nil
 	}
 	return f.open(func(root *os.Root) error {
-		_ = fs.WalkDir(root.FS(), f.name, func(name string, entry fs.DirEntry, err error) error {
-			if entry != nil && entry.IsDir() {
-				_ = root.Chmod(name, 0o700)
-			}
-			return nil
-		})
-		return root.RemoveAll(f.name)
+		return removeLocked(root, f.name)
 	})
+}
+
+func removeLocked(root *os.Root, name string) error {
+	_ = fs.WalkDir(root.FS(), name, func(name string, entry fs.DirEntry, err error) error {
+		if entry != nil && entry.IsDir() {
+			_ = root.Chmod(name, 0o700)
+		}
+		return nil
+	})
+	return root.RemoveAll(name)
 }
 
 // drop removes the folder at the end of a run.
@@ -134,6 +142,64 @@ func (f *handInFolder) pullRequest(redact func(string) string) string {
 		return nil
 	})
 	return text
+}
+
+// turnReport returns the agent's report on its turn, or nil for one that is missing or not in its exact form.
+func (f *handInFolder) turnReport(redact func(string) string) *restjobs.AgentReport {
+	if f == nil || !f.report {
+		return nil
+	}
+	var report *restjobs.AgentReport
+	_ = f.open(func(root *os.Root) error {
+		if info, err := root.Lstat(f.name); err != nil || !info.IsDir() {
+			return nil
+		}
+		_ = root.Chmod(f.name, 0o700)
+		if text, refused := readHandInFile(root, path.Join(f.name, sandbox.HandInReport), true); refused == "" {
+			report = restjobs.ParseAgentReport([]byte(text), func(text string) string { return redact(workflow.TerminalSafeText(text)) })
+		}
+		return nil
+	})
+	return report
+}
+
+// dropTurnReport removes the report of an earlier turn, which says nothing about the next one, also from a folder that
+// the agent locked.
+func dropTurnReport(task harness.Task) error {
+	name, err := filepath.Rel(task.StateDir, task.HandInDir)
+	if task.HandInDir == "" || err != nil {
+		return nil
+	}
+	root, err := os.OpenRoot(task.StateDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	name = filepath.ToSlash(name)
+	info, err := root.Lstat(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err != nil || !info.IsDir() {
+		// Nothing is read from what is not a folder.
+		return nil
+	}
+	_ = root.Chmod(name, 0o700)
+	return removeLocked(root, path.Join(name, sandbox.HandInReport))
+}
+
+// reportPrompt names the form of a report. Its limits are those of restjobs.ParseAgentReport.
+func (f *handInFolder) reportPrompt() string {
+	text := "At the end of your turn, write one JSON object to " + f.seen + "/" + sandbox.HandInReport + " that says where the work stands. It approves and completes nothing. " +
+		"Use plain text and only these fields. Factory ignores a report with another field or over a limit, in characters:\n" +
+		"- `state`: `finished`, `partial` (something is left) or `needs_you` (only a person can unblock you).\n" +
+		"- `result` (240): what exists now. `left` (160): what is left or what you could not check; always with `partial`. `details` (4000): optional.\n" +
+		"- Only with `needs_you`: `blocker` (160), `tried` (160), `need` (120, the question to the person), and optional `steps` (240), `choices` (2 to 5 different `{\"label\": 60, \"meaning\": 160}`) and `pick` (the number of the choice you prefer). `result` is optional if you could not start. The ticket then waits for the answer.\n" +
+		"- If you cannot find something that the work needs, name it in `left` or ask with `needs_you`. Do not make it up.\n"
+	if f.check {
+		text += "- Ask with `needs_you` only if a person must decide before you can check. Otherwise your answer is the check's report, as described below.\n"
+	}
+	return text + "\n"
 }
 
 // read returns what the agent left, or nil when it left nothing. Only tasks.md and regular files directly in notes and tickets have
@@ -173,7 +239,7 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 			name := entry.Name()
 			kind, known := handInKinds[name]
 			switch {
-			case name == sandbox.PullRequestFile || name == "evidence" || f.files && (name == "files" || name == ".withheld"):
+			case name == sandbox.PullRequestFile || name == sandbox.HandInReport || name == "evidence" || f.files && (name == "files" || name == ".withheld"):
 				continue
 			case name == "tasks.md":
 				if f.tasks {
@@ -241,7 +307,7 @@ func readHandInDir(root *os.Root, name string) ([]fs.DirEntry, error) {
 // readText returns the text of a file as people may see it: without secrets, and without a report on the success
 // criteria. Only a file with such a report is cleaned of terminal codes; every other file stays as the agent wrote it.
 func (f *handInFolder) readText(root *os.Root, name string, redact func(string) string) (string, restjobs.HandInRefusal) {
-	text, refused := readHandInFile(root, name)
+	text, refused := readHandInFile(root, name, false)
 	if refused != "" {
 		return "", refused
 	}
@@ -253,8 +319,8 @@ func (f *handInFolder) readText(root *os.Root, name string, redact func(string) 
 }
 
 // readHandInFile returns the text of a file, or why it is refused. The checks are on the opened file, so nothing that
-// changes the folder meanwhile gets around them.
-func readHandInFile(root *os.Root, name string) (text string, refused restjobs.HandInRefusal) {
+// changes the folder meanwhile gets around them. Only the agent's report may be something else than Markdown.
+func readHandInFile(root *os.Root, name string, report bool) (text string, refused restjobs.HandInRefusal) {
 	info, err := root.Lstat(name)
 	switch {
 	case err != nil:
@@ -263,7 +329,7 @@ func readHandInFile(root *os.Root, name string) (text string, refused restjobs.H
 		return "", restjobs.HandInLink
 	case !info.Mode().IsRegular():
 		return "", restjobs.HandInNotFile
-	case !strings.EqualFold(path.Ext(name), ".md"):
+	case !strings.EqualFold(path.Ext(name), ".md") && !report:
 		return "", restjobs.HandInMisplaced
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -300,8 +366,11 @@ func (f *handInFolder) prompt(notebook bool) string {
 	if f.publish {
 		text = "If this project has pull request rules (check CONTRIBUTING and the pull request template), write the title on the first line and the description below it in " + f.seen + "/" + sandbox.PullRequestFile + ". Use {number} for the request's own number. Follow CONTRIBUTING's evidence table: one row per requirement, how tried, what was seen, result and lasting test or why none. Name gaps. Do not claim tests you did not run.\n\n"
 	}
-	if !f.comment {
+	if !f.comment && !f.check && (f.notesAndTickets || f.publish) {
 		text += "For proof, put sample-data images or clips in " + f.seen + "/evidence/. In report table rows use ![caption](evidence/name.png) or [Video: caption](evidence/name.webm).\n\n"
+	}
+	if f.report {
+		text += f.reportPrompt()
 	}
 	if !f.notesAndTickets {
 		return text
