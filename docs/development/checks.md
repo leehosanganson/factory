@@ -54,7 +54,7 @@ A pull request, also a draft, runs the tests its files can affect and publishes 
 
 [`classify-ci-changes.sh`](../../.github/workflows/classify-ci-changes.sh) holds the list. `main` runs everything after a merge, then publishes the `dev` images. Runs go one at a time; only the newest waiting one stays. Do not wait for it.
 
-**Changed browser tests, five times** runs each browser test you add or change five times on a slowed page and stops at the first failure. It leaves out journeys, sign-in tests and picture tests. To repeat it in `frontend/` after `make build`:
+**Changed browser tests, five times** runs each browser test you add or change five times on a slowed page and stops at the first failure. Journeys, sign-in and picture tests are left out. To repeat it in `frontend/` after `make build`:
 
 ```sh
 node e2e/changed-tests.mjs origin/main
@@ -90,6 +90,6 @@ Each lists old exceptions; do not add to them. Explain a new link between parts 
 | Command, with Nix | Shows |
 | --- | --- |
 | `make code-users NAME=followupStep` | Its callers, then calls that only a text search found |
-| `make code-impact` | The users and tests of each function and type your branch changes |
+| `make code-impact` | For each function and type your branch changes: its users, and how many tests |
 
 [Graphify](https://github.com/Graphify-Labs/graphify) makes the map in `bin/code-map`, without AI, again after each change (20 seconds). For a name in several places, use `FILE:NAME`. `code-impact` misses calls through a Go interface; `code-users` finds them. Never run `graphify install`: it edits agent instructions and adds hooks.

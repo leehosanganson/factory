@@ -6,12 +6,19 @@ def place: "\(.label)  \(.source_file):\(line)";
 def few($max): if length > $max then .[:$max] + ["and \(length - $max) more"] else . end;
 def by(f): group_by(f) | map({key: (.[0] | f), value: .}) | from_entries;
 
-(reduce ($diff | split("\n")[]) as $row ({file: null, ranges: []};
-  if $row | startswith("+++ ") then .file = ($row[4:] | ltrimstr("b/"))
+# A web component holds smaller functions, so a changed line also counts for the outer one, which Git names after the "@@".
+def outer: capture("(function|const|class) +(?<name>\\w+)").name // null;
+
+(reduce ($diff | split("\n")[]) as $row ({file: "", header: false, ranges: []};
+  if $row | startswith("diff --git ") then .header = true
+  elif .header and ($row | startswith("+++ ")) then .file = ($row[4:] | rtrimstr("\t") | ltrimstr("b/"))
   elif $row | startswith("@@ ") then
-    ($row | capture("\\+(?<start>\\d+)(,(?<count>\\d+))?")) as $at
+    ($row | capture("\\+(?<start>\\d+)(,(?<count>\\d+))? @@ ?(?<text>.*)")) as $at
     | ($at.start | tonumber) as $start
-    | .ranges += [{file: (.file // ""), start: $start, end: ($start + ([($at.count // "1" | tonumber), 1] | max) - 1)}]
+    | .header = false
+    | .ranges += [{file, start: $start, end: ($start + ([($at.count // "1" | tonumber), 1] | max) - 1),
+        outer: (if .file | test("\\.[jt]sx?$") then ([$at.text | outer] | first) else null end)}]
+  elif $row | test("^\\+(export|function|const|class|type|interface|//|/\\*)") then .ranges[-1].outer = null
   else . end) | .ranges | by(.file)) as $ranges
 | (.nodes | map({key: .id, value: .}) | from_entries) as $nodes
 | ([.links[]
@@ -24,7 +31,8 @@ def by(f): group_by(f) | map({key: (.[0] | f), value: .}) | from_entries;
 | map(sort_by(line) | . as $inside | $ranges[.[0].source_file] as $changed
     | range(length) as $i | $inside[$i] | line as $start
     | (first($inside[$i + 1:][] | line | select(. > $start)) // infinite) as $next
-    | select(any($changed[]; .start < $next and .end >= $start)))
+    | (.label | gsub("\\W"; "")) as $name
+    | select(any($changed[]; (.start < $next and .end >= $start) or .outer == $name)))
 | map(select(.label != (.source_file | split("/") | last)))
 | map(. as $node | users as $all | ($all | in_code) as $near | ($near | map(.id)) as $known
     | ([$near[] | users[]] | in_code | unique_by(.id) | map(select(.id | . != $node.id and (IN($known[]) | not)))) as $far
