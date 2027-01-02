@@ -100,7 +100,7 @@ If the Worker stops with `remote Worker Controller rejected request`, check its 
 
 ## This Linux computer
 
-Agents then run directly on the computer of your [Docker server](../features/start.md#docker), where they can use the programs you installed. Follow the steps in [Run agents on this Linux computer](../features/docker-compose.md#run-agents-on-this-linux-computer). They switch the server over and end with `factory worker install [--compose-dir <folder>]`. Build the program with `make build` for now.
+Agents then run directly on the computer of your [Docker server](../features/start.md#docker), where they can use the programs you installed. Follow the steps in [Run agents on the Docker server](docker-host-worker.md). They switch the server over and end with `factory worker install [--compose-dir <folder>]`. Build the program with `make build` for now.
 
 The command checks which agents are on PATH, not whether you are signed in. It runs Claude Code, Codex, OpenCode and Pi in the host sandbox by default. Gemini CLI is skipped there. Only `--no-sandbox` includes Gemini and lets agents read and change everything your account can. The installer never copies an agent login.
 
