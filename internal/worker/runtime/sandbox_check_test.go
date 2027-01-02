@@ -114,7 +114,8 @@ func TestTicketStepsNeedASandboxImageThatCanCheck(t *testing.T) {
 func TestTicketStepsAreTheSameInTheSandbox(t *testing.T) {
 	// What the checker sees, and then all it can do to it.
 	const check = `
-seen="$(git status --porcelain | sort) / $(git diff HEAD -- page.txt | grep '^[-+][a-z]') / $(git show HEAD:gone.txt) / $(cat page.txt new.txt build.log) $(ls -A | grep -v '^.git$' | tr '\n' ' ')$(test -x run.sh && echo runs)"
+seen="$(git status --porcelain | sort) / $(git diff HEAD -- page.txt | grep '^[-+][a-z]') / $(git show HEAD:gone.txt) / $(cat page.txt new.txt) $(ls -A | grep -v '^.git$' | tr '\n' ' ')$(test -x run.sh && echo runs)"
+case "$prompt" in *"tells Git to ignore"*) seen="$seen told" ;; esac
 echo tampered > page.txt; echo planted > planted.txt; rm new.txt; mkdir locked; echo x > locked/x; chmod 500 locked
 git add --all; git -c user.name=A -c user.email=a@example.invalid commit -qm tampered
 say "$seen"`
@@ -131,6 +132,7 @@ say "$seen"`
 			p.inSandbox()
 			say = claudeReply
 		}
+		var reported []string
 		step := func(position int, script string, review *restjobs.StepReview) string {
 			t.Helper()
 			before := p.state()
@@ -143,12 +145,29 @@ say "$seen"`
 				if p.state() != before || finished.Publication != nil || finished.HandIn != nil || len(finished.Evidence.Changes) != 0 {
 					t.Errorf("%s: the check changed the work or returned more than words: %+v", mode, finished)
 				}
+			} else {
+				reported = nil
+				for _, change := range finished.Evidence.Changes {
+					reported = append(reported, change.Path)
+				}
 			}
-			return strings.ReplaceAll(strings.TrimSpace(finished.Evidence.Reply), "\n", "~")
+			reply := strings.ReplaceAll(strings.TrimSpace(finished.Evidence.Reply), "\n", "~")
+			if review != nil {
+				var saw []string
+				status, _, _ := strings.Cut(reply, " / ")
+				for _, line := range strings.Split(status, "~") {
+					saw = append(saw, line[strings.LastIndex(line, " ")+1:])
+				}
+				slices.Sort(saw)
+				if !slices.Equal(saw, reported) {
+					t.Errorf("%s: the check saw changes in %q, and the person in %q", mode, saw, reported)
+				}
+			}
+			return reply
 		}
 		built := &restjobs.StepReview{Files: true}
 		step(1, "echo built > page.txt; echo new > new.txt; echo log > build.log; git add --force build.log; echo noise > noise.log; rm gone.txt; chmod 755 run.sh; say done", nil)
-		// An ignored file that is in the ticket's own folder, but that no build returned.
+		// An ignored file in the ticket's own folder. Neither it nor build.log, which the agent added to Git, reaches the person.
 		mustWrite(t, filepath.Join(p.base, "threads", stepTicket, "worktree", ".env"), "private", 0o600)
 		answers[mode] = append(answers[mode], step(2, check, built))
 		step(3, `test "$(cat page.txt)" = built && test ! -e planted.txt && echo corrected > page.txt; say done`, nil)
@@ -158,7 +177,7 @@ say "$seen"`
 		t.Errorf("host    %q\nsandbox %q", answers["host"], answers["sandbox"])
 	}
 	for i, want := range []string{"+built", "+corrected"} {
-		if got := answers["sandbox"][i]; !strings.Contains(got, want) || !strings.Contains(got, "-first") || !strings.Contains(got, "/ here /") || !strings.HasSuffix(got, "/ "+want[1:]+"~new~log .gitignore build.log new.txt page.txt run.sh runs") {
+		if got := answers["sandbox"][i]; !strings.Contains(got, want) || !strings.Contains(got, "-first") || !strings.Contains(got, "/ here /") || !strings.HasSuffix(got, "/ "+want[1:]+"~new .gitignore new.txt page.txt run.sh runs told") {
 			t.Errorf("check %d saw %q", i+1, got)
 		}
 	}
@@ -183,6 +202,7 @@ func TestSandboxedCheckOfAPublishedCommit(t *testing.T) {
 	claim := stepClaim(2, &restjobs.StepReview{Commit: sha, Branch: branch})
 	claim.GitHubProject = &project
 	finished := p.run(claudeReply+`case "$prompt" in *"exactly the files of commit `+sha+`"*) named=yes ;; esac
+case "$prompt" in *"tells Git to ignore"*) named=wrong ;; esac
 say "$named $(git status --porcelain)$(cat page.txt) $(ls -d `+filepath.Dir(p.base)+`/reply-source-* | wc -l | tr -d ' ')"`, claim)
 	// The fetched files are where the next start finds them, should this Worker be killed now.
 	if finished.Status != restjobs.StatusSucceeded || finished.Evidence.Reply != "yes published 1" {

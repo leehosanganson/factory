@@ -683,9 +683,6 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if err := sandbox.ApplyPatch(bundle, turn.WorkDir); err != nil {
 		return harness.Reply{}, fmt.Errorf("%w: apply sandbox changes: %w", sandbox.ErrWorkLost, err)
 	}
-	if err := rememberReturned(bundle, t.outputDir); err != nil {
-		return harness.Reply{}, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err)
-	}
 	t.checkResults = result.Checks
 	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
 }
@@ -781,25 +778,7 @@ func (a sandboxAgent) keepStopped(bundle sandbox.Bundle, result sandbox.Result, 
 		return fmt.Errorf("the attempt's lease is not confirmed: %w", err)
 	}
 	keepSandboxLogs(bundle, outputDir)
-	// First, because keeping the work is all or nothing. A name that then has no file does no harm.
-	if err := rememberReturned(bundle, outputDir); err != nil {
-		return err
-	}
 	return sandbox.KeepWork(bundle, task.WorkDir, stateDir, scratch)
-}
-
-// rememberReturned keeps which files the build returned, for the copy that an independent check gets.
-func rememberReturned(bundle sandbox.Bundle, outputDir string) error {
-	var names []string
-	for _, file := range bundle.Files {
-		if name, ok := strings.CutPrefix(file.Path, sandbox.PatchFilesDir+"/"); ok {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 || outputDir == "" {
-		return nil
-	}
-	return restworker.RememberReturned(outputDir, names)
 }
 
 func checksMatchPlan(plan []sandbox.CheckSpec, results []sandbox.CheckResult) bool {

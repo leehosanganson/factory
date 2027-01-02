@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // ReviewFiles is what an independent check in the Docker sandbox needs beside the snapshot of its project.
 type ReviewFiles struct {
 	// Files holds the earlier version of each file that the build changed, under sandbox.JobBeforeDir, the names of all
-	// changed files in sandbox.JobChangedFile, and the built files that a snapshot leaves out because Git ignores them.
+	// changed files in sandbox.JobChangedFile, and the built files that a snapshot leaves out because of ignore rules that only this
+	// computer has.
 	Files []sandbox.SourceFile
 	// Missing are the paths of the project that the check cannot see. MissingBefore are changed paths that had
 	// something before the build that it cannot see, so Git shows less than what changed.
@@ -64,22 +66,26 @@ func ListReviewFiles(ctx context.Context, project, scratch string) (ReviewFiles,
 		return none, err
 	}
 	// Git still lists a tracked file that is a folder now. That is no submodule: the files in it are the build's.
-	missing = slices.DeleteFunc(missing, func(path sandbox.Skipped) bool {
-		return path.Reason == sandbox.SkipSubmodule && slices.ContainsFunc(splitNames(added), func(name string) bool {
-			return strings.HasPrefix(name, path.Path+"/") && name != path.Path+"/"
-		})
+	addedNames, folders := splitNames(added), map[string]bool{}
+	for _, name := range addedNames {
+		for dir := path.Dir(strings.TrimSuffix(name, "/")); dir != "." && !folders[dir]; dir = path.Dir(dir) {
+			folders[dir] = true
+		}
+	}
+	missing = slices.DeleteFunc(missing, func(skipped sandbox.Skipped) bool {
+		return skipped.Reason == sandbox.SkipSubmodule && folders[skipped.Path]
 	})
 	listed := map[string]bool{}
 	for _, file := range sent {
 		listed[file.Name] = true
 	}
-	for _, path := range missing {
-		listed[path.Path] = true
+	for _, skipped := range missing {
+		listed[skipped.Path] = true
 	}
 	names := filepath.Join(scratch, "changed")
 	files := ReviewFiles{Files: []sandbox.SourceFile{{Name: sandbox.JobChangedFile, Path: names}}, Missing: missing}
 	changed := bytes.Clone(old)
-	for _, name := range splitNames(added) {
+	for _, name := range addedNames {
 		if !strings.HasSuffix(name, "/") {
 			changed = append(append(changed, name...), 0)
 		}
