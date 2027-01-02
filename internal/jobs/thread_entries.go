@@ -240,6 +240,7 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 	_, req, err := normalizeAdmission(c.Key, Request{Repository: project, Task: c.Body, Agent: c.Agent}, maxBytes)
 	if len(s.Jobs) > 0 {
 		req.line = s.Jobs[len(s.Jobs)-1].Line
+		req.NoPublish = s.Jobs[len(s.Jobs)-1].Request.NoPublish
 	}
 	return &req, "none", err
 }

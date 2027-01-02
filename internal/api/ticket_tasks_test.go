@@ -153,6 +153,9 @@ func TestTicketTaskLimit(t *testing.T) {
 func TestConnectedAgentAddsTasks(t *testing.T) {
 	w := newListWorld(t)
 	base := "/v1/threads/" + w.todo("bob", "widget", "Paint the shed") + "/tasks"
+	if r := w.asAgent(bobHere, "POST", base, `{"text":"Sand","person":"automatic"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "An agent cannot do a task yet") {
+		t.Fatalf("agent task: %d %s", r.Code, r.Body)
+	}
 	added := readTasks(t, w.asAgent(bobHere, "POST", base, `{"text":"Sand"}`), 201)
 	if by := added.Tasks[0].AddedBy; by.Kind != "agent" || by.Name != testAgent.Name || by.ID != "connected-"+testAgent.ID {
 		t.Fatal(by)

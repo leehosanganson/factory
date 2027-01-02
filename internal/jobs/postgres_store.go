@@ -562,6 +562,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if moving || database != claim.WorkingNotes {
 				return AttemptClaim{}, ErrStaleAttempt
 			}
+			if snap.Request.NoPublish && !folders.NoPublish {
+				return AttemptClaim{}, ErrNoQueuedJobs
+			}
 			if claim.WorkingNotes && (!folders.WorkingNotes || len(snap.Request.Sources) > 0 && !folders.NoteSources || snap.Request.WebResearch && !folders.NoteResearch) {
 				return AttemptClaim{}, ErrRemoteClaimConflict
 			}
@@ -679,6 +682,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
  AND ($16 OR NOT EXISTS(SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id))
+				AND ($21 OR j.request_json::jsonb->>'no_publish' IS DISTINCT FROM 'true')
 				AND ($17 OR j.request_json::jsonb->>'update_of' IS NULL)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
@@ -704,7 +708,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     AND result.provider_json::jsonb->>'provider'='github')))
                  OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions, folders.NoteSources, folders.NoteResearch).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions, folders.NoteSources, folders.NoteResearch, folders.NoPublish).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
 		}
 		return id, sequence, err
 	})
@@ -841,7 +845,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash,harness_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash, string(data)); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
 		}
-		if review.Moved {
+		if review.Moved && !snap.Request.NoPublish {
 			// Bind the review with ownership so a repeated claim cannot switch projects.
 			if err := saveRemotePolicy(ctx, tx, id, generation, review); err != nil {
 				return AttemptClaim{}, err
@@ -934,6 +938,7 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
+	NoPublish    bool
 	WorkingNotes bool
 	// NoteSources and NoteResearch say that the Worker can also give the agent the documents and web pages of a ticket
 	// whose notes are in the database.
@@ -1751,8 +1756,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	defer tx.Rollback()
 	// Match beginAttempt's job-then-ownership lock order, but do not require a
 	// live lease yet: an exact retry arrives after the first result releases it.
-	var replyJob, ticket bool
-	err = tx.QueryRowContext(ctx, `SELECT j.request_json::jsonb->>'reply' IS NOT NULL,EXISTS(SELECT FROM factory_thread_jobs t WHERE t.job_id=j.id) FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, pgIdentityOrDefault(a.WorkerID, "worker-local"), pgIdentityOrDefault(a.BootID, "boot-local")).Scan(&replyJob, &ticket)
+	var replyJob, ticket, noPublish bool
+	err = tx.QueryRowContext(ctx, `SELECT j.request_json::jsonb->>'reply' IS NOT NULL,EXISTS(SELECT FROM factory_thread_jobs t WHERE t.job_id=j.id),COALESCE(j.request_json::jsonb->>'no_publish'='true',false) FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, pgIdentityOrDefault(a.WorkerID, "worker-local"), pgIdentityOrDefault(a.BootID, "boot-local")).Scan(&replyJob, &ticket, &noPublish)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleAttempt
 	}
@@ -1774,7 +1779,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if evidence.Failure != "" && status != StatusFailed || evidence.AwaitingAnswer != nil && status != StatusSucceeded {
 		return ErrInvalidInput
 	}
-	if replyJob && (publication != nil || invalidReplyEvidence(evidence)) {
+	if noPublish && publication != nil || replyJob && (publication != nil || invalidReplyEvidence(evidence)) {
 		return ErrInvalidInput
 	}
 	// Bind the Worker's mode to the original Controller selection, even on a retry after settings changed.
@@ -1976,7 +1981,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	// Keep the original Worker evidence for retry comparison. Only the answer people read includes the list.
 	if plan != nil {
-		if err := s.assignHandInTx(ctx, tx, a.JobID, plan); err != nil {
+		if err := s.assignHandInTx(ctx, tx, a.JobID, noPublish, plan); err != nil {
 			return err
 		}
 		plan.AddList(&evidence, plan.Results)

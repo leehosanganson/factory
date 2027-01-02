@@ -104,11 +104,16 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 	}{snapshot.Thread, nil, replayed, ticketLinksDTO{Self: "/v1/threads/" + snapshot.Thread.ID}})
 }
 
+func (h *Handler) noPublishUnavailable(r *http.Request, project string) bool {
+	return h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: project}}) || h.refuseInDatabase(r.Context(), project) != nil
+}
+
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
-	Shown  *restjobs.ShownAssignment `json:"shown"`
-	Chosen *bool                     `json:"chosen"`
-	Step   *struct {
+	NoPublish json.RawMessage           `json:"no_publish"`
+	Shown     *restjobs.ShownAssignment `json:"shown"`
+	Chosen    *bool                     `json:"chosen"`
+	Step      *struct {
 		Job      string `json:"job_id"`
 		Kind     string `json:"kind"`
 		Previous string `json:"previous"`
@@ -218,6 +223,11 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
+	var noPublish bool
+	if input.NoPublish != nil && (string(input.NoPublish) == "null" || json.Unmarshal(input.NoPublish, &noPublish) != nil || noPublish && (!start || *input.Agent == "" || input.Checker != nil || input.Step != nil || input.Owner != nil)) {
+		writeError(w, 400, "invalid_request", "Use no_publish only to start one agent without a check.")
+		return
+	}
 	var review []string
 	agent := *input.Agent
 	if agent != "" && agent != restjobs.AgentAutomatic {
@@ -235,6 +245,10 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		current, err := h.viewer(r, caller).OwnThread(threadID)
 		if err != nil {
 			h.writeManagerError(w, err)
+			return
+		}
+		if noPublish && h.noPublishUnavailable(r, restjobs.ThreadRepository(current)) {
+			writeError(w, 400, "invalid_request", "Use no_publish only on a code project.")
 			return
 		}
 		if current.Thread.CompletedAt == nil {
@@ -314,7 +328,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	} else {
-		result, err = threadStore.AssignTicketAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, restjobs.AssignmentChange{Shown: input.Shown})
+		result, err = threadStore.AssignTicketAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, restjobs.AssignmentChange{Shown: input.Shown, NoPublish: noPublish})
 	}
 	switch {
 	case errors.Is(err, restjobs.ErrStepActive) && byAgent:

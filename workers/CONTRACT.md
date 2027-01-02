@@ -22,6 +22,8 @@ This page describes `factory worker remote`, which all Workers in this folder ru
 7. **Keep secrets out.** Keys, tokens and its own secret do not go into results or logs.
 8. **Refuse what it does not understand.** A reply with an unknown field is an error, not something to skip.
 
+A Worker that sends `Factory-No-Publish: 1` can take a run with `job.request.no_publish: true`. It can answer, ask questions and return files. It reports changed files but sends no provider intent, publication, project branch or automatic download. On a connected project there is no GitHub token. Fetch with the attempt's checkout endpoint before starting the agent. See the [Worker reference](../docs/features/rest-worker.md#runs-without-publication).
+
 ## What the server promises
 
 1. **One job, one Worker.** Each claim gets its own number and token. A heartbeat or result from an older claim is refused.

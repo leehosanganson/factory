@@ -19,21 +19,28 @@ const (
 var ErrStepActive = errors.New("A step is already queued or running on this ticket.")
 
 // Called under the thread lock, after replay lookup and before queue insertion.
-func checkMemberStart(ctx context.Context, tx *sql.Tx, id string) error {
-	var active bool
+func checkMemberStart(ctx context.Context, tx *sql.Tx, id string, noPublish bool) error {
+	// Ordinary follow-ups wait for the current turn. A no-publish run cannot join even a finished pair.
+	var blocked bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM factory_thread_jobs m JOIN factory_ticket_steps s ON s.job_id=m.job_id
-		JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status IN ('queued','running'))`, id).Scan(&active); err != nil {
+		JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND ($2 OR j.status IN ('queued','running')))`, id, noPublish).Scan(&blocked); err != nil {
 		return err
 	}
-	if active {
+	if blocked {
+		if noPublish {
+			return ErrInvalidTransition
+		}
 		return ErrStepActive
 	}
 	return checkStart(ctx, tx, id)
 }
 
-func (m *LocalManager) checkMemberStartLocked(t *threadRecord) error {
+func (m *LocalManager) checkMemberStartLocked(t *threadRecord, noPublish bool) error {
 	if t.paired {
+		if noPublish {
+			return ErrInvalidTransition
+		}
 		for _, id := range t.jobIDs {
 			if !m.jobs[id].snapshot.Status.Terminal() {
 				return ErrStepActive
