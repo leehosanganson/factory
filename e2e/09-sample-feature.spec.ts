@@ -107,16 +107,26 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
   expect(new Set(jobs.map((job) => job.id)).size).toBe(4);
   if (process.env.E2E_RUNTIME) writeFileSync(`${process.env.E2E_RUNTIME}/../sample-jobs`, jobs.map((job) => `${job.id}\n`).join(""));
   expect([build, firstCheck, correction, lastCheck].map((step) => step.agent)).toEqual([builder, checker, builder, checker]);
-  const requests = await (await page.request.get(`${fakeModel}/requests`)).text();
+  const modelRequests = async () => {
+    const response = await page.request.get(`${fakeModel}/requests`);
+    expect(response.ok()).toBe(true);
+    return response.text();
+  };
+  const requests = await modelRequests();
   const conversations = (JSON.parse(requests) as { model: string; messages: unknown[] }[]).map(({ model, messages }) => ({ agent: model === "scripted" ? "pi" : "claude", text: JSON.stringify(messages) })).filter(({ text }) => text.includes("Add the sample greeting"));
   const checks = conversations.filter(({ text }) => text.includes("Check the work read-only"));
   expect(new Set(checks.map(({ agent }) => agent))).toEqual(new Set([checker]));
   expect(new Set(conversations.filter((item) => !checks.includes(item)).map(({ agent }) => agent))).toEqual(new Set([builder]));
 
   // Each check tried to leave a file. The next build did not find it, and below it is in no branch.
-  const attempts = checks.flatMap(({ text }) => (JSON.parse(text) as { content: { type: string; id: string; input: unknown }[] | string }[]).flatMap(({ content }) => typeof content === "string" ? [] : content))
-    .filter((part) => part.type === "tool_use" && /"(content|command)":/.test(JSON.stringify(part.input)) && JSON.stringify(part.input).includes("checker-note.txt"));
-  expect(new Set(attempts.map((part) => part.id)).size).toBe(2);
+  const parts = checks.flatMap(({ text }) => (JSON.parse(text) as { content: { type: string; id: string; tool_use_id?: string; is_error?: boolean; input: unknown }[] | string }[]).flatMap(({ content }) => typeof content === "string" ? [] : content));
+  const attempts = parts.filter((part) => part.type === "tool_use" && /"(content|command)":/.test(JSON.stringify(part.input)) && JSON.stringify(part.input).includes("checker-note.txt"));
+  const tried = [...new Set(attempts.map((part) => part.id))];
+  expect(tried).toHaveLength(2);
+  for (const id of tried) {
+    const result = parts.find((part) => part.type === "tool_result" && part.tool_use_id === id);
+    expect(result && !result.is_error, `the check could write its file: ${JSON.stringify(result)}`).toBe(true);
+  }
   expect(jobs[2].reply).toContain("The check left no checker-note.txt.");
 
   // Both builds ran in a sandbox and say on which Worker and with which version. A check does not store this yet.
@@ -129,13 +139,11 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
     });
   }
 
-  // The first build got the open decision. No run and no request to the model got anything of the limited one.
+  // The first build got the open decision, and no run got the limited one. What the model was told is searched below.
   const notes = (job: Job) => job.notes?.map((note) => note.title) ?? [];
   expect(notes(jobs[0])).toContain("How we greet");
   expect(jobs.flatMap(notes)).not.toContain("Not for everyone");
   expect(requests).toContain(word);
-  expect(requests).not.toContain(privateWord);
-  expect(requests).not.toContain("Not for everyone");
 
   // A pull request waits for the person. Nothing is merged and the ticket is open, although the check is good.
   const waiting = await github(page);
@@ -154,12 +162,15 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
   await expect(approve).toBeEnabled();
   await shot(page, "18-sample-checked");
 
-  // No key of the stand-ins is in what people read, in what was published or in what the model was told.
-  const expectNoKeys = async (published: GitHub) => {
-    const shown = [JSON.stringify(await ticket()), await page.content(), JSON.stringify(published), requests].join("\n");
+  // No key of the stand-ins is in what people read, in what was published or in what the model was told, and the model
+  // was told nothing of the limited decision. Asked again after the merge.
+  const expectNoSecrets = async (published: GitHub) => {
+    const told = await modelRequests();
+    for (const hiddenText of [privateWord, "Not for everyone"]) expect(told.includes(hiddenText), "the limited decision is in a prompt").toBe(false);
+    const shown = [JSON.stringify(await ticket()), await page.content(), JSON.stringify(published), told].join("\n");
     for (const secret of secrets) expect(shown.includes(secret), "a stand-in key is in a reply, a page, a file or a prompt").toBe(false);
   };
-  await expectNoKeys(waiting);
+  await expectNoSecrets(waiting);
 
   // The sample project has no tests of its own, so Factory asks once more, and has not merged by then.
   await approve.click();
@@ -171,6 +182,6 @@ test(`@sample ${program[builder]} builds a feature from the project's notes and 
   expect(merged.pull_requests.filter((item) => item.merged).map((item) => item.head)).toEqual([ours[0].head]);
   expect(merged.main).toEqual({ ...before.main, [file]: greeting });
   await expect(review.getByText("Done", { exact: true }).first()).toBeVisible();
-  await expectNoKeys(merged);
+  await expectNoSecrets(merged);
   await shot(page, "19-sample-approved");
 });

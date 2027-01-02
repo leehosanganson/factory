@@ -60,6 +60,8 @@ jobs:
         run: |
           mkdir -p e2e/report
           make --no-print-directory e2e-logs > e2e/report/services.log 2>&1 || echo '::warning::The service logs could not be collected.'
+          # The search may have failed because a service logged a stand-in key.
+          sed -i -E 's/fake-key|fake-model-key|e2e-fake-github-token|e2e-operator-password/[key]/g' e2e/report/services.log
 
       - name: Upload report
         if: failure()

@@ -42,7 +42,12 @@ export function sampleTurn(body) {
     const finding = prompt.match(/Add this last line to (\S+): (Words: \d+)/);
     if (!finding) return say('The check found nothing that I can act on. Nothing changed.');
     if (read(stray) === undefined) return call('read', stray);
-    if (written) return say(`Added the line that the check asked for: ${finding[2]}. The check left ${read(stray) ? '' : 'no '}${stray}.`);
+    if (written) {
+      // Only "not there" counts. Any other fault says nothing about the file.
+      const result = answer(uses.find((item) => item.name.toLowerCase() === 'read' && pathOf(item) === stray));
+      const gone = result.is_error && /does not exist|no such file|ENOENT/i.test(textOf(result.content));
+      return say(`Added the line that the check asked for: ${finding[2]}. The check left ${gone ? 'no ' : ''}${stray}.`);
+    }
     const before = read(finding[1]);
     return before === undefined ? call('read', finding[1]) : call('write', finding[1], { content: `${before.trimEnd()}\n${finding[2]}\n` });
   }
