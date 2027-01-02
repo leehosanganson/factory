@@ -81,9 +81,10 @@ git -C ~/factory-work/local -c user.name=Factory -c user.email=factory@localhost
 }
 ```
 
-4. Start the Worker and verify as in step 7:
+4. Check the computer, start the Worker and verify it in Compute:
 
 ```sh
+./bin/factory worker check --config "$HOME/.config/factory/remote/worker.json"
 ./bin/factory worker remote --config "$HOME/.config/factory/remote/worker.json"
 ```
 

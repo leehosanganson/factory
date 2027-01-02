@@ -4,7 +4,7 @@ For projects that need a Mac. The agents run directly on it. **There is no sandb
 
 ## What is in it
 
-Only the Worker program. The system, the agents and the tools are **your own packages**. [worker.json](worker.json) has the lowest version of each agent that Factory accepts, under `accepts`.
+Only the Worker program. The system, the agents and the tools are **your own packages**. [worker.json](worker.json) has the oldest version of each agent that Factory was tried with, under `accepts`. An older one gives a warning.
 
 - **System:** macOS.
 - **Processor types:** Apple silicon (arm64). There is no package for a Mac with an Intel processor, and nobody has tried one.

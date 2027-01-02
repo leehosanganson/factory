@@ -4,7 +4,7 @@ For people who want agents to use the programs on their own Linux computer. The 
 
 ## What is in it
 
-Only the Worker program. The system, the agents and the tools are **your own packages**. [worker.json](worker.json) has the lowest version of each agent that Factory accepts, under `accepts`.
+Only the Worker program. The system, the agents and the tools are **your own packages**. [worker.json](worker.json) has the oldest version of each agent that Factory was tried with, under `accepts`. An older one gives a warning.
 
 - **System:** NixOS, or another Linux. The sandbox needs Linux 5.4 or later.
 - **Processor types:** Intel and AMD (amd64) and ARM (arm64).
