@@ -232,25 +232,12 @@ func testProjectMemoryLimit(t *testing.T) {
 }
 
 func TestPostgresProjectMemoryHomes(t *testing.T) {
-	s := newMixedNoteServer(t)
-	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
-	s.report("plan", openNotebook)
-	t.Cleanup(serveNotebookWorker(s.handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Notebook == "plan" {
-			t.Error("database notebook sent to Worker")
-		}
-		switch op.Kind {
-		case "list_pages":
-			return map[string]any{"pages": []map[string]string{{"file": "open.md", "title": "Open paint", "type": "research"}}}, true
-		case "read_page":
-			return map[string]string{"content": "Open paint"}, true
-		default:
-			return s.worker.answer(op)
-		}
-	}))
+	s := newNoteServer(t)
+	s.check(s.store.CreateNotebook(t.Context(), openNotebook, "Open notes"))
 	s.want(200, "", "PUT", planPage, saveBody("# Database paint\n", ""))
+	s.want(200, "", "PUT", "/v1/folder/notebooks/"+openNotebook+"/pages/open.md", saveBody("---\ntype: research\n---\n# Open paint\n", ""))
 	var group projectGroupView
-	s.check(json.Unmarshal(s.ask("POST", groupsPath, `{"name":"Two homes","folder":"plan"}`).Body.Bytes(), &group))
+	s.check(json.Unmarshal(s.ask("POST", groupsPath, `{"name":"Two notebooks","folder":"plan"}`).Body.Bytes(), &group))
 	if group.ID == "" {
 		t.Fatal("project not made")
 	}
@@ -260,8 +247,7 @@ func TestPostgresProjectMemoryHomes(t *testing.T) {
 		s.check(err)
 		return text
 	}
-	id := s.handler.pageAssetID("plan", "a.md")
-	if text := read(MemoryRequest{ID: id}); !strings.Contains(text, "Database paint") {
+	if text := read(MemoryRequest{ID: s.handler.pageAssetID("plan", "a.md")}); !strings.Contains(text, "Database paint") {
 		t.Error(text)
 	}
 	for _, query := range []string{"", "paint"} {
@@ -273,11 +259,5 @@ func TestPostgresProjectMemoryHomes(t *testing.T) {
 	}
 	if text := read(MemoryRequest{ID: s.handler.pageAssetID(openNotebook, "open.md")}); !strings.Contains(text, "Open paint") {
 		t.Error(text)
-	}
-	s.report()
-	for _, query := range []string{"", "paint"} {
-		if text := read(MemoryRequest{Query: query}); !strings.Contains(text, "Database paint") || !strings.Contains(text, memoryWarning) {
-			t.Error(text)
-		}
 	}
 }

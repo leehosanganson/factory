@@ -4,13 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 var humanPageNames = []string{"Opening hours.md", "Café – Plan (2027).md", "100% [draft] #1.md", "日本語.md", "Tom & Jerry's + 50%25.md", "v1..v2.md", "plan.md"}
@@ -81,24 +78,6 @@ func TestPageRoutesTakeHumanNames(t *testing.T) {
 	for _, file := range []string{"%2E%2Emd", "-rf.md", "a%2Fb.md", "Upper%3F.md"} {
 		if response := operatorRequest(handler, http.MethodGet, plan+"pages/"+file, ""); response.Code < 400 || response.Code > 404 {
 			t.Errorf("%s: status %d %s", file, response.Code, response.Body)
-		}
-	}
-}
-
-// A Worker of the version before took only lowercase names. Its answer names a rule that is not true any more.
-func TestAnEarlierWorkerRefusesAHumanName(t *testing.T) {
-	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-	for message, want := range map[string]string{earlierPageNameMessage: "worker_outdated", projectsfolder.ErrBadPageName.Error(): "invalid_request"} {
-		answered := make(chan *httptest.ResponseRecorder, 1)
-		go func() {
-			answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/pages/Opening%20hours.md", "")
-		}()
-		call := awaitNotebookCall(t, handler)
-		notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, Code: "invalid", Message: message})
-		if response := <-answered; !strings.Contains(response.Body.String(), `"code":"`+want+`"`) || (want == "worker_outdated" && strings.Contains(response.Body.String(), "lowercase")) {
-			t.Errorf("answer %d %s, want %s", response.Code, response.Body, want)
 		}
 	}
 }

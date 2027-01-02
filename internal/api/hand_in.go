@@ -105,7 +105,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			return err
 		}
 		ctx = h.notebookOperation(ctx)
-		if err := h.checkLocations(ctx); err != nil {
+		if _, err := notebookHomes(ctx, h.notes); err != nil {
 			return errHandInWaits
 		}
 		// All assignments stay in this folder. Its location may have changed since the claim.
@@ -135,7 +135,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			}
 			var reason handInRefused
 			if err != nil && !errors.As(err, &reason) {
-				if !run.late || errors.Is(err, errLocationUnknown) || errors.Is(err, errNotebookMoving) {
+				if !run.late || errors.Is(err, errLocationUnknown) {
 					return errHandInWaits
 				}
 				reason = "Factory could not reach the project in time"
@@ -252,12 +252,10 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, noPublish: job.Request.NoPublish, reply: job.Request.Reply != nil, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
 }
 
-// workedOnNotebook says whether the folder of a run is a notebook, also when no Worker has reported its folders lately.
+// workedOnNotebook says whether the folder of a run is a notebook.
 func (h *Handler) workedOnNotebook(ctx context.Context, folder string, evidence *restjobs.VerificationEvidence) (bool, error) {
-	if err := h.refuseInDatabase(ctx, folder); errors.Is(err, errNotebookNotAvailable) {
-		return true, nil
-	} else if err != nil {
-		return false, err
+	if inDB, err := h.isDatabaseNotebook(ctx, folder); err != nil || inDB {
+		return inDB, err
 	}
 	return h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: folder}, Verification: evidence}), nil
 }
@@ -424,7 +422,7 @@ func (r *handInRun) note(ctx context.Context, position int, head, title, body st
 				return "", handInRefused(handInReasons[restjobs.HandInTooLarge])
 			case "notebook_full", "notebook_too_large":
 				return "", handInRefused("the notes have no room left")
-			case "invalid", "unsupported", "not_notebook", "not_found", notebookNotAvailableCode:
+			case "invalid", "unsupported", "not_found":
 				return "", handInRefused("the notes cannot take it")
 			default:
 				return "", err

@@ -57,39 +57,17 @@ var stageActivity = map[string]string{
 }
 
 // delegationResults reads and discards an agent's result in a notebook. It runs through the
-// Worker, or the database for notes kept there, unless a test replaces it.
+// database unless a test replaces it.
 type delegationResults interface {
 	ResultPage(ctx context.Context, notebook, jobID, pagePath string) (projectsfolder.ResultPageText, error)
 	Discard(ctx context.Context, notebook, jobID string) error
-}
-
-type workerResults struct{ h *Handler }
-
-func (r workerResults) ResultPage(ctx context.Context, notebook, jobID, pagePath string) (projectsfolder.ResultPageText, error) {
-	data, err := r.h.backend.callNotebook(ctx, "result_page", notebook, map[string]string{"short_id": jobID[:8], "path": pagePath})
-	if err != nil {
-		return projectsfolder.ResultPageText{}, err
-	}
-	var page projectsfolder.ResultPageText
-	if err := json.Unmarshal(data, &page); err != nil {
-		return projectsfolder.ResultPageText{}, err
-	}
-	return page, nil
-}
-
-func (r workerResults) Discard(ctx context.Context, notebook, jobID string) error {
-	_, err := r.h.backend.callNotebook(ctx, "discard", notebook, map[string]string{"short_id": jobID[:8]})
-	return err
 }
 
 func (h *Handler) delegationResults(entry *delegationEntry) delegationResults {
 	if h.results != nil {
 		return h.results
 	}
-	if strings.HasPrefix(entry.pagePath, liveNotePrefix) {
-		return databaseResults{h: h, person: entry.delegation.RequestedBy.ID}
-	}
-	return workerResults{h: h}
+	return databaseResults{h: h, person: entry.delegation.RequestedBy.ID}
 }
 
 // liveDelegations holds this process's delegations. Its lock is taken before the live pages' lock and
@@ -905,7 +883,7 @@ func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, j
 		}
 		h.finishDelegationLocked(entry, livepage.DelegationDone, "", outcome)
 	}
-	if err := h.refuseInDatabase(ctx, notebook); errors.Is(err, errLocationUnknown) {
+	if _, err := notebookHomes(ctx, h.notes, notebook); errors.Is(err, errLocationUnknown) {
 		return fail(err, activityUnread)
 	}
 	page, resultErr := h.delegationResults(entry).ResultPage(ctx, notebook, job.ID, pagePath)
@@ -981,9 +959,7 @@ func (h *Handler) discardResult(ctx context.Context, entry *delegationEntry) {
 
 // dropUnfinishedNotes removes the copy of notes in the database that a stopped agent worked on. Nobody can review it.
 func (h *Handler) dropUnfinishedNotes(entry *delegationEntry) {
-	if strings.HasPrefix(entry.pagePath, liveNotePrefix) {
-		h.discardResult(context.Background(), entry)
-	}
+	h.discardResult(context.Background(), entry)
 }
 
 // seedDelegations gives a new page session the page's active delegations.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,45 +34,23 @@ func (h *Handler) addNotebookFile(w http.ResponseWriter, r *http.Request, route 
 		return
 	}
 	name := route.name
-	kind, add, abort := restjobs.NoteSource, notebookAddSourceKind, notebookAbortSourceKind
+	kind := restjobs.NoteSource
 	if route.pictures {
-		kind, add, abort = restjobs.NotePicture, notebookAddPictureKind, notebookAbortPictureKind
+		kind = restjobs.NotePicture
 	}
 	if !input.Abort && !input.valid(w, route.pictures) {
 		return
 	}
-	homes, err := notebookHomes(r.Context(), h.notes, name)
+	inDB, err := h.isDatabaseNotebook(r.Context(), name)
 	if err != nil {
 		writePageAnswer(w, nil, err)
 		return
 	}
-	if len(homes) > 0 {
-		if homes[0].Copying {
-			errNotebookMoving.respond(w)
-			return
-		}
-		h.addStoredFile(w, r, person, noteUploadID{name, kind, person.caller.ID, input.Upload}, input)
+	if !inDB {
+		writeNotFound(w)
 		return
 	}
-	if input.Abort {
-		h.notebookCall(w, r, http.StatusOK, abort, name, map[string]string{"upload": input.Upload})
-		return
-	}
-	args := map[string]any{"upload": input.Upload, "file": input.File, "offset": input.Offset, "data": input.Data, "done": input.Done}
-	if route.sources {
-		h.notebookCall(w, r, http.StatusOK, add, name, args)
-		return
-	}
-	args["credits"] = h.pageCredits(person.caller.ID, "")
-	data, ok := h.awaitNotebookCall(w, r, add, name, args)
-	if !ok {
-		return
-	}
-	var added projectsfolder.Picture
-	if input.Done && json.Unmarshal(data, &added) == nil {
-		h.pictures.forget(name, added.File)
-	}
-	writeNotebookAnswer(w, data)
+	h.addStoredFile(w, r, person, noteUploadID{name, kind, person.caller.ID, input.Upload}, input)
 }
 
 func (input notePieceInput) valid(w http.ResponseWriter, picture bool) bool {
@@ -330,6 +307,9 @@ func (h *Handler) addStoredFile(w http.ResponseWriter, r *http.Request, person v
 
 // storeNoteFile calls publish once the bytes are stored. That can take a while, so publish checks the access again.
 func (h *Handler) storeNoteFile(ctx context.Context, publish func(restjobs.NoteFile) error, id noteUploadID, name string, data []byte) (string, error) {
+	if h.notes == nil {
+		return "", errNotesNeedPostgres
+	}
 	f := restjobs.NoteFile{Notebook: id.notebook, Kind: id.kind, Name: name, MediaType: sourceType(name), Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
 	if id.kind == restjobs.NotePicture {
 		f.MediaType = projectsfolder.PictureContentType(name)

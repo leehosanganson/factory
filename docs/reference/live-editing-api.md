@@ -72,5 +72,4 @@ Times are RFC 3339 UTC. Fields with `?` are omitted when empty; `cursor` is `nul
 | `429` | `rate_limited` | Step rate exceeded (`Retry-After` seconds) |
 | `501` | `not_supported` | `pr` result or `card` target delegation |
 | `503` | `stream_capacity` / `execution_not_ready` | Stream or participant cap reached / no agent ready for delegation |
-| `503` | `notebook_unavailable` / `projects_unavailable` | Worker or persistence store unreachable / project access unreadable |
-| `504` | `notebook_timeout` | Worker timed out on open or save |
+| `503` | `notebook_unavailable` / `projects_unavailable` | Notes need PostgreSQL or persistence store unreachable / project access unreadable |

@@ -118,9 +118,8 @@ const digestMaxReminders = 50
 // A variable so tests can shorten it.
 var digestNotebooksBudget = 3 * time.Second
 
-// digestMaxNotebookCalls bounds the calls all digests have in the Worker's queue together. It is half of
-// maxNotebookOps, so people who read This week leave room for people who write in a notebook.
-const digestMaxNotebookCalls = maxNotebookOps / 2
+// digestMaxNotebookCalls bounds the concurrent notebook reads of all digests together.
+const digestMaxNotebookCalls = 32
 
 // digestCalls runs the notebook questions of digests. Digests that ask the same question at the same time share one call.
 type digestCalls struct {

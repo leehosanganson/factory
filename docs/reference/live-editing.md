@@ -8,8 +8,8 @@ The API process holds one **live session** per open page: current text, text rev
 
 - **`rev` vs `seq`:** `rev` increments by 1 per accepted text step. `seq` increments for every durable page event (steps, suggestion/comment updates, saves, delegations) and drives stream resume.
 - **`epoch`:** Opaque session incarnation ID. Changes only when the server cannot continue the prior step log (restart without persisted log, or delete and recreate). Clients seeing a new `epoch` discard local revision state and reopen the page.
-- **`identity` and `asset_id`:** `identity` is an opaque page identity constant across renames and never reused for another page. Clients compare `identity` on reopen to ensure queued edits never apply to a different page; an absent `identity` (older server) keeps the client offline, and if identity cannot be resolved, open fails with `503 notebook_unavailable`. SQLite and PostgreSQL preserve `identity` across restarts; memory storage does not. In folder notebooks, removing a page via a kept result takes its `asset_id` and `identity` with it (restored if undone), whereas manually replacing a file edits the same page.
-- **Persistence backend:** PostgreSQL notes read and save directly in the database without a Worker, keyed by note ID. Folder notebooks never touch disk from the API; checkpoints flush through the Worker's `save_page` queue with `base_hash`.
+- **`identity` and `asset_id`:** `identity` is an opaque page identity constant across renames and never reused for another page. Clients compare `identity` on reopen to ensure queued edits never apply to a different page; an absent `identity` (older server) keeps the client offline, and if identity cannot be resolved, open fails with `503 notebook_unavailable`. PostgreSQL preserves `identity` across restarts.
+- **Persistence backend:** Notes read and save directly in PostgreSQL without a Worker, keyed by note ID.
 - **Single-process boundary:** One API process must own a page's live session. Multiple API replicas serving the same live page are not supported (no fleet coordinator).
 
 ## Positions and ChangeSet
@@ -54,14 +54,12 @@ Snapshots repeat client-relevant values in `limits`: `max_step_bytes`, `max_page
 
 ## Checkpoints and recovery
 
-- **Checkpoint triggers:** 60 seconds idle after a step, 1 second after the last stream closes with no reconnect, explicit `POST P/save` (called when leaving a changed page), or, for a notebook in the database, when an agent gets its copy of the notes. Lists, search, and dated notes lag until checkpointed.
-- **Worker outages:** Steps continue in memory while a Worker is unreachable; `saved` events resume once a checkpoint succeeds.
-- **SQLite / PostgreSQL restarts:** Every step, suggestion, comment, and delegation persists before acceptance. On restart, sessions resume with the same `epoch`, unsaved text, suggestions, and delegation tracking (new `seq` numbers trigger client `resync`). Persisted page state is pruned once saved, empty, and idle with no pending suggestions or delegations; comments persist independently. If persistence fails, writes return `503 notebook_unavailable`.
-- **Memory store restarts:** Nothing persists; restarts issue a new `epoch` and new page identities, causing open tabs to treat the page as removed while keeping text copyable.
+- **Checkpoint triggers:** 60 seconds idle after a step, 1 second after the last stream closes with no reconnect, explicit `POST P/save` (called when leaving a changed page), or when an agent gets its copy of the notes. Lists, search, and dated notes lag until checkpointed.
+- **PostgreSQL restarts:** Every step, suggestion, comment, and delegation persists before acceptance. On restart, sessions resume with the same `epoch`, unsaved text, suggestions, and delegation tracking (new `seq` numbers trigger client `resync`). Persisted page state is pruned once saved, empty, and idle with no pending suggestions or delegations; comments persist independently. If persistence fails, writes return `503 notebook_unavailable`.
 - **Concurrent `PUT`:** A plain `PUT` to a live page returns `409 page_live` while unsaved steps exist (`rev != saved_rev`). Otherwise the normal `base_hash` check applies, and a successful save enters the session as a disk step.
 
-## Changes on disk
+## External changes
 
-External changes (Worker result keep/restore, history restore, manual folder edit, or clean `PUT`) are diffed against the last saved text, mapped over unsaved steps, and applied as an ordinary step with `author: {id: "disk", name: "Disk", kind: "disk"}`. Disk checks run on cold open, after result keep/choose/restore, and before each save.
+External changes (proposal decisions, history restore, or clean `PUT`) are diffed against the last saved text, mapped over unsaved steps, and applied as an ordinary step with `author: {id: "disk", name: "Disk", kind: "disk"}`. Checks run on cold open, after proposal decisions or history restores, and before each save.
 
 Comments survive external disk edits when the change is outside or strictly inside the passage; otherwise Factory re-anchors only if the exact passage text appears once both before and after, detaching the comment if missing or duplicated.

@@ -5,8 +5,8 @@ Reference for server-side notebook archives (`.zip`), Word exports (`.docx`), an
 ## Access and common rules
 
 - Server routes require a signed-in dashboard user who can open the notebook (`404` for missing or hidden notebooks/pages).
-- Reject query strings, unsupported HTTP methods, and invalid page names before calling a Worker.
-- For PostgreSQL notes, server ZIP and DOCX downloads run directly on the Controller without a Worker; if the file store is unreachable, picture operations return `503 file_unavailable`.
+- Reject query strings, unsupported HTTP methods, and invalid page names.
+- Server ZIP and DOCX downloads run directly on the Controller from PostgreSQL and the file store without a Worker; if the file store is unreachable, picture operations return `503 file_unavailable`. Without PostgreSQL, routes return `503 notebook_unavailable`.
 
 ## Notebook archive (`.zip`)
 
@@ -16,7 +16,7 @@ Reference for server-side notebook archives (`.zip`), Word exports (`.docx`), an
 | --- | --- |
 | Content-Type / filename | `application/zip`; attachment `<notebook>.zip` |
 | Included files | Valid saved pages (`<file>.md`) and notebook pictures beside them (same set as page listing) |
-| Excluded files | History (`.git`), metadata, `sources/`, skipped files, and other folders |
+| Excluded files | History, metadata, and uploaded source documents |
 | Unreadable pictures | Omitted without failing the archive; listed in `Pictures left out.txt` inside the ZIP |
 | Size / count limits | 768 KiB total page text and 200 valid pages; exceeding either returns `413 notebook_too_large` rather than truncating silently |
 

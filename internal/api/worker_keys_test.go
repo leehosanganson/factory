@@ -639,25 +639,3 @@ func TestOnlyTheTakerAnswersForAFolderAction(t *testing.T) {
 		t.Fatalf("its own compute could not end it: %s", action.Status)
 	}
 }
-
-func TestOnlyTheTakerAnswersANotebookCall(t *testing.T) {
-	now := time.Now()
-	n := newNotebookRegistry(func() time.Time { return now })
-	mine := func(string, string) bool { return true }
-	n.sync(notebookSyncRequest{WorkerID: "desk", BootID: "boot"}, mine)
-	op, err := n.enqueue("tree", "plan", json.RawMessage(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := n.sync(notebookSyncRequest{WorkerID: "desk", BootID: "boot"}, mine); len(got.Ops) != 1 {
-		t.Fatalf("the call was not given: %+v", got)
-	}
-	n.sync(notebookSyncRequest{WorkerID: "shelf", BootID: "boot", Results: []notebookResultDTO{{ID: op.id, OK: true, Data: json.RawMessage(`"false"`)}}}, mine)
-	if len(op.result.data) != 0 {
-		t.Fatal("another compute answered the call")
-	}
-	n.sync(notebookSyncRequest{WorkerID: "desk", BootID: "boot", Results: []notebookResultDTO{{ID: op.id, OK: true, Data: json.RawMessage(`"true"`)}}}, mine)
-	if string(op.result.data) != `"true"` {
-		t.Fatalf("its own compute could not answer: %s", op.result.data)
-	}
-}

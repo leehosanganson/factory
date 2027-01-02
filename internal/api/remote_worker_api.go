@@ -2,7 +2,6 @@ package restapi
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -136,14 +135,10 @@ type remoteClaimResponse struct {
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
 	GitProject    *remoteGitLinkProjectDTO          `json:"git_project,omitempty"`
 	FolderProject *remoteFolderProjectDTO           `json:"folder_project,omitempty"`
-	// NotebookCombine is set only for a combine job, and names the result the job combines.
-	NotebookCombine *remoteNotebookCombineDTO `json:"notebook_combine,omitempty"`
 	// NotebookFollowup is set only for a follow-up in a notebook thread whose earlier job made changes.
 	NotebookFollowup *remoteNotebookFollowupDTO `json:"notebook_followup,omitempty"`
 	// ChecksPreset is the project's check preset, sent with the job. A Worker that does not know the field runs automatic checks.
-	ChecksPreset string `json:"checks_preset,omitempty"`
-	// ProjectNotes are the other notebooks of the job's project that the agent may read.
-	ProjectNotes  []remoteProjectNotesDTO `json:"project_notes,omitempty"`
+	ChecksPreset  string                  `json:"checks_preset,omitempty"`
 	DatabaseNotes []remoteProjectNotesDTO `json:"database_notes,omitempty"`
 	// PastTickets are the project's finished tickets that the agent may read, the newest first.
 	PastTickets []remotePastTicketDTO `json:"past_tickets,omitempty"`
@@ -186,14 +181,6 @@ type remoteGitHubProjectDTO struct {
 // folder itself, so the claim carries only the alias and no credential.
 type remoteFolderProjectDTO struct {
 	Alias string `json:"alias"`
-}
-
-// remoteNotebookCombineDTO tells a Worker that a folder job combines a result. The Controller
-// sets it from the job's own admitted request, never from the claim request, so a Worker cannot
-// ask for a combine that the Controller did not admit.
-type remoteNotebookCombineDTO struct {
-	Result  string `json:"result"`
-	Request string `json:"request"`
 }
 
 // remoteNotebookFollowupDTO identifies the result a Check reads or an ordinary follow-up
@@ -508,12 +495,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		taken := func(name string) bool { return inUse(name) || inDatabase(name) }
 		folders = h.folders.workerFolders(request.WorkerID, request.BootID)
 		folders.Names = slices.DeleteFunc(folders.Names, taken)
-		folders.Notebooks = slices.DeleteFunc(folders.Notebooks, taken)
-		if request.WebResearch {
-			folders.ResearchNotebooks = slices.DeleteFunc(folders.ResearchNotebooks, taken)
-		} else {
-			folders.ResearchNotebooks = nil
-		}
 	}
 	folders.WorkingNotes, folders.NoteSources, folders.NoteResearch = workingNotes, noteSources, noteResearch
 	folders.Sandboxed = request.Sandboxed
@@ -624,14 +605,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	var folderProject *remoteFolderProjectDTO
-	var notebookCombine *remoteNotebookCombineDTO
 	// Only folder jobs can be assigned outside the repository set. The report
 	// that made the job eligible may have expired before this retry.
 	if err == nil && !claim.WorkingNotes && inProject && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
-		if combine := claim.Job.Request.Combine; combine != nil {
-			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}
-		}
 	}
 	releaseGitHub()
 	h.harness.mu.Unlock()
@@ -859,16 +836,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 		checksPreset = preset
 	}
-	var projectNotes []remoteProjectNotesDTO
-	if inProject && request.ProjectNotes {
-		var err error
-		if projectNotes, err = h.projectNotes(r.Context(), claim.Job.Request.Repository, request.WorkerID, folders.Notebooks); err != nil {
-			// The Worker asks again with the same claim ID and gets the same job. A run without the notes would look
-			// like any other, so nobody would know that the agent missed them.
-			writeRemoteWorkerStoreError(w, err)
-			return
-		}
-	}
 	var databaseNotes []remoteProjectNotesDTO
 	if inProject && r.Header.Get("Factory-Database-Notes") == "1" {
 		databaseNotes, err = h.readingNotebooks(r.Context(), claim.Job.Request.Repository)
@@ -888,7 +855,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	start := restjobs.TicketStart{PriorWork: claim.PriorWork, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
 	switch {
-	case claim.WorkingNotes, folderProject != nil && slices.Contains(folders.Notebooks, folderProject.Alias):
+	case claim.WorkingNotes:
 		start.Project = restjobs.NotesProject
 	case folderProject != nil:
 		start.Project = restjobs.FolderProject
@@ -953,10 +920,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		GitHubProject:    githubProject,
 		GitProject:       gitLinkProject,
 		FolderProject:    folderProject,
-		NotebookCombine:  notebookCombine,
 		NotebookFollowup: notebookFollowup,
 		ChecksPreset:     checksPreset,
-		ProjectNotes:     projectNotes,
 		DatabaseNotes:    databaseNotes,
 		PastTickets:      pastTickets,
 		ProjectReply:     projectReply,
@@ -994,30 +959,6 @@ func (h *Handler) sharedFolders(ctx context.Context, folder string) ([]string, e
 		}
 	}
 	return shared, nil
-}
-
-// projectNotes are the notebooks whose pages a run in folder may read: the sharedFolders that the Worker holds.
-func (h *Handler) projectNotes(ctx context.Context, folder, workerID string, held []string) ([]remoteProjectNotesDTO, error) {
-	if len(held) == 0 {
-		return nil, nil
-	}
-	shared, err := h.sharedFolders(ctx, folder)
-	if err != nil {
-		return nil, err
-	}
-	titles := map[string]string{}
-	h.folders.mu.Lock()
-	for _, reported := range h.folders.lastKnown[workerID].projects {
-		titles[reported.Name] = reported.Title
-	}
-	h.folders.mu.Unlock()
-	var notes []remoteProjectNotesDTO
-	for _, alias := range shared[1:] {
-		if slices.Contains(held, alias) {
-			notes = append(notes, remoteProjectNotesDTO{Alias: alias, Title: cmp.Or(titles[alias], alias)})
-		}
-	}
-	return notes, nil
 }
 
 func validRemoteWorkerRepositories(repositories []string) bool {

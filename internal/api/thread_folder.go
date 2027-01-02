@@ -71,14 +71,8 @@ func (h *Handler) notebookResult(job restjobs.Snapshot) bool {
 	if job.Verification != nil && slices.Contains(job.Verification.Limitations, restjobs.LimitationNotebookChecksSkipped) {
 		return true
 	}
-	if h.folders == nil {
-		return false
-	}
-	h.folders.mu.Lock()
-	defer h.folders.mu.Unlock()
-	return slices.ContainsFunc(h.folders.projects, func(p FolderProject) bool {
-		return p.Name == job.Request.Repository && p.Kind == projectsfolder.NotebookKind
-	})
+	inDB, _ := h.isDatabaseNotebook(context.Background(), job.Request.Repository)
+	return inDB
 }
 
 func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, threadID string, decision ticketReview, approver viewer, store discussionWriter) {

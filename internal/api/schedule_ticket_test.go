@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -66,40 +65,6 @@ func scheduleRuns(t *testing.T, store scheduleTicketStore, id string) []restjobs
 		t.Fatalf("runs %+v, %v", page.Runs, err)
 	}
 	return page.Runs
-}
-
-// The result of a scheduled run in a notes project is kept or sent back like that of any other ticket.
-func TestPostgresAndSQLiteScheduledNotesAreKeptOrSentBack(t *testing.T) {
-	eachScheduleTicketStore(t, func(t *testing.T, store scheduleTicketStore) {
-		b := newKeepBench(t, store)
-		schedule, run := scheduledTicket(t, store, "plan")
-		b.ticket = run.ThreadID
-		b.finish(restjobs.StatusSucceeded)
-		b.expect(restjobs.ThreadStateReview, "")
-		if rows := b.workingOn(alice).HandOffs; len(rows) != 1 {
-			t.Fatalf("ready to review: %+v, want the scheduled ticket", rows)
-		}
-		runs := httptest.NewRecorder()
-		b.h.ServeAsDashboardOperator(runs, httptest.NewRequest(http.MethodGet, "/v1/schedules/"+schedule.ID+"/runs?limit=5", nil))
-		if runs.Code != http.StatusOK || !strings.Contains(runs.Body.String(), `"state":"review"`) || !strings.Contains(runs.Body.String(), run.ThreadID) {
-			t.Fatalf("runs %d %s", runs.Code, runs.Body)
-		}
-
-		// Sent back: the agent works on the same ticket, and the schedule still waits for it.
-		again := b.result("alice", "Add Friday")
-		b.expect(restjobs.ThreadStateReview, "")
-		dispatchSchedule(t, store, schedule.NextOccurrence().Add(time.Minute))
-		if runs := scheduleRuns(t, store, schedule.ID); len(runs) != 1 {
-			t.Fatalf("%d runs while the ticket is open", len(runs))
-		}
-
-		b.must(alice, again, "keep", "", http.StatusOK)
-		b.expect(restjobs.ThreadStateDone, "alice")
-		dispatchSchedule(t, store, schedule.NextOccurrence().Add(2*time.Minute))
-		if runs := scheduleRuns(t, store, schedule.ID); len(runs) != 2 || runs[0].ThreadID == run.ThreadID {
-			t.Fatalf("runs %+v, want a new ticket after Keep", runs)
-		}
-	})
 }
 
 // The pull request of a scheduled run in a code project is approved on its ticket.

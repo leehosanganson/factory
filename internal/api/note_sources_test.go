@@ -119,27 +119,6 @@ func TestPostgresNoteSourcesAdmission(t *testing.T) {
 	}
 }
 
-// A ticket with documents waits in the queue while its notes move, and then goes to a Worker that is able.
-func TestPostgresNoteSourcesAfterMove(t *testing.T) {
-	s := newMixedNoteServer(t)
-	s.report("moved")
-	job, _, err := s.store.AdmitSessionThreadAs("moving", "admin", restjobs.Request{Repository: "moved", Task: "Write", Sources: []string{"a.txt"}, WebResearch: true})
-	s.check(err)
-	s.check(s.store.CreateNotebook(t.Context(), "moved", "Moved"))
-	if wait := s.handler.waitingRun(job.Jobs[0], ""); wait == "" {
-		t.Error("it waits without a reason")
-	}
-	if w := workingClaim(s.handler, "half", "east", "boot", "Factory-Note-Sources"); w.Code != 204 {
-		t.Fatal(w.Code)
-	}
-	if wait := s.handler.waitingRun(job.Jobs[0], ""); !strings.Contains(wait, "search the web") {
-		t.Errorf("wait = %q", wait)
-	}
-	if w := workingClaim(s.handler, "able", "west", "boot", "Factory-Note-Sources", "Factory-Note-Research"); w.Code != 200 {
-		t.Fatal(w.Code)
-	}
-}
-
 // The list of tickets gives the same reason as the ticket, but only to a person who may still open the notes.
 func TestPostgresNoteSourcesWaitInTheList(t *testing.T) {
 	s := newNoteServer(t)

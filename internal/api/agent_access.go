@@ -221,7 +221,12 @@ func (h *Handler) agentPage(w http.ResponseWriter, r *http.Request, name, pagePa
 		writeLiveError(w, liveError(livepage.CodeReadOnly, "You may read this page but not edit it."))
 		return
 	}
-	live, err := h.live.ensure(r.Context(), h.pages, name, pagePath)
+	key, err := h.livePageKey(r.Context(), name, pagePath)
+	if err != nil {
+		writeLiveError(w, err)
+		return
+	}
+	live, err := h.live.ensure(r.Context(), h.pages, name, key)
 	if err != nil {
 		writeLiveError(w, err)
 		return
@@ -232,7 +237,7 @@ func (h *Handler) agentPage(w http.ResponseWriter, r *http.Request, name, pagePa
 		writeLiveError(w, err)
 		return
 	}
-	base, hash, err := readLivePage(r.Context(), h.pages, name, pagePath)
+	base, hash, err := readLivePage(r.Context(), h.pages, name, key)
 	if err != nil {
 		writeLiveError(w, err)
 		return

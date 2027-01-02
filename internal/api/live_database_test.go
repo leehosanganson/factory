@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/livepage"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
@@ -83,7 +85,7 @@ func TestPostgresLiveDatabaseRestart(t *testing.T) {
 
 func TestPostgresLiveDatabaseWait(t *testing.T) {
 	s := newNoteServer(t)
-	n := s.welcome("abc")
+	s.welcome("abc")
 	x := s.editor()
 	a := x.open("alice")
 	x.streamFor("alice", a)
@@ -97,14 +99,6 @@ func TestPostgresLiveDatabaseWait(t *testing.T) {
 	}
 	s.saved(welcomePath, "abc")
 	close(restored)
-	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker' WHERE notebook='plan'`)
-	s.check(err)
-	live := x.handler.live.lookup("plan", liveNotePrefix+n.ID)
-	if _, err := x.handler.checkpointLive(t.Context(), live, false); !refusedAs(err, "notebook_busy") {
-		t.Fatalf("checkpoint after move: %v", err)
-	}
-	_, err = s.db.Exec(`UPDATE factory_notebook_homes SET home='database' WHERE notebook='plan'`)
-	s.check(err)
 	x.clock.Advance(liveCheckpointIdle + time.Second)
 	s.saved(welcomePath, "abc!")
 }
@@ -200,4 +194,37 @@ func TestPostgresLiveDatabaseSize(t *testing.T) {
 	wantLiveError(t, status, data, 413, "page_too_large")
 	x.save("alice", a, "full")
 	s.saved(welcomePath, text+"!")
+}
+
+func (s *noteServer) wantResync(stream *liveStream, reason string) {
+	s.t.Helper()
+	frame := stream.next()
+	var event livepage.ResyncEvent
+	decodeStrict(s.t, frame.data, &event)
+	if frame.event != livepage.EventResync || event.Reason != reason || frame.id != "" || !stream.ended() {
+		s.t.Fatalf("event %s %s, want a resync and the end", frame.event, frame.data)
+	}
+}
+
+func TestPostgresLiveNoteRenamedAndRemoved(t *testing.T) {
+	s := newNoteServer(t)
+	note := s.welcome("abc")
+	x := s.editor()
+	x.handler.live.ping = 20 * time.Millisecond
+	a := x.open("alice")
+	stream := x.streamFor("alice", a)
+	s.rename("welcome.md", "next.md")
+	s.wantResync(stream, "moved")
+	status, _, data := x.send("alice", "GET", livePath, "", "")
+	wantLiveError(t, status, data, 404, "not_found")
+	status, _, data = x.send("alice", "GET", planPages+"/next.md/live", "", "")
+	var b livepage.Snapshot
+	if s.check(json.Unmarshal(data, &b)); status != 200 || b.Epoch != a.Epoch {
+		t.Fatalf("renamed: %d %s", status, data)
+	}
+	s.rename("next.md", "welcome.md")
+	b = x.open("alice")
+	stream = x.streamFor("alice", b)
+	s.check(s.store.RemoveNote(t.Context(), note.NoteRef, note.Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou}))
+	s.wantResync(stream, "moved")
 }

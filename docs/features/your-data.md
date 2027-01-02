@@ -8,7 +8,7 @@ For data copies, corrections, or deletion requests, contact your administrator o
 
 ## On this server
 
-- **Persistence:** SQLite and PostgreSQL retain data across restarts with no general expiry. Memory storage loses database records on restart (tickets, planning, calendar, Inbox, mentions, live edits, page comments); account files, alert files on disk, and Git-backed folder notebooks are separate.
+- **Persistence:** SQLite and PostgreSQL retain data across restarts with no general expiry. Memory storage loses database records on restart (tickets, planning, calendar, Inbox, mentions, live edits, page comments); account files and alert files on disk remain separate. Notes require PostgreSQL and a file store.
 - **Account removal:** When an admin [removes a member](people.md#members), Factory blocks sign-in immediately, ends sessions, cancels open invites, clears the account email field, and attempts to delete connected-agent keys. The account record (username, name, linked sign-in metadata, which may still contain an email) and all authored work remain.
 - **Backups:** Operators control backup schedules and retention; a [Compose backup](../guides/compose-backup-restore.md) can contain accounts and work, and removing an account does not rewrite prior backups.
 - **Cleanup defaults:** Remote Worker finished-ticket workspaces default to 24 hours (`workspace_retention`); Controller work copies default to 7 days (`work_copy_days`).

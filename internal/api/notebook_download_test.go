@@ -59,7 +59,7 @@ func TestNotebookDownloadRefusesAMissingAndATooLargeNotebook(t *testing.T) {
 		status   int
 		code     string
 	}{
-		{"gone", http.StatusServiceUnavailable, "notebook_unavailable"},
+		{"gone", http.StatusNotFound, "not_found"},
 		{"big", http.StatusRequestEntityTooLarge, "notebook_too_large"},
 	} {
 		response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/"+tc.notebook+"/download", "")

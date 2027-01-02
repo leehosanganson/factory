@@ -18,90 +18,23 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// PostgreSQL servers check locations even for existing Worker notebooks and job admission.
-// New notebooks start in the database.
+// Notes live only in PostgreSQL. Servers without PostgreSQL answer 503 on notebook routes.
 
-const (
-	notebookNotAvailableCode    = "not_available"
-	notebookNotAvailableMessage = "This is not available in this notebook yet."
-)
-
-// errNotebookNotAvailable refuses what a notebook of the database cannot do yet.
-var errNotebookNotAvailable = &notebookCallError{code: notebookNotAvailableCode, respond: func(w http.ResponseWriter) {
-	writeError(w, http.StatusUnprocessableEntity, notebookNotAvailableCode, notebookNotAvailableMessage)
-}}
-
-// errNotebookMoving refuses a change to a notebook that is being copied into the database.
-var errNotebookMoving = &notebookCallError{code: "notebook_busy", respond: func(w http.ResponseWriter) {
-	writeError(w, http.StatusConflict, "notebook_busy", "These notes are moving. Try again when the move is done.")
-}}
-
-// notebookReadKinds are the Worker calls that change nothing in a notebook. A notebook being copied takes no other.
-var notebookReadKinds = []string{
-	"move_list", "move_read",
-	"list_pages", "read_page", "history", "read_version", "page_links", "export_pages", "list_sources", notebookReadPictureKind,
-	"review", "result_page", "working", "reminders", "combine_check",
-}
-
-// routedPages is the notebookBackend of a server that can keep notebooks in its database. The database says where a
-// notebook is, whatever a Worker reports. When it cannot say, the call fails and no Worker is asked.
-type routedPages struct {
-	notes  restjobs.NoteStore
-	worker notebookBackend
-	// changed tells everyone who reads the notebook that one of its notes is new or changed.
-	changed func(notebook string)
-}
-
-// keepNotebooksIn sets where the server keeps notebooks: with the Workers, and in notes when it is not nil.
+// keepNotebooksIn sets where the server keeps notebooks: in PostgreSQL, or none when notes is nil.
 func (h *Handler) keepNotebooksIn(notes restjobs.NoteStore) {
-	h.backend = workerPages{h: h}
-	if notes != nil {
-		h.notes, h.live.refuse = notes, h.refuseInDatabase
-		h.backend = routedPages{notes: notes, worker: h.backend, changed: func(notebook string) { h.threadEvents.notesChanged(notebook) }}
+	h.notes = notes
+	if notes == nil {
+		h.backend = noNoteStore{}
+	} else {
+		h.backend = databasePages{notes: notes, changed: func(notebook string) { h.threadEvents.notesChanged(notebook) }}
 	}
 	h.pages = h.backend
-	h.pictures = newPictureReader(h.backend.callNotebook)
-}
-
-func (p routedPages) Read(ctx context.Context, notebook, pagePath string) (json.RawMessage, error) {
-	return p.callNotebook(ctx, "read_page", notebook, map[string]string{"path": pagePath})
-}
-
-func (p routedPages) Save(ctx context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error) {
-	return p.callNotebook(ctx, "save_page", notebook, map[string]string{"path": pagePath, "content": content, "base_hash": baseHash, "credits": credits})
-}
-
-func (p routedPages) Restore(ctx context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error) {
-	return p.callNotebook(ctx, "restore_page", notebook, map[string]string{"path": pagePath, "version": version, "base_hash": baseHash, "credits": credits})
-}
-
-func (p routedPages) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
-	if notebook == "" {
-		return p.callForNoNotebook(ctx, kind, args)
-	}
-	homes, err := notebookHomes(ctx, p.notes, notebook)
-	switch {
-	case err != nil:
-		return nil, err
-	case len(homes) == 0:
-		return p.worker.callNotebook(ctx, kind, notebook, args)
-	case !homes[0].Copying:
-		data, err := databasePages{p.notes}.callNotebook(ctx, kind, notebook, args)
-		if err == nil && slices.Contains(notebookChangingKinds, kind) {
-			p.changed(notebook)
-		}
-		return data, err
-	case slices.Contains(notebookReadKinds, kind):
-		return p.worker.callNotebook(ctx, kind, notebook, args)
-	}
-	return nil, errNotebookMoving
 }
 
 // newNotebookTries is how many random names a new notebook tries. One is enough unless chance repeats a name.
 const newNotebookTries = 5
 
-// createDatabaseNotebook makes a notebook without asking a Worker. Its name always has a random end: a Worker that is
-// away may have a folder this server does not know, and a name that is only numbered would one day be that folder's.
+// createDatabaseNotebook makes a notebook in PostgreSQL. Its name always has a random end.
 func (h *Handler) createDatabaseNotebook(w http.ResponseWriter, r *http.Request, maker viewer, title, template string, project *string) {
 	ctx := r.Context()
 	pages, err := projectsfolder.NotebookTemplatePages(template)
@@ -161,58 +94,32 @@ func (h *Handler) addDatabaseNotebook(ctx context.Context, maker viewer, title s
 	return "", err
 }
 
-// noWorkerYet reports that no Worker was ever here, so the database has every notebook there is.
-func (h *Handler) noWorkerYet(ctx context.Context) bool {
-	sessions, ok := h.manager.(restjobs.WorkerSessionListingStore)
-	if h.notes == nil || !ok {
-		return false
-	}
-	if known, _ := h.folders.known(nil); len(known) > 0 {
-		return false
-	}
-	page, err := sessions.ListWorkerSessions(ctx, nil, "", 1)
-	return err == nil && len(page.Sessions) == 0
-}
-
-// callForNoNotebook searches the notebooks the caller may open. It asks no Worker to make one.
-func (p routedPages) callForNoNotebook(ctx context.Context, kind string, args any) (json.RawMessage, error) {
-	search, ok := args.(pageSearchArgs)
-	if kind != "search_pages" || !ok {
-		return nil, noteFailure(ctx, projectsfolder.ErrBadInput)
-	}
-	homes, err := notebookHomes(ctx, p.notes)
-	if err != nil {
-		return nil, err
-	}
-	return p.search(ctx, search, homes)
-}
-
-// Only the query and optional allowlist go over the wire. The gate also supplies
-// ready, accessible names to split a search across homes without leaking hidden ones.
+// pageSearchArgs carries the query and accessible notebook names for a database page search.
 type pageSearchArgs struct {
 	Notebooks *[]string `json:"notebooks,omitempty"`
 	Query     string    `json:"q"`
 	ready     []string
-	stale     bool
 }
 
-func (p routedPages) search(ctx context.Context, asked pageSearchArgs, homes []restjobs.NotebookHome) (json.RawMessage, error) {
+func (p databasePages) search(ctx context.Context, asked pageSearchArgs) (json.RawMessage, error) {
+	homes, err := notebookHomes(ctx, p.notes)
+	if err != nil {
+		return nil, err
+	}
 	titles := map[string]string{}
 	for _, home := range homes {
 		if !home.Copying {
 			titles[home.Notebook] = home.Title
 		}
 	}
-	var database, folders []string
+	var database []string
 	for _, name := range asked.ready {
 		if _, ok := titles[name]; ok {
 			database = append(database, name)
-		} else {
-			folders = append(folders, name)
 		}
 	}
 	if len(database) == 0 {
-		return p.worker.callNotebook(ctx, "search_pages", "", asked)
+		return json.Marshal(projectsfolder.PageSearch{Results: []projectsfolder.SearchResult{}, Limited: asked.Notebooks != nil})
 	}
 	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	notes, more, err := p.notes.ScanNotes(limited, database, projectsfolder.MaxSearchBytes)
@@ -226,31 +133,31 @@ func (p routedPages) search(ctx context.Context, asked pageSearchArgs, homes []r
 			search.Add(note.Notebook, titles[note.Notebook], note.Page, *note.Text)
 		}
 	}
-	var worker projectsfolder.PageSearch
-	if len(folders) > 0 {
-		data, err := p.worker.callNotebook(ctx, "search_pages", "", pageSearchArgs{Query: asked.Query, Notebooks: &folders})
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if err != nil || json.Unmarshal(data, &worker) != nil {
-			worker = projectsfolder.PageSearch{Truncated: true}
-		}
-		// Older Workers may search everything. Discard their stale and inaccessible matches before ranking.
-		worker.Results = slices.DeleteFunc(worker.Results, func(page projectsfolder.SearchResult) bool {
-			return !slices.Contains(folders, page.Notebook)
-		})
-		worker.Truncated = worker.Truncated || !worker.Limited
-	}
-	answer := search.Finish(worker)
-	answer.Truncated = answer.Truncated || more || asked.stale
+	answer := search.Finish(projectsfolder.PageSearch{})
+	answer.Truncated = answer.Truncated || more
 	answer.Limited = asked.Notebooks != nil
 	return json.Marshal(answer)
 }
 
-// databasePages is the notebookBackend of the notebooks in the database. Its answers have the JSON of a Worker's.
-type databasePages struct{ notes restjobs.NoteStore }
+// databasePages is the notebookBackend of the notebooks in PostgreSQL.
+type databasePages struct {
+	notes   restjobs.NoteStore
+	changed func(notebook string)
+}
 
-// notePage is a page as a Worker describes it.
+func (p databasePages) Read(ctx context.Context, notebook, pagePath string) (json.RawMessage, error) {
+	return p.callNotebook(ctx, "read_page", notebook, map[string]string{"path": pagePath})
+}
+
+func (p databasePages) Save(ctx context.Context, notebook, pagePath, content, baseHash, credits string) (json.RawMessage, error) {
+	return p.callNotebook(ctx, "save_page", notebook, map[string]string{"path": pagePath, "content": content, "base_hash": baseHash, "credits": credits})
+}
+
+func (p databasePages) Restore(ctx context.Context, notebook, pagePath, version, baseHash, credits string) (json.RawMessage, error) {
+	return p.callNotebook(ctx, "restore_page", notebook, map[string]string{"path": pagePath, "version": version, "base_hash": baseHash, "credits": credits})
+}
+
+// notePage is a page as the API describes it.
 type notePage struct {
 	File      string    `json:"file"`
 	Title     string    `json:"title"`
@@ -278,6 +185,20 @@ type notebookArgs struct {
 }
 
 func (p databasePages) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
+	if notebook == "" {
+		search, ok := args.(pageSearchArgs)
+		if kind != "search_pages" || !ok {
+			return nil, noteFailure(ctx, projectsfolder.ErrBadInput)
+		}
+		return p.search(ctx, search)
+	}
+	homes, err := notebookHomes(ctx, p.notes, notebook)
+	if err != nil {
+		return nil, err
+	}
+	if len(homes) == 0 || homes[0].Copying {
+		return nil, missingNoteFile
+	}
 	var asked notebookArgs
 	if raw, err := json.Marshal(args); err != nil || json.Unmarshal(raw, &asked) != nil {
 		asked = notebookArgs{} // No call served here sends such arguments, so its empty path is refused.
@@ -287,6 +208,9 @@ func (p databasePages) callNotebook(ctx context.Context, kind, notebook string, 
 	answer, err := p.answer(limited, kind, notebook, asked)
 	if err != nil {
 		return nil, noteFailure(ctx, err)
+	}
+	if p.changed != nil && slices.Contains(notebookChangingKinds, kind) {
+		p.changed(notebook)
 	}
 	return json.Marshal(answer)
 }
@@ -381,7 +305,7 @@ func (p databasePages) answer(ctx context.Context, kind, notebook string, args n
 		version, text, err := p.notes.ReadNoteVersion(ctx, note.NoteRef, number)
 		return map[string]any{"version": pageVersionOf(version, args), "content": text}, err
 	}
-	return nil, errNotebookNotAvailable
+	return nil, projectsfolder.ErrBadInput
 }
 
 func (p databasePages) scan(ctx context.Context, kind, notebook, target string) (any, error) {
@@ -528,7 +452,7 @@ func pageVersionOf(version restjobs.NoteVersion, args notebookArgs) projectsfold
 }
 
 func notebookFailure(code, message string) error {
-	return &notebookCallError{code: code, respond: func(w http.ResponseWriter) { writeNotebookFailure(w, notebookOpResult{code: code, message: message}) }}
+	return &notebookCallError{code: code, respond: func(w http.ResponseWriter) { writeNotebookFailure(w, code, message) }}
 }
 
 // Do not expose raw database errors, which may include note text or connection details.
@@ -542,7 +466,7 @@ func noteFailure(ctx context.Context, err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return notebookFailure("timeout", "Factory couldn't reach this notebook in time. Try again.")
 	case errors.Is(err, restjobs.ErrNotebookNotInDatabase):
-		return errNotebookMoving // It was there a moment ago.
+		return missingNoteFile
 	case errors.Is(err, projectsfolder.ErrBadInput):
 		return notebookFailure("invalid", "That request is not valid.")
 	}
@@ -618,13 +542,15 @@ func readHomes(ctx context.Context, notes restjobs.NoteStore, only ...string) ([
 	return homes, nil
 }
 
-func (h *Handler) checkLocations(ctx context.Context) error {
-	_, err := notebookHomes(ctx, h.notes)
-	return err
+func (h *Handler) isDatabaseNotebook(ctx context.Context, name string) (bool, error) {
+	if h.notes == nil {
+		return false, nil
+	}
+	homes, err := notebookHomes(ctx, h.notes, name)
+	return err == nil && len(homes) > 0 && !homes[0].Copying, err
 }
 
-// databaseNotebooks lists the notebooks of the database as a Worker reports its own. A notebook that is still being
-// copied is not among them: the Worker reports it.
+// databaseNotebooks lists the notebooks of the database.
 func (h *Handler) databaseNotebooks(ctx context.Context) ([]FolderProject, error) {
 	if h.notes == nil {
 		return nil, nil
@@ -639,7 +565,7 @@ func (h *Handler) databaseNotebooks(ctx context.Context) ([]FolderProject, error
 	return notebooks, err
 }
 
-// Agents must not write to a folder during or after a copy, or when its location is unknown.
+// Agents must not write to a code folder that shares a name with a database notebook, or when its location is unknown.
 func (h *Handler) blockedFolders(ctx context.Context) (func(string) bool, error) {
 	homes, err := notebookHomes(ctx, h.notes)
 	if err != nil {
@@ -650,21 +576,19 @@ func (h *Handler) blockedFolders(ctx context.Context) (func(string) bool, error)
 	}, nil
 }
 
-func namesFolder(folders []FolderProject, name string) bool {
-	return slices.ContainsFunc(folders, func(folder FolderProject) bool { return folder.Name == name })
-}
-
 // Live sessions and journals follow the note, not a name that can be reused after a rename or deletion.
-// This internal key cannot be a Worker path, which always starts with pages/.
 const liveNotePrefix = "notes/"
 
 func (h *Handler) livePageKey(ctx context.Context, notebook, path string) (string, error) {
-	homes, err := notebookHomes(ctx, h.notes, notebook)
-	if err != nil || len(homes) == 0 {
-		return path, err
+	if h.notes == nil {
+		return "", errNotesNeedPostgres
 	}
-	if homes[0].Copying {
-		return "", errNotebookMoving
+	homes, err := notebookHomes(ctx, h.notes, notebook)
+	if err != nil {
+		return "", err
+	}
+	if len(homes) == 0 || homes[0].Copying {
+		return "", missingNoteFile
 	}
 	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	defer cancel()
@@ -675,40 +599,23 @@ func (h *Handler) livePageKey(ctx context.Context, notebook, path string) (strin
 	return liveNotePrefix + id, nil
 }
 
-// A delayed save must never cross homes; carryLivePage takes what a folder's session kept to its note. The router checks the location again for each operation.
-func (h *Handler) livePagesFor(ctx context.Context, notebook, page string) (notebookPages, error) {
-	if strings.HasPrefix(page, liveNotePrefix) {
-		homes, err := notebookHomes(ctx, h.notes, notebook)
-		if err != nil {
-			return nil, err
-		}
-		if len(homes) == 0 || homes[0].Copying {
-			return nil, errNotebookMoving
-		}
-		return h.pages, nil
+// livePagesFor checks that the notebook is still in the database before a live save or restore.
+func (h *Handler) livePagesFor(ctx context.Context, notebook, _ string) (notebookPages, error) {
+	if h.notes == nil {
+		return nil, errNotesNeedPostgres
 	}
-	return h.workerOnly(ctx, notebook)
-}
-
-// carryLivePage gives a note what its page kept while the notebook was in a folder, and ends the session the page had
-// there: steps not saved yet, suggestions and comments. The store accepts nothing more from that session.
-func (h *Handler) carryLivePage(ctx context.Context, notebook, key string) (bool, error) {
-	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
-	defer cancel()
-	page, carried, err := h.notes.CarryLivePage(limited, restjobs.NoteRef{Notebook: notebook, ID: strings.TrimPrefix(key, liveNotePrefix)})
+	homes, err := notebookHomes(ctx, h.notes, notebook)
 	if err != nil {
-		return false, noteFailure(ctx, err)
+		return nil, err
 	}
-	if old := h.live.lookup(notebook, page); old != nil {
-		h.live.forget(old)
+	if len(homes) == 0 || homes[0].Copying {
+		return nil, missingNoteFile
 	}
-	return carried, nil
+	return h.pages, nil
 }
 
-// endMovedPage reports whether the page's address no longer leads to this session: a page that a kept result removed has
-// none any more. One of a folder whose notebook is now in
-// the database ends: its note goes on with what it kept, and saves it also when nobody opens the note again. A location
-// that cannot be read now changes nothing.
+// endMovedPage reports whether the page's address no longer leads to this session: a page that was renamed or removed
+// has none at this address any more. A location that cannot be read now changes nothing.
 func (h *Handler) endMovedPage(live *liveSession, page string) bool {
 	if h.live.lookup(live.notebook, live.page) != live {
 		return true
@@ -716,65 +623,9 @@ func (h *Handler) endMovedPage(live *liveSession, page string) bool {
 	if h.notes == nil {
 		return false
 	}
-	ctx := context.Background()
-	key, err := h.livePageKey(ctx, live.notebook, page)
+	key, err := h.livePageKey(context.Background(), live.notebook, page)
 	if err != nil && !refusedAs(err, "not_found") || key == live.page {
 		return false
 	}
-	if strings.HasPrefix(live.page, liveNotePrefix) {
-		return true
-	}
-	// Another note can have the page's name by now.
-	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
-	defer cancel()
-	id, err := h.notes.MovedNote(limited, live.notebook, live.page)
-	if err != nil {
-		return false
-	}
-	if id == "" {
-		h.live.forget(live) // The store still has its words.
-		return true
-	}
-	key = liveNotePrefix + id
-	carried, err := h.carryLivePage(ctx, live.notebook, key)
-	if err != nil {
-		return false
-	}
-	if carried {
-		if next, err := h.live.ensure(ctx, h.pages, live.notebook, key); err == nil {
-			_, _ = h.checkpointLive(ctx, next, false)
-			h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(next) })
-		}
-	}
 	return true
-}
-
-func (h *Handler) workerOnly(ctx context.Context, notebook string) (notebookPages, error) {
-	if err := h.refuseInDatabase(ctx, notebook); err != nil {
-		return nil, err
-	}
-	if router, ok := h.pages.(routedPages); ok {
-		return router.worker, nil
-	}
-	return h.pages, nil
-}
-
-// refuseInDatabase is why what only a Worker can do is not done for this notebook, or nil when a Worker keeps it.
-func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
-	if h.notes == nil {
-		return nil
-	}
-	homes, err := notebookHomes(ctx, h.notes, notebook)
-	if err == nil && len(homes) > 0 {
-		if homes[0].Copying {
-			return errNotebookMoving
-		}
-		return errNotebookNotAvailable
-	}
-	return err
-}
-
-// inDatabase reports whether the route's own calls enforce the notebook's location.
-func (route notebookRoute) inDatabase() bool {
-	return route.resultAction == "" || route.resultAction == "decide"
 }

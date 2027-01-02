@@ -295,7 +295,6 @@
 /v1/folder/notebooks/{project}/delegations/d-1/cancel/extra
 /v1/folder/notebooks//delegations/d-1/cancel
 /v1/folder/notebooks/{project}/delegations//cancel
-/v1/folder/notebooks/{project}/results/{job}
 /v1/folder/notebooks/{project}/results/{job}/
 /v1/folder/notebooks/{project}/results/{job}/extra
 /v1/folder/notebooks/{project}/results/{job}%2Fextra
@@ -368,7 +367,6 @@
 /v1/project-folders/{project}/canvas/
 /v1/project-folders/{project}/canvas/extra
 /v1/project-folders//canvas
-/v1/folder/notebooks/{project}/pictures/plan.md
 /v1/folder/notebooks/{project}/pictures/plan.png/extra
 /v1/events/
 /v1/events%2Fextra
@@ -388,6 +386,27 @@
 /v1/jobs//publish
 /v1/jobs/{job}/publication-check/
 /v1/jobs//publication-check
+
+  dashboard admin, dashboard submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
+  operator token, submitter token, shared key: any 404 not_found
+  worker token, no sign-in: any 401 unauthenticated
+/v1/folder/notebooks/{project}/results/{job}
+/v1/folder/notebooks/{project}/pictures/plan.md
+/v1/folder/notebooks/search
+/v1/folder/notebooks/{project}/pages/plan.md/live/events
+/v1/folder/notebooks/working
+/v1/folder/notebooks/{project}/pages
+/v1/folder/notebooks/{project}/download
+/v1/folder/notebooks/{project}/download/plan.docx
+/v1/folder/notebooks/{project}/pages/plan.md/links
+/v1/folder/notebooks/{project}/pages/plan.md/history
+/v1/folder/notebooks/{project}/pages/plan.md/live
+/v1/folder/notebooks/search?q=plan
+/v1/folder/notebooks/{project}/pictures/plan.png
+/v1/folder/notebooks/{project}/pages/plan.md/history/extra
+/v1/folder/notebooks/{project}/pages/plan.md/history/v1
+/v1/folder/notebooks/{project}/delegations/extra
+/v1/folder/notebooks/{project}/delegations/d-1
 
   dashboard admin: GET 200; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   dashboard submitter, submitter token: any 404 not_found
@@ -704,46 +723,24 @@
 /v1/folder/projects/{project}/setup
 /v1/folder/projects/new/setup
 
-  dashboard admin, dashboard submitter: GET 503 folder_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
+  dashboard admin, dashboard submitter: GET POST 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 not_found
   operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/folder/notebooks
+/v1/folder/notebooks/{project}/sources
 
   dashboard admin, dashboard submitter: GET 400 invalid_request; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
   operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/search
-/v1/folder/notebooks/{project}/pages/plan.md/live/events
 /v1/folder/notebooks/search?limit=5
 
-  dashboard admin, dashboard submitter: GET 503 folder_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/working
-
-  dashboard admin, dashboard submitter: GET 503 notebook_unavailable; HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/{project}/pages
-/v1/folder/notebooks/{project}/download
-/v1/folder/notebooks/{project}/download/plan.docx
-/v1/folder/notebooks/{project}/pages/plan.md/links
-/v1/folder/notebooks/{project}/pages/plan.md/history
-/v1/folder/notebooks/{project}/pages/plan.md/live
-/v1/folder/notebooks/search?q=plan
-/v1/folder/notebooks/{project}/pictures/plan.png
-
-  dashboard admin, dashboard submitter: GET PUT 400 invalid_request; HEAD POST PATCH DELETE OPTIONS 404 not_found
+  dashboard admin, dashboard submitter: GET PUT 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 not_found
   operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/folder/notebooks/{project}/pages/extra
+/v1/folder/notebooks/{project}/pages/plan.md
 
-  dashboard admin, dashboard submitter: GET 503 notebook_unavailable; HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/{project}/sources
-
-  dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
+  dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 503 notebook_unavailable
   operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/folder/notebooks/{project}/pictures
@@ -759,38 +756,13 @@
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/resolve
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/reopen
 /v1/folder/notebooks/{project}/delegations
-
-  dashboard admin, dashboard submitter: GET 503 notebook_unavailable; HEAD POST PATCH DELETE OPTIONS 404 not_found; PUT 400 invalid_request
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/{project}/pages/plan.md
-
-  dashboard admin, dashboard submitter: GET 404 not_found (That version of this page was not found. Open History and choose another one.); HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/{project}/pages/plan.md/history/extra
-/v1/folder/notebooks/{project}/pages/plan.md/history/v1
-
-  dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 404 not_found (That version of this page was not found. Open History and choose another one.)
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
 /v1/folder/notebooks/{project}/pages/plan.md/history/v1/restore
+/v1/folder/notebooks/{project}/delegations/d-1/cancel
 
-  dashboard admin, dashboard submitter: GET HEAD POST PUT PATCH OPTIONS 404 not_found; DELETE 404 not_found (The page is not open.)
+  dashboard admin, dashboard submitter: GET HEAD POST PUT PATCH OPTIONS 404 not_found; DELETE 503 notebook_unavailable
   operator token, submitter token, shared key: any 404 not_found
   worker token, no sign-in: any 401 unauthenticated
 /v1/folder/notebooks/{project}/pages/plan.md/live/comments/pc-1/messages/cm-1
-
-  dashboard admin, dashboard submitter: GET 404 not_found (No such delegation.); HEAD POST PUT PATCH DELETE OPTIONS 404 not_found
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/{project}/delegations/extra
-/v1/folder/notebooks/{project}/delegations/d-1
-
-  dashboard admin, dashboard submitter: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 404 not_found (No such delegation.)
-  operator token, submitter token, shared key: any 404 not_found
-  worker token, no sign-in: any 401 unauthenticated
-/v1/folder/notebooks/{project}/delegations/d-1/cancel
 
   dashboard admin, dashboard submitter: any 404 not_found
   operator token, submitter token, shared key, no sign-in: any 401 unauthenticated

@@ -7,11 +7,27 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
+
+type reviewDetails struct {
+	Agent         string    `json:"agent,omitempty"`
+	Run           *ownerRun `json:"run,omitempty"`
+	ChecksSkipped bool      `json:"checks_skipped,omitempty"`
+}
+
+func (h *Handler) reviewDetails(job restjobs.Snapshot) reviewDetails {
+	review := reviewDetails{Agent: agentLabel(job.ClaimedAgent, h.agentStatuses())}
+	if evidence := job.Verification; evidence != nil {
+		review.Run = projectRun(evidence.Run)
+		review.ChecksSkipped = slices.Contains(evidence.Limitations, restjobs.LimitationNotebookChecksSkipped)
+	}
+	return review
+}
 
 type proposalReader interface {
 	ReviewProposal(context.Context, string, string, string) ([]restjobs.ReviewNote, []restjobs.NoteFile, *restjobs.NoteReceipt, error)

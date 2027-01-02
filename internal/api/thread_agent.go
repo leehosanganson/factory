@@ -116,7 +116,8 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 }
 
 func (h *Handler) noPublishUnavailable(r *http.Request, project string) bool {
-	return h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: project}}) || h.refuseInDatabase(r.Context(), project) != nil
+	inDB, err := h.isDatabaseNotebook(r.Context(), project)
+	return inDB || err != nil || h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: project}})
 }
 
 // threadAgentInput requires the agent key; an empty string clears the agent.

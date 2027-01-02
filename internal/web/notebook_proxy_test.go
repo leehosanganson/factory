@@ -108,11 +108,14 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/results/job-1/pictures/after/plan.png", http.MethodGet, true},
 		{"/ui/api/v1/folder/notebooks/house/results/job-1/pictures/after/plan.png", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/results/job-1/pictures/plan.png", http.MethodGet, false},
-		{"/ui/api/v1/folder/notebooks/house/results/job-1/combine", http.MethodPost, true},
-		{"/ui/api/v1/folder/notebooks/house/results/job-1/combine", http.MethodGet, false},
-		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose", http.MethodPost, true},
-		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose", http.MethodGet, false},
-		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose/extra", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/decide", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/decide", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/decide/extra", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/combine", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/keep", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/discard", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/restore-before", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/results/job-1/other", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/restore", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history//restore", http.MethodPost, false},
@@ -252,7 +255,7 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 	if rejected := send(http.MethodDelete, message, "", "", "https://factory.example"); rejected.Code != http.StatusForbidden {
 		t.Fatalf("delete without CSRF status=%d; want 403", rejected.Code)
 	}
-	if accepted := send(http.MethodDelete, message, "", sessionData.CSRF, "https://factory.example"); accepted.Code != http.StatusNotFound || !strings.Contains(accepted.Body.String(), `"not_found"`) {
+	if accepted := send(http.MethodDelete, message, "", sessionData.CSRF, "https://factory.example"); accepted.Code != http.StatusServiceUnavailable || !strings.Contains(accepted.Body.String(), `"notebook_unavailable"`) {
 		t.Fatalf("delete was not passed to the API: status=%d body=%s", accepted.Code, accepted.Body.String())
 	}
 

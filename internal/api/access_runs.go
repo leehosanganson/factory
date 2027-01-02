@@ -23,7 +23,11 @@ func (h *Handler) filesOwner(job, project string) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	return store.FilesWorker(job, h.folders.isNotebook(project))
+	inDB, err := h.isDatabaseNotebook(context.Background(), project)
+	if err != nil {
+		return "", err
+	}
+	return store.FilesWorker(job, inDB)
 }
 
 func (v viewer) Usage(ctx context.Context, from, to time.Time) (restjobs.UsageTotals, error) {

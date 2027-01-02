@@ -348,19 +348,6 @@ func (h *Handler) askPages(ctx context.Context, person viewer, names []string, g
 			var files notebookFiles
 			if ok && json.Unmarshal(data, &files) == nil {
 				files.truncated = files.Truncated || len(files.Skipped) > 0
-				// Older Workers return a plain list for an unrecognized link query.
-				if files.AssetLinks == nil && target.Kind == restjobs.AssetPage && args["file"] != "" {
-					files.truncated = true
-					data, ok := person.askNotebook(ctx, "page_links", name, map[string]string{"path": "pages/" + target.File})
-					var old struct{ Links []struct{ File string } }
-					if ok && json.Unmarshal(data, &old) == nil {
-						files.AssetLinks = make(map[string][]int64)
-						number, _ := assetNumber(target.AssetID)
-						for _, link := range old.Links {
-							files.AssetLinks[link.File] = []int64{number}
-						}
-					}
-				}
 				answers[i] = &files
 			}
 		})

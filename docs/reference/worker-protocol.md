@@ -60,7 +60,7 @@ With `Factory-Criteria: 2` the agent ends its answer with one line for each succ
 
 | Capability | Access and limits |
 | --- | --- |
-| `project_notes`, `Factory-Database-Notes: 1` | The project's notes. **Only those that everyone who can open the project of the job can open**, checked at each call. 1 MiB of pages per call, pictures in pieces of 512 KiB with size and SHA-256 |
+| `Factory-Database-Notes: 1` | The project's notes from PostgreSQL. **Only those that everyone who can open the project of the job can open**, checked at each call. 1 MiB of pages per call, pictures in pieces of 512 KiB with size and SHA-256 |
 | `past_tickets` | The newest 50 approved or done tickets of the project, under the same rule. Request and answer at most 4 KiB each, 256 KiB together |
 | Notes not available | 503: repeat the claim. If the local copy fails, the run goes on without notes and the Worker logs it |
 | Copies on the Worker | Beside the checkout, in Docker in `/work/job/notes`. Read-only in the host sandbox. Deleted before the checks. After a crash a copy can stay until the next run of the ticket; delete left notebook run folders yourself |

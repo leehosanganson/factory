@@ -265,8 +265,6 @@ var routes = append([]route{
 	{path: "/v1/intake/{alias?}", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).serveIntake)},
 	// serveIntake refuses a longer path, and the proxy does so first.
 	{path: "/v1/intake/{alias...}", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, apiOnly: true, handle: adminRoute((*Handler).serveIntake)},
-	{path: "/v1/folder/notebooks/{name}/move", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessNotebook, handle: func(h *Handler, c routeCall) { h.showMove(c.w, c.r, c.params["name"]) }},
-	{path: "/v1/folder/notebooks/{name}/move-check", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessNotebook, handle: func(h *Handler, c routeCall) { h.checkNotebookMove(c.w, c.r, c.params["name"]) }},
 	{path: "/v1/folder/projects", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 	{path: "/v1/folder/projects/{action...}", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 	{path: "/v1/folder/actions/{id...}", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},

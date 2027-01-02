@@ -46,9 +46,8 @@ var errDocxTooLarge = errors.New("This page is too large to download as a Word f
 // docxModified is fixed, so the same page always gives the same file.
 var docxModified = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// downloadPageDocx sends one saved page as a Word file. The Worker reads the page as it does for the page view, so the
-// file holds the saved text, never a draft.
-func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name, file string) {
+// downloadPageDocx sends one saved page as a Word file. The file holds the saved text, never a draft.
+func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name, file string, person viewer) {
 	data, err := h.pages.Read(r.Context(), name, "pages/"+file)
 	if err != nil {
 		writePageAnswer(w, nil, err)
@@ -66,7 +65,7 @@ func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name,
 		return
 	}
 	document, err := notebookPageDocx(read.Page.Title, read.Content, func(files []string) map[string][]byte {
-		return h.docxPictureData(r.Context(), name, files)
+		return h.docxPictureData(r.Context(), name, files, person)
 	})
 	if errors.Is(err, errDocxTooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, "page_too_large", errDocxTooLarge.Error())

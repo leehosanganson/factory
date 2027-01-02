@@ -77,6 +77,9 @@ type handInTest struct {
 
 func newHandInTest(t *testing.T) *handInTest {
 	store, _ := newPostgresRemoteWorkerHTTPFixture(t)
+	if err := store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
+		t.Fatal(err)
+	}
 	test := &handInTest{T: t, store: store, notes: &handInNotes{fakePages: fakePages{pages: map[string]string{}}, credits: map[string][]string{}}}
 	test.restart()
 	if err := store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
@@ -104,7 +107,7 @@ func (test *handInTest) restart() {
 	h.harness.agents = map[string]*agentHarness{"pi": {present: true, settings: HarnessSettings{Revision: 1, Validation: 1, Provider: "anthropic", Model: "m", Status: "passed", Confirmed: true}}}
 	h.harness.names = map[string]agentName{"pi": {Name: "Product"}}
 	passOnTestWorker(h, "http-worker")
-	h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{{Name: "plan", Title: "Plan", State: "ready", Kind: "notebook", Versioned: true}}})
+	h.notes = test.store
 	h.pages, h.backend = test.notes, test.notes
 	test.h = h
 }
@@ -488,9 +491,6 @@ func TestPostgresHandInAndCancellation(t *testing.T) {
 func TestPostgresHandInCreatesDatabasePage(t *testing.T) {
 	test := newHandInTest(t)
 	claim, _ := test.run()
-	if err := test.store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
-		t.Fatal(err)
-	}
 	test.h.keepNotebooksIn(test.store)
 	answer := test.finished(claim, note("decision.md", "# Decision"))
 	_, text, err := test.store.ReadNote(t.Context(), "plan", "pages/Decision.md")
@@ -504,10 +504,8 @@ func TestPostgresHandInCreatesDatabasePage(t *testing.T) {
 func TestPostgresHandInOfAPrivateNotebook(t *testing.T) {
 	test := newHandInTest(t)
 	const secret, private = "Lavender", "garden-k3wq7z"
-	for name, title := range map[string]string{"plan": "Plan", private: "Our garden"} {
-		if err := test.store.CreateNotebook(t.Context(), name, title); err != nil {
-			t.Fatal(err)
-		}
+	if err := test.store.CreateNotebook(t.Context(), private, "Our garden"); err != nil {
+		t.Fatal(err)
 	}
 	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
 		groups, err := tx.StoredProjectGroups(ctx)
@@ -591,55 +589,6 @@ func TestPostgresHandInOfAPrivateNotebook(t *testing.T) {
 	}
 }
 
-// A folder notebook keeps its run's note too, also after a restart while no Worker has reported its folders.
-func TestPostgresHandInOfAFolderNotebook(t *testing.T) {
-	test := newHandInTest(t)
-	said := &restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
-	if in, err := test.h.workedOnNotebook(t.Context(), "garden", said); err != nil || !in {
-		t.Errorf("a run that says it was on a notebook: %t %v", in, err)
-	}
-	for folder, want := range map[string]bool{"plan": true, "widget": false} {
-		if in, err := test.h.workedOnNotebook(t.Context(), folder, &restjobs.VerificationEvidence{}); err != nil || in != want {
-			t.Errorf("%s: %t %v", folder, in, err)
-		}
-	}
-}
-
-// After a restart nobody knows yet that the folder of a reply is a private notebook. Its note waits for the Worker's
-// report instead of going to the main notebook of the project, which more people open.
-func TestPostgresHandInWaitsToKnowTheFolder(t *testing.T) {
-	test := newHandInTest(t)
-	if err := test.store.CreateNotebook(t.Context(), "shared", "Shared"); err != nil {
-		t.Fatal(err)
-	}
-	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
-		groups, err := tx.StoredProjectGroups(ctx)
-		if err != nil {
-			return err
-		}
-		return errors.Join(tx.PlaceFolder(ctx, "shared", groups[0].ID, false), tx.ChooseMain(ctx, groups[0].ID, "shared"))
-	}); err != nil {
-		t.Fatal(err)
-	}
-	test.h.keepNotebooksIn(test.store)
-	person := test.h.backgroundViewer("alice", test.h.accessReader())
-	reply := &restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}
-	home := func(folder string) (string, error) { return test.h.noteHome(t.Context(), person, folder, reply) }
-
-	folders := test.h.folders
-	test.h.folders = &folderRegistry{configured: true}
-	if notebook, err := home("plan"); err == nil {
-		t.Errorf("the note goes to %q before a Worker has reported the folder", notebook)
-	}
-	test.h.folders = folders
-	if notebook, err := home("plan"); err != nil || notebook != "plan" {
-		t.Errorf("after the report: %q %v", notebook, err)
-	}
-	if notebook, err := home("widget"); err != nil || notebook != "shared" {
-		t.Errorf("a reply on code: %q %v", notebook, err)
-	}
-}
-
 func TestPostgresHandInRetryChecksOriginalNotebook(t *testing.T) {
 	test := newHandInTest(t)
 	claim, _ := test.run()
@@ -650,6 +599,9 @@ func TestPostgresHandInRetryChecksOriginalNotebook(t *testing.T) {
 	}
 	test.notes.down = false
 	// A new destination is available, but the retry remembers the original one.
+	if err := test.store.CreateNotebook(t.Context(), "garden", "Garden"); err != nil {
+		t.Fatal(err)
+	}
 	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
 		groups, err := tx.StoredProjectGroups(ctx)
 		if err != nil {
@@ -659,10 +611,6 @@ func TestPostgresHandInRetryChecksOriginalNotebook(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	test.h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Kind: "notebook", Versioned: true},
-		{Name: "garden", State: "ready", Kind: "notebook", Versioned: true},
-	}})
 	if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "plan", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}); err != nil {
 		t.Fatal(err)
 	}

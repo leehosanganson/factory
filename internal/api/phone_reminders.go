@@ -72,28 +72,24 @@ func reminderMessage(due dueReminder, link string, named bool) alertMessage {
 	return alertMessage{Title: "Due today: " + cleanAlertText(due.line.Text, maxAlertTitleRunes), Body: "From your notebook " + cleanAlertText(due.title, maxAlertNotebookRunes) + ".", Link: link}
 }
 
-// dueReminders asks each ready notebook, as the digest does, for its lines dated day. complete is false
-// when the folder report is stale or a notebook did not answer, so a later check asks again.
+// dueReminders asks each database notebook, as the digest does, for its lines dated day. complete is false
+// when the database could not answer, so a later check asks again.
 func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueReminder, complete bool) {
 	ctx = h.notebookOperation(ctx)
 	notebooks := h.readyNotebooks(ctx)
 	if notebooks == nil {
 		return nil, false
 	}
-	// Those of the database come first, so a Worker that does not answer cannot use up the time for them.
-	if kept, err := h.databaseNotebooks(ctx); err == nil && len(kept) > 0 {
-		notebooks = append(kept, slices.DeleteFunc(notebooks, func(folder FolderProject) bool { return namesFolder(kept, folder.Name) })...)
-	}
 	if len(notebooks) > digestMaxReminderNotebooks {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}
 	ctx, cancel := context.WithTimeout(ctx, reminderPassBudget)
 	defer cancel()
-	complete = h.folders.fresh() // A stale report still leaves database notebooks to check.
+	complete = true
 	for _, notebook := range notebooks {
 		data, err := h.backend.callNotebook(ctx, "reminders", notebook.Name, map[string]string{})
 		if err != nil {
-			if h.notes == nil || ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return due, false
 			}
 			complete = false

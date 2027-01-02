@@ -34,18 +34,13 @@ func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
 	return job
 }
 
-// Notebooks lists the ready notebooks the person may open. It returns nil when readyNotebooks does. It also does when the
-// folder report is stale and they may open none of the database's, so the answer does not tell that there are some. A
-// server that never had a Worker misses no folder, so there an empty list is the answer.
+// Notebooks lists the database notebooks the person may open. It returns nil when readyNotebooks does.
 func (v viewer) Notebooks() []FolderProject {
-	open := slices.DeleteFunc(v.h.readyNotebooks(v.notebookContext()), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
-	if len(open) == 0 && !v.h.folders.fresh() {
-		if ctx := v.notebookContext(); v.h.checkLocations(ctx) == nil && v.h.noWorkerYet(ctx) {
-			return []FolderProject{}
-		}
+	ready := v.h.readyNotebooks(v.notebookContext())
+	if ready == nil {
 		return nil
 	}
-	return open
+	return slices.DeleteFunc(ready, func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
 }
 
 // NotebookNames names what Notebooks lists, or returns nil as it does.
@@ -91,15 +86,6 @@ func (v viewer) noteNotebook(ctx context.Context, folder string) (string, error)
 	notebooks = slices.DeleteFunc(notebooks, func(name string) bool { return !slices.Contains(folders, name) })
 	if slices.Contains(notebooks, main) {
 		return main, nil
-	}
-	if !v.h.folders.fresh() && !v.h.noWorkerYet(ctx) {
-		// A folder on a Worker that is away may be a better notebook, unless it is known to be something else.
-		known, _ := v.h.knownProjects()
-		if slices.ContainsFunc(folders, func(name string) bool {
-			return v.CanOpen(name) && !slices.Contains(notebooks, name) && !slices.ContainsFunc(known, func(p knownProject) bool { return p.alias == name && !p.notebook })
-		}) {
-			return "", errProjectsUnavailable
-		}
 	}
 	if len(notebooks) == 0 {
 		return "", handInRefused("this project has no place for notes yet")
@@ -154,14 +140,10 @@ func (v viewer) searchMemory(ctx context.Context, names []string, query string) 
 	return found
 }
 
-// pageSearch is what the Worker is asked to search. For a person who may not open everything it names the notebooks they
-// may open, so what the Worker leaves out for its limits says nothing about the others.
+// pageSearch is what the notebook search scans. For a person who may not open everything it names the notebooks they
+// may open, so what is left out for size limits says nothing about the others.
 func (v viewer) pageSearch(q string) pageSearchArgs {
-	args := pageSearchArgs{Query: q}
-	if v.h.notes != nil {
-		args.ready = v.NotebookNames()
-		args.stale = !v.h.folders.fresh() && !v.h.noWorkerYet(v.notebookContext())
-	}
+	args := pageSearchArgs{Query: q, ready: v.NotebookNames()}
 	if open, err := v.openProjects(); err != nil || !open.All {
 		// Never null, which asks for every notebook. The empty alias stands for work without a project.
 		names := slices.DeleteFunc(append([]string{}, open.Aliases...), func(alias string) bool { return alias == "" })

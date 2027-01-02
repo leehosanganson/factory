@@ -10,7 +10,6 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -188,35 +187,4 @@ func TestPostgresTicketFindsTheComputeUnderItsFormerID(t *testing.T) {
 	f.says("the renamed compute has no such agent", "Codex is not available on the compute with this ticket's files. This starts when it is back.")
 	f.elsewhere()
 	f.takes("new", bothProjects, renamed, f.next)
-}
-
-// A notebook run that failed left nothing, so the next one does not wait. After a result it does.
-func TestPostgresNotebookTicketWaitsOnlyForAResult(t *testing.T) {
-	store, h := newPostgresRemoteWorkerHTTPFixture(t)
-	h.folders.sync(folderSyncRequest{WorkerID: "one", BootID: "boot", Projects: []FolderProject{{Name: "plan", State: "ready", Kind: projectsfolder.NotebookKind, Versioned: true}}})
-	request := restjobs.Request{Repository: "plan", Task: "write"}
-	ticket, _, err := store.AdmitSessionThreadAs("notebook", "alice", request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, test := range []struct {
-		ended restjobs.Status
-		waits bool
-	}{{restjobs.StatusFailed, false}, {restjobs.StatusSucceeded, true}, {restjobs.StatusFailed, true}} {
-		claim, err := store.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprint("claim-", i), "one", "boot", []string{"widget"},
-			restjobs.FolderEligibility{Names: []string{"plan"}, Notebooks: []string{"plan"}}, true, nil, []restjobs.HarnessSelection{{}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.FinishRemoteAttempt(claim.Attempt, test.ended, restjobs.VerificationEvidence{}); err != nil {
-			t.Fatal(err)
-		}
-		_, next, _, err := store.AdmitThreadJobAs(ticket.Thread.ID, fmt.Sprint("notebook-", i), "alice", request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := h.filesWait(next.ID, "", "plan"); (got != "") != test.waits {
-			t.Errorf("after a run that %s it says %q, want a reason %v", test.ended, got, test.waits)
-		}
-	}
 }

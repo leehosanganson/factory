@@ -1,16 +1,12 @@
 package restweb
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
-
-	restapi "github.com/leehosanganson/factory/internal/api"
 )
 
 func TestSQLiteProjectMemoryAgent(t *testing.T) { onDurableStores(t, "SQLite", testProjectMemoryAgent) }
@@ -61,32 +57,35 @@ func testProjectMemoryAgent(t *testing.T, database sessionDatabase) {
 	t.Log(call(key, "read_memory", `{"id":"`+id+`"}`, "Buy apple trees"))
 }
 
-func TestSQLiteRememberTool(t *testing.T)   { onDurableStores(t, "SQLite", testRememberTool) }
+func TestSQLiteRememberTool(t *testing.T) {
+	onDurableStores(t, "SQLite", func(t *testing.T, database sessionDatabase) {
+		c := agentController(t, database)
+		owner := mustSignIn(t, c, "owner", teammateOperatorPassword)
+		member := c.teammate(t, owner, "dana")
+		project := c.project(t, owner, "Garden", "widget")
+		_, key := c.connectWith(t, member, "Release bot", "memory", project)
+		if text, failed := useTool(t, c, key, "remember", `{"title":"Paint it blue","text":"It is calm."}`); !failed || !strings.Contains(text, "cannot be reached now") {
+			t.Errorf("without PostgreSQL: %s", text)
+		}
+	})
+}
+
 func TestPostgresRememberTool(t *testing.T) { onDurableStores(t, "Postgres", testRememberTool) }
 
-// testRememberTool keeps decisions through the connection an agent uses, with a Worker that keeps the pages.
+// testRememberTool keeps decisions through the connection an agent uses, in a PostgreSQL notebook.
 func testRememberTool(t *testing.T, database sessionDatabase) {
-	const secret = "worker-shared-secret-for-this-test"
-	c := agentController(t, database, func(config *restapi.Config) {
-		config.RemoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Secret: []byte(secret), Store: struct{ restapi.RemoteWorkerStore }{}}
-	})
+	c := agentController(t, database)
 	owner := mustSignIn(t, c, "owner", teammateOperatorPassword)
 	member := c.teammate(t, owner, "dana")
 	project := c.project(t, owner, "Garden", "widget")
 	_, key := c.connectWith(t, member, "Release bot", "memory", project)
 	first := `{"title":"Paint it blue","text":"It is calm."}`
-	away := "cannot be reached now"
-	if strings.HasPrefix(t.Name(), "TestPostgres") {
-		away = "has no notebook" // The database has every notebook of a server that never had a Worker.
-	}
-	if text, failed := useTool(t, c, key, "remember", first); !failed || !strings.Contains(text, away) {
-		t.Errorf("without a Worker: %s", text)
+	if text, failed := useTool(t, c, key, "remember", first); !failed || !strings.Contains(text, "has no notebook") {
+		t.Errorf("without a notebook: %s", text)
 	}
 	id, leaving := c.connectWith(t, member, "Leaving bot", "memory", project)
-	listing := make(chan func(), 1)
-	startPageWorker(t, c, secret, listing)
-	if w := owner.send(t, c, http.MethodPut, "/ui/api/v1/project-folders/garden-notes", `{"project":"`+project+`","from":null}`); w.Code != http.StatusOK {
-		t.Fatalf("place the notebook: %d %s", w.Code, w.Body)
+	if w := owner.send(t, c, http.MethodPost, "/ui/api/v1/folder/notebooks", `{"title":"Garden notes","project":"`+project+`"}`); w.Code != http.StatusCreated {
+		t.Fatalf("create notebook: %d %s", w.Code, w.Body)
 	}
 
 	keep := func(key, args, want string) string {
@@ -107,14 +106,16 @@ func testRememberTool(t *testing.T, database sessionDatabase) {
 		t.Errorf("a missing decision: %s", text)
 	}
 
-	// The person disconnects the agent while the Worker still lists the pages.
-	listing <- func() {
-		if w := member.send(t, c, http.MethodPost, agentRemovePath, `{"id":"`+id+`"}`); w.Code >= 300 {
-			t.Errorf("disconnect: %d %s", w.Code, w.Body)
-		}
+	if w := member.send(t, c, http.MethodPost, agentRemovePath, `{"id":"`+id+`"}`); w.Code >= 300 {
+		t.Errorf("disconnect: %d %s", w.Code, w.Body)
 	}
-	if text, failed := useTool(t, c, leaving, "remember", `{"title":"Paint it black","text":"It is dark."}`); !failed || text != "Not kept. This agent is not connected any more." {
-		t.Errorf("a disconnected agent: %s", text)
+	req := httptest.NewRequest(http.MethodPost, "/ui/api/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remember","arguments":{"title":"Paint it black","text":"It is dark."}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+leaving)
+	denied := httptest.NewRecorder()
+	c.Handler.ServeHTTP(denied, req)
+	if denied.Code != http.StatusUnauthorized {
+		t.Errorf("a disconnected agent: %d %s", denied.Code, denied.Body)
 	}
 	if text, _ := useTool(t, c, key, "project_memory", `{}`); strings.Contains(text, "black") {
 		t.Errorf("a disconnected agent made a page: %s", text)
@@ -139,72 +140,4 @@ func testRememberTool(t *testing.T, database sessionDatabase) {
 			}
 		}
 	}
-}
-
-// startPageWorker has one notebook, garden-notes. It answers the calls about notebooks over the Worker's own routes, and keeps the pages in memory.
-// It runs what is in listing before it answers with a list.
-func startPageWorker(t *testing.T, c *controller, secret string, listing <-chan func()) {
-	send := func(path string, body, answer any) {
-		raw, _ := json.Marshal(body)
-		r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Authorization", "Bearer "+secret)
-		w := httptest.NewRecorder()
-		c.api.ServeHTTP(w, r)
-		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), answer) != nil {
-			t.Errorf("%s: %d %s", path, w.Code, w.Body)
-		}
-	}
-	type object = map[string]any
-	pages := map[string]string{}
-	answer := func(kind, notebook string, args map[string]string) any {
-		switch kind {
-		case "save_page":
-			pages[args["path"]] = args["content"]
-		case "read_page":
-			return object{"content": pages[args["path"]]}
-		case "list_pages":
-			select {
-			case act := <-listing:
-				act()
-			default:
-			}
-			list := []object{}
-			for path, content := range pages {
-				title, _, _ := strings.Cut(content[strings.Index(content, "# ")+2:], "\n")
-				list = append(list, object{"file": strings.TrimPrefix(path, "pages/"), "title": title, "type": "decision"})
-			}
-			return object{"pages": list}
-		}
-		return object{}
-	}
-	sync := func(results []object) []object {
-		var calls struct {
-			Ops []struct {
-				ID, Kind, Notebook string
-				Args               map[string]string
-			}
-		}
-		send("/v1/worker/notebook/sync", object{"worker_id": "worker-one", "boot_id": "boot-one", "results": results}, &calls)
-		results = []object{}
-		for _, op := range calls.Ops {
-			results = append(results, object{"id": op.ID, "ok": true, "message": "Done.", "data": answer(op.Kind, op.Notebook, op.Args)})
-		}
-		return results
-	}
-	send("/v1/worker/folder/sync", object{"worker_id": "worker-one", "boot_id": "boot-one", "projects": []object{{"name": "garden-notes", "versioned": true, "state": "ready", "reason": "", "kind": "notebook", "title": "Garden notes"}}, "results": []object{}}, &object{})
-	results := sync([]object{})
-	done, ended := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(ended)
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(time.Millisecond):
-				results = sync(results)
-			}
-		}
-	}()
-	t.Cleanup(func() { close(done); <-ended })
 }
