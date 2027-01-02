@@ -30,7 +30,17 @@ A claim can have these headers. The Controller keeps them with the run, and they
 | `Factory-Worker-Profile` | `Linux/1.0.0`: the name and version of a [described Worker](../../workers/README.md). A name has at most 40 letters, digits, spaces and hyphens |
 | `Factory-Agent-Versions` | `claude=claude/2.1.358, second=codex`: for each agent its name in the configuration, its adapter and its version, if that is known. At most 16 agents and 1600 bytes |
 
-A fact without this form is left out, and the claim still works. Versions have three numbers. Nothing is guessed: a run has no version when it used your own program, when the agent is started by a script (only the scripts of Nix that start a file in its store are known), when the agent did not say a version within 10 seconds, or when it started before the Worker had read one, just after a start or an update. With the Docker sandbox there is a version only for the image that Factory published, not for one built from it.
+A fact without this form is left out, and the claim still works. Versions have three numbers. The version is the one that the Worker knew at the claim.
+
+A run has no version when:
+
+- it used your own program;
+- a script starts the agent, except npm packages, scripts in Factory's own image and Nix scripts that start a file in the Nix store;
+- the agent did not say a version within 10 seconds;
+- it started before the Worker had read one, just after a start or an update;
+- the Docker sandbox used another image than the one that Factory published.
+
+**Known gap:** when a compiled launcher or an npm package starts another program, and only that program is updated, the old version can stay for up to 10 minutes.
 
 ## Ticket replies
 
