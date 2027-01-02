@@ -360,7 +360,7 @@ add_and_commit docs/guide/topic.md
 (cd "$TEST_REPO" && "$repo_root/.github/workflows/quick-tests.sh" HEAD~1 HEAD) > "$tmp_root/quick.log" 2>&1 || fail "a change without unit tests must pass: $(cat "$tmp_root/quick.log")"
 grep -Fq 'No tests were run: no matching local unit tests' "$tmp_root/quick.log" || fail 'the change without unit tests did not reach test-changed'
 
-# On main the attribution check starts at the newest passed run that the commit contains, on any page, or stops.
+# On main the attribution check starts at the newest passed run that the commit contains, on any page, or at the first commit.
 new_repo last-checked-main
 for change in 1 2 3; do add_and_commit internal/change.go "$change"; done
 cat > "$tmp_root/bin/gh" <<'GH'
@@ -379,10 +379,12 @@ unknown=0000000000000000000000000000000000000001
 [[ $(start "$(commit 1) $(commit 2)" "$(commit 0)") == "$(commit 1)" ]] || fail 'the start must be the newest passed run'
 [[ $(start "$(commit 0) $(commit 2)" "$(commit 1)") == "$(commit 2)" ]] || fail 'an older commit must not start at a newer one'
 [[ $(start "$unknown|$(commit 2)" "$(commit 0)") == "$(commit 2)" ]] || fail 'the start can be on a later page'
-for pages in '' "$unknown" "$(commit 0)" broken; do
-  if start "$pages" "$(commit 1)"; then fail "a missing start must stop the check: $pages"; fi
-  [[ -s $tmp_root/start.log ]] || fail 'a missing start must say why'
+first=$(git -C "$TEST_REPO" rev-list --max-parents=0 HEAD)
+for pages in '' "$unknown" "$(commit 0)"; do
+  [[ $(start "$pages" "$(commit 1)") == "$first" ]] || fail "without a passed run the whole history must be checked: $pages"
 done
+if start broken "$(commit 1)"; then fail 'the check must stop when GitHub does not answer'; fi
+[[ -s $tmp_root/start.log ]] || fail 'a missing answer must say why'
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
 if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v[0-9]+/{found=1} END{exit !found}' "$workflow"; then

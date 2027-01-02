@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints the newest commit of main before or at <head-sha> whose CI run passed. Every later commit still needs a look:
-# its run failed, was cancelled, or was replaced by a newer one while it waited.
+# its run failed, was cancelled, or was replaced by a newer one while it waited. Without a passed run it prints the first
+# commit, so that the whole history is checked: stopping here would keep main red for ever.
 set -euo pipefail
 
 head_sha=${1:?usage: last-checked-main.sh <head-sha>}
@@ -22,5 +23,5 @@ while :; do
   done
   page=$((page + 1))
 done
-echo "No passed run of main belongs to $head_sha or a commit before it, so it is unknown which commits were checked." >&2
-exit 1
+echo "No passed run of main belongs to $head_sha or a commit before it. The whole history is checked." >&2
+git rev-list --max-parents=0 "$head_sha" | tail -n 1
