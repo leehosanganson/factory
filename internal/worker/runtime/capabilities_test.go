@@ -153,7 +153,7 @@ func TestCapabilitiesOlderController(t *testing.T) {
 		_, _ = w.Write([]byte(`{"agents":{}}`))
 	}))
 	defer server.Close()
-	c := &remoteWorkerClient{secret: "test-secret", client: server.Client(), baseURL: server.URL, harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi", declarations: []restserver.CapabilityDeclaration{{ID: "tool", Kind: "tool", Label: "Tool", Check: "declared"}}}})}
+	c := &remoteWorkerClient{secret: "test-secret", client: server.Client(), baseURL: server.URL, harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {executable: "/bin/sh", adapter: "pi", declarations: []restserver.CapabilityDeclaration{{ID: "tool", Kind: "tool", Label: "Tool", Check: "declared"}}}})}
 	for range 2 {
 		if err := c.sendAgentReport(context.Background(), c.agentReportLocked(), &restapi.WorkerHarnessReply{}); err != nil {
 			t.Fatal(err)

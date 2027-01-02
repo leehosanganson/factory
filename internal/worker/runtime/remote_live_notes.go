@@ -112,7 +112,7 @@ func newLiveNotes(client *remoteWorkerClient, attempt remoteWorkerAttempt) *live
 // liveNotesFor returns the attempt's live channel, or nil when its notes wait for the next run. A
 // ticket run whose agent cannot resume closes live notes at once and says why.
 func liveNotesFor(client *remoteWorkerClient, claim remoteWorkerClaim, ticketRun bool) *liveNotes {
-	if !ticketRun || !client.offersLiveNotes() {
+	if !ticketRun || !claim.liveNotesOffered {
 		return nil
 	}
 	live := newLiveNotes(client, claim.Attempt)

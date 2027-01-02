@@ -38,7 +38,9 @@ It takes no job and no lock, calls no server and leaves the configuration alone.
 | Sign-in | No agent is left that can take work | No login on this computer. The check cannot see keys in Factory or in the model gateway |
 | Capabilities | | One that the configuration promises is missing |
 
-It starts each agent only with `--version`, in an empty home folder and without your keys. With the host sandbox, it starts them in it, or not at all when the sandbox is not ready. Without one, this is **no isolation**: a program can still reach all that your account can. The check never shows what a program or a file said, only the version number. With the Docker sandbox the agents are in another image, so their versions are not checked, and the check does not try to make a network.
+At startup the Worker lists missing agent programs in its log. If none of its configured agents has a program, it stops. Otherwise the other agents keep working. If a program disappears, jobs for that agent wait. Install it again at the same path. The Worker picks it up without a restart. An old version gives one warning per version and still gets work. The Worker does not start a wrapper script, such as an `npx` or `asdf` one, to read a version, so it cannot warn about that one.
+
+The check starts each agent only with `--version`, in an empty home folder and without your keys. With the host sandbox, it starts them in it, or not at all when the sandbox is not ready. Without one, this is **no isolation**: a program can still reach all that your account can. The check never shows what a program or a file said, only the version number. With the Docker sandbox the agents are in another image, so their versions are not checked, and the check does not try to make a network.
 
 ## Which jobs a Worker gets
 

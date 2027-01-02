@@ -138,7 +138,7 @@ func TestRemoteReplyDispatchWithoutRepository(t *testing.T) {
 func TestReplyCapabilityAndUnsupportedAdapters(t *testing.T) {
 	for _, adapter := range []string{"pi", "claude", "codex", "gemini", "opencode", "a2a-pi"} {
 		t.Run(adapter, func(t *testing.T) {
-			native := nativeHarness{adapter: adapter}
+			native := nativeHarness{executable: "/bin/sh", adapter: adapter}
 			supported := adapter == "pi" || adapter == "claude"
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request struct {

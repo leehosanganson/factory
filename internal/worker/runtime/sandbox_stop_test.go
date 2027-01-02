@@ -94,8 +94,8 @@ func (s *stopTicket) run(parent context.Context, agent sandbox.HarnessFunc) (*re
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: id, ThreadID: stopTestThread, ThreadPosition: s.position}, Attempt: remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "add a result file"
 	if s.live != nil {
-		claim.liveNotesAdapter = true
-		s.client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}, key: sandboxTestKey}}
+		claim.liveNotesOffered, claim.liveNotesAdapter = true, true
+		s.client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude", sandbox: s.executor}, key: sandboxTestKey}}
 	}
 	config := configRemoteWithChecks(s.checks, nil)
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"

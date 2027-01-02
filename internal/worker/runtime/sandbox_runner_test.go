@@ -915,7 +915,7 @@ func TestSandboxedAgentsAreReadyOnlyWithAControllerKey(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("ANTHROPIC_API_KEY", "sk-the-workers-own-key")
-	client := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "pi": {adapter: "pi"}})}
+	client := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {executable: "/bin/sh", adapter: "claude"}, "pi": {executable: "/bin/sh", adapter: "pi"}})}
 	if ready := client.readyAgents(); !slices.Contains(ready, "claude") {
 		t.Fatalf("without the sandbox, the Worker's own key should make Claude Code ready: %v", ready)
 	}

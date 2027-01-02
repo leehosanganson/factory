@@ -132,7 +132,7 @@ func TestLateRunFailureKeepsTheNewCheckResult(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
-	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi", executable: "/bin/sh"}})}
 	run := client.harnessRuns["pi"]
 	run.revision, run.validation, run.result = 1, 8, "passed"
 	client.reportHarnessExecutionFailure(context.Background(), "pi", restapi.HarnessSettings{Revision: 1, Validation: 7})
@@ -227,7 +227,7 @@ func TestAgentReportReachesAnOlderController(t *testing.T) {
 		_, _ = w.Write([]byte(`{"agents":{"pi":{"revision":3}}}`))
 	}))
 	defer server.Close()
-	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {executable: "/bin/sh", adapter: "pi"}})}
 	send := func() (restapi.WorkerHarnessReply, error) {
 		statuses = nil
 		var reply restapi.WorkerHarnessReply

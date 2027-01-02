@@ -3,9 +3,9 @@ package runtime
 import (
 	"context"
 	"io"
+	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
@@ -26,12 +26,39 @@ const agentVersionsPause = 30 * time.Second
 
 // workerProfile names the description that fits this Worker, and its version.
 func workerProfile(config restserver.RemoteWorkerConfig) string {
-	in := WorkerCheckInput{System: goruntime.GOOS, Image: os.Getenv("FACTORY_IMAGE_ROLE") == "remote-worker"}
-	profile, err := workers.Load(profileFolder(in, config.Sandbox != nil && config.Sandbox.Enabled))
+	profile, err := runtimeProfile(config.Sandbox != nil && config.Sandbox.Enabled)
 	if err != nil {
 		return ""
 	}
 	return profile.Name + "/" + profile.Version
+}
+
+func runtimeProfile(docker bool) (workers.Description, error) {
+	in := WorkerCheckInput{System: goruntime.GOOS, Image: os.Getenv("FACTORY_IMAGE_ROLE") == "remote-worker"}
+	return workers.Load(profileFolder(in, docker))
+}
+
+// Only the version reader writes this set. Never log a program's own output.
+type versionWarnings struct {
+	profile workers.Description
+	seen    map[[2]string]bool
+}
+
+func newVersionWarnings(docker bool) versionWarnings {
+	profile, _ := runtimeProfile(docker)
+	return versionWarnings{profile: profile, seen: make(map[[2]string]bool)}
+}
+
+func (w versionWarnings) check(name, version string) {
+	key := [2]string{name, version}
+	if w.seen[key] {
+		return
+	}
+	point := versionDecision(CheckPoint{Found: version, Required: w.profile.Lowest(name), State: CheckOK}, os.Getenv("FACTORY_IMAGE_ROLE") == "remote-worker")
+	if point.State != CheckOK {
+		w.seen[key] = true
+		log.Printf("warning: %s: %s. %s", name, point.Words, point.Fix)
+	}
 }
 
 // setRunFacts says in a claim what would do the work. They are headers, because a server that does not know them
@@ -87,6 +114,7 @@ type agentProgram struct{ name, executable string }
 // agentVersions knows the versions of the agents on this computer. It starts them beside the work, so a program that
 // hangs delays no claim. A claim only looks whether the file is still the one that said its version.
 type agentVersions struct {
+	warnings versionWarnings
 	programs []agentProgram
 	ask      func(ctx context.Context, path string) (string, error)
 	changed  chan struct{}
@@ -103,7 +131,7 @@ type knownVersion struct {
 }
 
 func newAgentVersions(programs []agentProgram, ask func(context.Context, string) (string, error)) *agentVersions {
-	return &agentVersions{programs: programs, ask: ask, changed: make(chan struct{}, 1), pause: agentVersionsPause, known: map[agentProgram]knownVersion{}}
+	return &agentVersions{warnings: newVersionWarnings(false), programs: programs, ask: ask, changed: make(chan struct{}, 1), pause: agentVersionsPause, known: map[agentProgram]knownVersion{}}
 }
 
 // of is the version of a program, or "" when it is not known or the program has changed since.
@@ -159,28 +187,25 @@ func (v *agentVersions) read(ctx context.Context, program agentProgram, all bool
 		return
 	}
 	version := ""
+	// A wrapper can download or start anything, and it can switch agents without changing its file.
 	if before.isAgent() {
 		output, err := v.ask(ctx, before.start)
 		if ctx.Err() != nil {
 			return
 		}
 		if err == nil {
-			version = plainAgentVersion(program.name, output)
+			version = workers.AgentVersion(program.name, output)
+		}
+		v.warnings.check(program.name, version)
+		// A trial version without its suffix names another release.
+		if strings.Contains(output, version+"-") || strings.Contains(output, version+"+") {
+			version = ""
 		}
 	}
 	// When the file changed meanwhile, the next claim sees that and has it read again.
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.known[program] = knownVersion{before, version}
-}
-
-// plainAgentVersion leaves out a trial version, such as 2.0.0-beta.1, because its three numbers alone name another one.
-func plainAgentVersion(name, output string) string {
-	version := workers.AgentVersion(name, output)
-	if version == "" || strings.Contains(output, version+"-") || strings.Contains(output, version+"+") {
-		return ""
-	}
-	return version
 }
 
 // programFile is enough to see that a program was replaced. A package manager can give a new file an old date, so the
@@ -192,7 +217,7 @@ type programFile struct {
 }
 
 func findProgramFile(executable string) (programFile, bool) {
-	start, err := exec.LookPath(executable)
+	start, err := agentPath(executable)
 	if err == nil {
 		start, err = filepath.Abs(start)
 	}
