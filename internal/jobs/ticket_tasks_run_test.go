@@ -338,6 +338,28 @@ func TestPostgresTaskRunWorkers(t *testing.T) {
 	b.want("build done", "extend done")
 }
 
+func TestPostgresTaskRunDeliveryBusy(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("second", "builder", nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	c := b.claim("worker", "builder", "one")
+	_, err := s.db.Exec(`INSERT INTO factory_deliveries(job_id,worker_id,generation,commit_id,description,state) VALUES($1,'worker',1,'abc','sending','sending')`, c.Job.ID)
+	must(t, err)
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "kept"}))
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 1 || snap.Jobs[0].Status != StatusSucceeded || b.task("first").Result != "kept" {
+		t.Fatal("lost the finish or admitted during delivery")
+	}
+	_, err = s.db.Exec(`UPDATE factory_deliveries SET state='held' WHERE job_id=$1`, c.Job.ID)
+	must(t, err)
+	must(t, s.RecoverTasks(t.Context()))
+	if !strings.Contains(b.claim("worker", "builder", "two").Job.Request.Task, "Your task: second") {
+		t.Fatal("recovery did not admit the next task")
+	}
+}
+
 func TestPostgresTaskRunRecovery(t *testing.T) {
 	s, b := taskRunBook(t)
 	b.agentTask("first", "builder", nil)

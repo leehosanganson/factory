@@ -133,7 +133,7 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 		req := ticketRequest(ThreadRepository(current), prompt.String(), task.Agent)
 		req.line = task.ID
 		job, err := s.admitStepMemberTx(ctx, tx, id, starter, starter, req, len(current.Jobs)+1)
-		if errors.Is(err, ErrQueueFull) || errors.Is(err, ErrIssueChanged) {
+		if errors.Is(err, ErrQueueFull) || errors.Is(err, ErrIssueChanged) || errors.Is(err, ErrDeliveryBusy) || errors.Is(err, ErrStepActive) || errors.Is(err, ErrThreadBlocked) {
 			return nil
 		}
 		if err != nil {
