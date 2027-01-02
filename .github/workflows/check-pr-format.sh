@@ -7,6 +7,8 @@ set -euo pipefail
 : "${PR_BODY?PR_BODY is required}"
 : "${PR_NUMBER:?PR_NUMBER is required}"
 PR_AUTHOR=${PR_AUTHOR:-}
+# The changed files of the web app's screens, one per line. Empty when unknown.
+export PR_SCREENS=${PR_SCREENS:-}
 
 types='feat|fix|docs|refactor|perf|build|ci|chore|style|revert'
 problems=()
@@ -106,6 +108,32 @@ if closing or re.search(issue, named, re.I):
                 errors.append(f'Row {row} needs {columns[j].capitalize()}.')
     if not row:
         errors.append('End-to-end test evidence needs the requirement table from the template and at least one row.')
+
+# A new or changed screen is compared with its agreed design, state by state.
+if os.environ.get('PR_SCREENS', '').strip() and re.match(r'(feat|fix|style)\b', os.environ['PR_TITLE']):
+    design = sections.get('design compared', [])
+    if not any((m := re.match(r'(?:[-*]\s+)?No design:(.*)', line, re.I)) and not empty(m[1]) for line in design):
+        columns = ['screen and state', 'agreed', 'built', 'what differs and why']
+        start = next((i for i, line in enumerate(design) if cells(line) == columns), None)
+        rows = []
+        for line in design[start+2:] if start is not None else []:
+            if '|' not in line:
+                break
+            rows.append(cells(line))
+        if not rows:
+            errors.append("This changes a screen. '## Design compared' needs the table from the template, or 'No design: <reason>'.")
+        for n, values in enumerate(rows, 1):
+            if len(values) != 4:
+                errors.append(f'Design row {n} needs four cells. Escape pipes with \\|.')
+                continue
+            if not re.search(r'https://\S+/[0-9a-f]{40}/', values[1]):
+                errors.append(f'Design row {n} needs the agreed picture, linked by its commit.')
+            if not re.search(media, values[2], re.I):
+                errors.append(f'Design row {n} needs a picture of the built screen.')
+            if empty(values[0]) or empty(values[3]):
+                errors.append(f"Design row {n} needs its state, and each difference with its reason or 'none'.")
+        if rows and not re.search(r'^(?:[-*]\s+)?Design check:\s*\[?.*https://github\.com/\S+/issues/\d+#issuecomment-\d+', '\n'.join(design), re.I | re.M):
+            errors.append("'## Design compared' needs 'Design check: <link to the comment in the issue>'.")
 for error in errors:
     print(error)
 PY
