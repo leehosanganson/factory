@@ -22,7 +22,7 @@ func TestTicketNotebookResult(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
 			root, alias, _ := notebookTestFolder(t)
-			results, err := serverResultsBase()
+			results, err := ServerResultsBase()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +55,7 @@ func TestTicketNotebookResult(t *testing.T) {
 			if before != gitOutput(t, dir, "show-ref") || gitOutput(t, dir, "status", "--porcelain") != "" {
 				t.Fatal("Check changed the notes")
 			}
-			if _, err := os.Stat(filepath.Join(results, aliasDirectory(alias), "replies", claim.Job.ID)); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(results, AliasDirectory(alias), "replies", claim.Job.ID)); !os.IsNotExist(err) {
 				t.Fatal("kept Check files")
 			}
 		})

@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/server"
-	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 const (
@@ -89,7 +89,7 @@ func newWorkerService(out io.Writer) (workerService, error) {
 	if err != nil {
 		return workerService{}, err
 	}
-	return workerService{unit: filepath.Join(config, "systemd", "user", workerUnit), config: filepath.Join(config, "factory", "host-worker", "worker.json"), secret: filepath.Join(state, "factory", "host-worker", "secret"), state: state, program: program, uid: os.Geteuid(), out: out, command: workerCommand, compose: composeCommand, sandbox: serverruntime.CheckHostSandbox, rename: os.Rename, pause: time.Sleep}, nil
+	return workerService{unit: filepath.Join(config, "systemd", "user", workerUnit), config: filepath.Join(config, "factory", "host-worker", "worker.json"), secret: filepath.Join(state, "factory", "host-worker", "secret"), state: state, program: program, uid: os.Geteuid(), out: out, command: workerCommand, compose: composeCommand, sandbox: workerruntime.CheckHostSandbox, rename: os.Rename, pause: time.Sleep}, nil
 }
 
 func runWorkerService(args []string, out io.Writer) error {
@@ -267,7 +267,7 @@ func (w workerService) status(asJSON bool) error {
 			ctx, cancel := context.WithTimeout(context.Background(), workerProbeTimeout)
 			defer cancel()
 			if err == nil && isJoinedKey(secret.Value()) {
-				status, err := serverruntime.ProbeWorker(ctx, cfg, secret.Value())
+				status, err := workerruntime.ProbeWorker(ctx, cfg, secret.Value())
 				s.Connected = err == nil && status == http.StatusNoContent
 			} else {
 				s.Connected = err == nil && strings.HasPrefix(cfg.ControllerBaseURL, "http://127.0.0.1:") && probeController(ctx, cfg.ControllerBaseURL, secret.Value()) == nil

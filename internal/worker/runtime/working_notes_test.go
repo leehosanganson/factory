@@ -240,7 +240,7 @@ func TestWorkingHostRename(t *testing.T) {
 
 func TestWorkingNotesSweep(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 `), 0700))
 		config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "pi", Executable: program}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "30s", HarnessOutputBytes: 8192}}
 		check(runRemoteWorkerAttempt(ctx, config, c, *claim))
-		parent, err := serverResultsBase()
+		parent, err := ServerResultsBase()
 		check(err)
 		entries, err := os.ReadDir(filepath.Join(parent, workingNotesRoot))
 		check(err)

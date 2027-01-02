@@ -670,7 +670,7 @@ func TestPostgresFreshAfterCancel(t *testing.T) {
 	}
 	confirm(queue("prepare"))
 	root, _ := newDownloadTestRepo(t)
-	copies := filepath.Join(resolvedTempDir(t), aliasDirectory("widget"), "threads")
+	copies := filepath.Join(resolvedTempDir(t), AliasDirectory("widget"), "threads")
 	partial := filepath.Join(copies, ticket.Thread.ID)
 	if err := os.MkdirAll(partial, 0700); err != nil {
 		t.Fatal(err)
@@ -753,7 +753,7 @@ func TestPostgresTicketStart(t *testing.T) {
 					}
 					move := take("return", "alder")
 					c := &agentGitController{worker: "alder"}
-					copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+					copies := filepath.Join(results, AliasDirectory("widget"), "threads")
 					const id = "00000000-0000-4000-8000-000000000010"
 					if checkout != "missing" {
 						c.freshHistory = "first task"
@@ -890,7 +890,7 @@ func TestPostgresMissingFreshCheckout(t *testing.T) {
 				t.Fatal(c.finished.Evidence.Failure)
 			}
 			if target == "birch" {
-				checkKeptDraft(t, filepath.Join(results[target], aliasDirectory("widget"), "threads"), id, "draft", "private\n")
+				checkKeptDraft(t, filepath.Join(results[target], AliasDirectory("widget"), "threads"), id, "draft", "private\n")
 			}
 		})
 	}
@@ -957,7 +957,7 @@ func simulateFullPreparation(t *testing.T) {
 func TestFreshStopsAfterIdentity(t *testing.T) {
 	root, _ := newDownloadTestRepo(t)
 	results := resolvedTempDir(t)
-	copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+	copies := filepath.Join(results, AliasDirectory("widget"), "threads")
 	c := &agentGitController{freshHistory: "first task"}
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -990,7 +990,7 @@ func TestTicketFolderRecovery(t *testing.T) {
 			t.Run(damage+"/"+run, func(t *testing.T) {
 				results := resolvedTempDir(t)
 				id := runScriptAttempt(t, &agentGitController{}, 0, scriptAgent{script: "echo draft > keep.txt; exit 1"}, nil, root, results, nil)
-				copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+				copies := filepath.Join(results, AliasDirectory("widget"), "threads")
 				dir := filepath.Join(copies, id)
 				var err error
 				switch damage {
@@ -1065,7 +1065,7 @@ func TestFreshPreparationRetry(t *testing.T) {
 	for _, stop := range []string{"folder", "unfinished checkout", "complete", "link", "linked worktree", "collision", "identity", "permissions"} {
 		t.Run(stop, func(t *testing.T) {
 			results := resolvedTempDir(t)
-			copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+			copies := filepath.Join(results, AliasDirectory("widget"), "threads")
 			dir := filepath.Join(copies, ticket)
 			kept := filepath.Join(copies, ".kept-"+ticket+"-"+retry)
 			other := filepath.Join(copies, "00000000-0000-4000-8000-000000000099")
@@ -1143,7 +1143,7 @@ func TestMovedReviewCheckout(t *testing.T) {
 	root, run := newDownloadTestRepo(t)
 	bare := localPush(t, root)
 	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
-	birch, err := serverResultsBase()
+	birch, err := ServerResultsBase()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1216,7 +1216,7 @@ func TestMovedReviewCheckout(t *testing.T) {
 
 	t.Run("held on return", func(t *testing.T) {
 		thread := strings.TrimPrefix(first.Branch, "factory/job/")
-		copies := filepath.Join(birch, aliasDirectory("widget"), "threads")
+		copies := filepath.Join(birch, AliasDirectory("widget"), "threads")
 		draft := strings.Repeat("d", 200)
 		mustWrite(t, filepath.Join(copies, thread, "worktree", draft), "private draft\n", 0600)
 		c.worker, c.secretCheck, c.freshHistory = "birch", true, "first task"
@@ -1342,7 +1342,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 			p := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
 			c := &agentGitController{delivery: true, review: &policy}
 			results := resolvedTempDir(t)
-			copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+			copies := filepath.Join(results, AliasDirectory("widget"), "threads")
 			thread := filepath.Base(branch)
 			if tc.mode == "ahead" || tc.mode == "ignored" {
 				runScriptAttempt(t, c, 1, scriptAgent{script: "echo ok"}, []string{"true"}, "", results, p)
@@ -1487,7 +1487,7 @@ func TestPostgresStoppedMove(t *testing.T) {
 					git("commit", "-qam", "later")
 					git("push", bare, "HEAD:refs/heads/"+out.Branch)
 				}
-				copies := filepath.Join(alder, aliasDirectory("widget"), "threads")
+				copies := filepath.Join(alder, AliasDirectory("widget"), "threads")
 				const id = "00000000-0000-4000-8000-000000000010"
 				if report == "partial open" {
 					if err := os.MkdirAll(filepath.Join(copies, id), 0700); err != nil {
@@ -1586,7 +1586,7 @@ func TestPostgresStoppedMove(t *testing.T) {
 				if report == "lost start" {
 					file = ".ticket-start"
 				}
-				dir := filepath.Join(results, aliasDirectory("widget"), "threads", "00000000-0000-4000-8000-000000000010")
+				dir := filepath.Join(results, AliasDirectory("widget"), "threads", "00000000-0000-4000-8000-000000000010")
 				if err := os.Remove(filepath.Join(dir, file)); err != nil {
 					t.Fatal(err)
 				}
@@ -1676,7 +1676,7 @@ func TestPostgresResumeReview(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+				copies := filepath.Join(results, AliasDirectory("widget"), "threads")
 				work := filepath.Join(copies, "00000000-0000-4000-8000-000000000010", "worktree")
 				if files != "draft" {
 					folderTestGit(t, work, "commit", "-qam", "unfinished")
@@ -1930,7 +1930,7 @@ func TestReviewCheckout(t *testing.T) {
 				runner = testAgent(executor)
 			}
 			if mode == "update" || mode == "sandbox" {
-				state := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "state")
+				state := filepath.Join(results, AliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "state")
 				mustWrite(t, filepath.Join(state, sandbox.HandInDir, "draft"), "host", 0600)
 				mustWrite(t, filepath.Join(state, sandboxStateDir, sandbox.HandInDir, "draft"), "sandbox", 0600)
 				before := folderSnapshot(t, state)
@@ -1955,7 +1955,7 @@ func TestReviewCheckout(t *testing.T) {
 				return
 			}
 			if interrupted {
-				dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
+				dir := filepath.Join(results, AliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
 				if c.finished.Status == restjobs.StatusSucceeded || folderTestGit(t, bare, "rev-parse", branch) != head || folderTestGit(t, dir, "rev-parse", "HEAD") != head || folderTestGit(t, dir, "status", "--porcelain") != "" {
 					t.Fatal("check changed ticket or published")
 				}
@@ -2003,7 +2003,7 @@ func TestReviewCheckout(t *testing.T) {
 				if c.reviewBase != folderTestGit(t, bare, "rev-parse", "main") || folderTestGit(t, bare, "show", branch+":keep.txt") != "human" {
 					t.Fatal("wrong project commit or checked files")
 				}
-				dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
+				dir := filepath.Join(results, AliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
 				tip := folderTestGit(t, bare, "rev-parse", branch)
 				change := restprovider.Change{ReviewHead: head, ReviewBase: c.reviewBase}
 				if !deliveryCommitAvailable(t.Context(), dir, tip, change) || deliveryCommitAvailable(t.Context(), dir, tip, restprovider.Change{}) {
@@ -2017,7 +2017,7 @@ func TestReviewCheckout(t *testing.T) {
 				if mode == "dirty" && (prompt != "" || c.finished.Evidence.Failure != restjobs.FailureTicketIdentity) {
 					t.Fatal("advanced a dirty copy over newer work")
 				}
-				work := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
+				work := filepath.Join(results, AliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
 				if data, err := os.ReadFile(filepath.Join(work, "keep.txt")); err != nil || string(data) != "draft\n" {
 					t.Fatal("lost local draft", err)
 				}
@@ -2296,7 +2296,7 @@ func TestHeldWorkKeepsAdvisoryTimeout(t *testing.T) {
 
 func TestAllowOnlyHeldCommit(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
-	results, err := serverResultsBase()
+	results, err := ServerResultsBase()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2313,7 +2313,7 @@ func TestAllowOnlyHeldCommit(t *testing.T) {
 	policy := restserver.ProviderConfig{Backend: "github", Repositories: map[string]string{"widget": "acme/widget"}, BaseBranch: "main"}
 	d := restjobs.DeliveryTask{OwnerToken: strings.Repeat("a", 64), JobID: id, Commit: held.Commit, Policy: policy.RemotePublicationPolicy("widget"), Allowed: true}
 	d.Text, _ = json.Marshal(map[string]string{"digest": held.Digest})
-	path := filepath.Join(results, aliasDirectory("widget"), "threads", id, "held-"+held.Digest)
+	path := filepath.Join(results, AliasDirectory("widget"), "threads", id, "held-"+held.Digest)
 	stat, err := os.Stat(path)
 	if err != nil || stat.Mode().Perm() != 0600 {
 		t.Fatal("description not private")

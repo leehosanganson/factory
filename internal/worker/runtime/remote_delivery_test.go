@@ -3,14 +3,15 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	restprovider "github.com/leehosanganson/factory/internal/provider"
-	restserver "github.com/leehosanganson/factory/internal/server"
 	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func TestDeliveryPollBeforeNextClaim(t *testing.T) {

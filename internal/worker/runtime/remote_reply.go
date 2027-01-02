@@ -142,11 +142,11 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 }
 
 func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root string, source restjobs.TicketSource) (harness.Reply, *restjobs.HandIn, error) {
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		return harness.Reply{}, nil, err
 	}
-	results := filepath.Join(base, aliasDirectory(claim.Job.Request.Repository))
+	results := filepath.Join(base, AliasDirectory(claim.Job.Request.Repository))
 	copies := filepath.Join(results, "replies")
 	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
 	if err != nil {
@@ -263,7 +263,7 @@ func removeReplyCopy(dir string) error {
 }
 
 func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWorkerClaim, limit int) (harness.Reply, error) {
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		return harness.Reply{}, err
 	}

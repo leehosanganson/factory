@@ -22,6 +22,7 @@ import (
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/server"
 	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -122,9 +123,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 				ctx, stop := foregroundContext()
 				defer stop()
 				if check {
-					return serverruntime.CheckRemoteWorker(ctx, config)
+					return workerruntime.CheckRemoteWorker(ctx, config)
 				}
-				return serverruntime.RunRemoteWorker(ctx, config)
+				return workerruntime.RunRemoteWorker(ctx, config)
 			}
 			configPath, err := parseWorkerOptions(args[1:])
 			if err != nil {
@@ -136,7 +137,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			}
 			ctx, stop := foregroundContext()
 			defer stop()
-			return serverruntime.RunWorker(ctx, config)
+			return workerruntime.RunWorker(ctx, config)
 		case "intake-owner":
 			return runIntakeOwnerCommand(args[1:], out)
 		case "gateway":

@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/server"
-	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 const testJoinCode = "K7QM-2XPD-9HTV"
@@ -511,7 +511,7 @@ func TestASecondJoinThatWasKilledTrapsNobody(t *testing.T) {
 				if err != nil || !joined || string(key) != f.key || cfg.ControllerBaseURL != f.join.address {
 					t.Errorf("afterwards: %+v %v %v", cfg, joined, err)
 				}
-				if status, err := serverruntime.ProbeWorker(t.Context(), cfg, key); err != nil || status != http.StatusNoContent {
+				if status, err := workerruntime.ProbeWorker(t.Context(), cfg, key); err != nil || status != http.StatusNoContent {
 					t.Errorf("the Worker: %d %v", status, err)
 				}
 			})

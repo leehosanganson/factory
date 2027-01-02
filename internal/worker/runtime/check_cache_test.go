@@ -85,9 +85,9 @@ func testCheckCache(t *testing.T, path string) *checkCache {
 
 func TestCheckCacheEviction(t *testing.T) {
 	root := t.TempDir()
-	module := filepath.Join(root, aliasDirectory("one"), "go-mod", "example.org", "lib@v1.0.0")
-	old := filepath.Join(root, aliasDirectory("two"), "npm", "old")
-	recent := filepath.Join(root, aliasDirectory("two"), "go-build", "fresh")
+	module := filepath.Join(root, AliasDirectory("one"), "go-mod", "example.org", "lib@v1.0.0")
+	old := filepath.Join(root, AliasDirectory("two"), "npm", "old")
+	recent := filepath.Join(root, AliasDirectory("two"), "go-build", "fresh")
 	newest := filepath.Join(root, "xdg", "newest")
 	for index, path := range []string{filepath.Join(module, "sub", "a"), old, filepath.Join(module, "b"), recent, newest} {
 		mustWrite(t, path, "abcd", 0444)

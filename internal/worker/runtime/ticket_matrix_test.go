@@ -17,7 +17,7 @@ func TestTicketProjectPreparation(t *testing.T) {
 	for _, project := range []string{"notes", "folder", "public Git", "GitHub"} {
 		t.Run(project, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
-			results, err := serverResultsBase()
+			results, err := ServerResultsBase()
 			if err != nil {
 				t.Fatal(err)
 			}

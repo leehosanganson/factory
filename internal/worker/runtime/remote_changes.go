@@ -202,7 +202,7 @@ func parseRemoteNumstat(output []byte) ([]restjobs.ChangedFile, error) {
 }
 
 // Legacy executors use the list for display only, not to decide whether to save the result.
-func remoteChangesEvidence(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool) {
+func RemoteChangesEvidence(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool) {
 	changes, truncated, _ := remoteChangedFiles(ctx, worktree)
 	return changes, truncated
 }

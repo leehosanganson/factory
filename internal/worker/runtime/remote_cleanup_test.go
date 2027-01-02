@@ -39,12 +39,12 @@ func newCleanupFixture(t *testing.T) *cleanupFixture {
 	f := &cleanupFixture{project: resolvedTempDir(t), status: http.StatusOK, sent: []string{}}
 	initE2ERepository(t, f.project)
 	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.base = base
-	f.threads = filepath.Join(base, aliasDirectory("widget"), "threads")
+	f.threads = filepath.Join(base, AliasDirectory("widget"), "threads")
 	f.dir = filepath.Join(f.threads, cleanupTicketID)
 	f.worktree = filepath.Join(f.dir, "worktree")
 	f.config = restserver.RemoteWorkerConfig{WorkspaceRetention: "0"}
@@ -624,7 +624,7 @@ func TestCleanupFolderProject(t *testing.T) {
 	f.project, f.config.ProjectsFolder = project, root
 	f.body = `{"id":"` + cleanupTicketID + `","thread_id":"` + cleanupTicketID + `","repository":"site","sent_commits":[],"completed_at":"2020-01-01T00:00:00Z"}`
 	f.run(t, 0, "true", nil)
-	site := filepath.Join(f.base, aliasDirectory("site"), "threads")
+	site := filepath.Join(f.base, AliasDirectory("site"), "threads")
 	if err := os.Rename(filepath.Dir(f.threads), filepath.Dir(site)); err != nil {
 		t.Fatal(err)
 	}

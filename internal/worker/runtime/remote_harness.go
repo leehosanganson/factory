@@ -156,7 +156,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	var err error
 	var ws restworkspace.Workspace
-	copies := filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)
+	copies := filepath.Join(resultsBase, AliasDirectory(job.Request.Repository), directory)
 	resume := thread && files == restjobs.KeptFiles
 	if resume && (claim.TicketStart > 0 || continuing && claim.Publication.Moved) {
 		resume, err = restworkspace.ResumeTicket(copies, id, claim.TicketStart)
@@ -589,7 +589,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	cacheRoot := filepath.Join(resultsBase, "check-cache")
 	if client.host != nil {
 		// A confined check can write its caches, so each project has its own.
-		cacheRoot = filepath.Join(cacheRoot, aliasDirectory(job.Request.Repository))
+		cacheRoot = filepath.Join(cacheRoot, AliasDirectory(job.Request.Repository))
 	}
 	switch {
 	case err != nil:

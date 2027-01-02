@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -19,8 +20,11 @@ import (
 	"testing"
 	"time"
 
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 const (
@@ -217,5 +221,50 @@ func TestRESTServerProcessPublishesToGitLabThroughConfiguredProvider(t *testing.
 		if strings.Contains(text, runtimeGitLabToken) {
 			t.Fatal("GitLab token appeared in job output or server log")
 		}
+	}
+}
+
+func TestNewProviderPublisherBuildsTheConfiguredBackend(t *testing.T) {
+	if publisher, err := workerruntime.NewProviderPublisher(restserver.ProviderConfig{}); publisher != nil || err != nil {
+		t.Fatalf("no backend = (%v, %v), want no publisher", publisher, err)
+	}
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte(runtimeGitLabToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	github, err := workerruntime.NewProviderPublisher(restserver.ProviderConfig{Backend: "github", TokenFile: tokenFile})
+	if _, ok := github.(*restprovider.GitHubPublisher); err != nil || !ok {
+		t.Fatalf("github backend = (%T, %v)", github, err)
+	}
+	fake := newRuntimeFakeGitLab(t)
+	gitlab, err := workerruntime.NewProviderPublisher(restserver.ProviderConfig{Backend: "gitlab", TokenFile: tokenFile, BaseURL: fake.server.URL + "/", CAFile: fake.caFile})
+	if _, ok := gitlab.(*restprovider.GitLabPublisher); err != nil || !ok {
+		t.Fatalf("gitlab backend = (%T, %v)", gitlab, err)
+	}
+	if err := gitlab.Ping(context.Background()); err != nil {
+		t.Fatalf("GitLab publisher with ca_file Ping() = %v", err)
+	}
+	untrusted, err := workerruntime.NewProviderPublisher(restserver.ProviderConfig{Backend: "gitlab", TokenFile: tokenFile, BaseURL: fake.server.URL})
+	if err != nil || untrusted.Ping(context.Background()) == nil {
+		t.Fatalf("GitLab publisher without ca_file trusted a private CA: %v", err)
+	}
+	notPEM := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(notPEM, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, config := range map[string]restserver.ProviderConfig{
+		"missing token": {Backend: "gitlab", TokenFile: filepath.Join(t.TempDir(), "missing")},
+		"bad CA file":   {Backend: "gitlab", TokenFile: tokenFile, CAFile: notPEM},
+		"missing CA":    {Backend: "gitlab", TokenFile: tokenFile, CAFile: filepath.Join(t.TempDir(), "missing.pem")},
+		"unknown":       {Backend: "bitbucket", TokenFile: tokenFile},
+	} {
+		if publisher, err := workerruntime.NewProviderPublisher(config); err == nil || publisher != nil {
+			t.Errorf("%s: workerruntime.NewProviderPublisher() = (%v, %v)", name, publisher, err)
+		} else if strings.Contains(err.Error(), runtimeGitLabToken) {
+			t.Errorf("%s: error leaked the token", name)
+		}
+	}
+	if !strings.Contains(workerruntime.ProviderUnavailable("gitlab").Error(), "GitLab") || !strings.Contains(workerruntime.ProviderUnavailable("github").Error(), "GitHub") {
+		t.Fatal("provider startup error does not name the backend")
 	}
 }

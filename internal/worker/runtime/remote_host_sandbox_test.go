@@ -358,7 +358,7 @@ func TestSandboxedAgentFindsNoHiddenText(t *testing.T) {
 					t.Errorf("a mentioned agent's output shows %v, want %v:\n%s", got, want, reply)
 				}
 			}
-			results, err := serverResultsBase()
+			results, err := ServerResultsBase()
 			if err != nil {
 				t.Fatal(err)
 			}

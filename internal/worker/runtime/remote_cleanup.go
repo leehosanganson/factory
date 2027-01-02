@@ -87,7 +87,7 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 	if err != nil || retention < 0 {
 		return
 	}
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		return
 	}
@@ -135,7 +135,7 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 			if err != nil || ctx.Err() != nil {
 				return // Without the Controller nothing is known. Ask again in an hour.
 			}
-			if !finished || aliasDirectory(ticket.Repository) != project || time.Since(ticket.CompletedAt) < retention {
+			if !finished || AliasDirectory(ticket.Repository) != project || time.Since(ticket.CompletedAt) < retention {
 				continue
 			}
 			if err := c.removeTicket(ctx, config, threads, id, ticket); err != nil {

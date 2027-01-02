@@ -16,10 +16,13 @@ const module = "github.com/leehosanganson/factory/"
 // allowed names every package under internal/ and the packages of Factory it may import. Tests may import more.
 // Adding a name here lets one part depend on another, so say why in the pull request.
 //
+// server/runtime starts the Controller and worker/runtime does the work of a Worker. The first may use the second,
+// because a server can run jobs itself. Never the other way round.
+//
 // Three links are here only because they exist today. Do not build on them:
-//   - worker -> server: the Worker reads the server's configuration types.
+//   - worker and worker/runtime -> server: the Worker reads the server's configuration types.
+//   - worker/runtime -> api: the Worker reads the types of some messages from the API handler.
 //   - web -> api: the web package calls the API handler directly.
-//   - server/runtime holds the separate Worker's client beside the server's start-up code.
 var allowed = map[string][]string{
 	"agentmcp":           {"projectsfolder"},
 	"api":                {"checkoutput", "filestore", "harness", "issue/poller", "jobs", "livepage", "projectsfolder", "provider", "secretscan", "server", "webpush"},
@@ -51,12 +54,13 @@ var allowed = map[string][]string{
 	"sandbox":            {"harness", "jobs"},
 	"secretscan":         {},
 	"server":             {"filestore", "gateway", "jobs", "sandbox", "webresearch"},
-	"server/runtime":     {"api", "checkoutput", "filestore", "gateway", "harness", "harness/a2api", "harness/claude", "harness/codex", "harness/gemini", "harness/opencode", "harness/pi", "hostsandbox", "jobs", "projectsfolder", "provider", "sandbox", "secretscan", "server", "web", "webresearch", "worker", "workflow", "workspace"},
+	"server/runtime":     {"api", "filestore", "jobs", "provider", "server", "web", "worker", "worker/runtime", "workflow", "workspace"},
 	"stackbackup":        {"jobs", "localstack"},
 	"web":                {"agentmcp", "api", "jobs", "server"},
 	"webpush":            {},
 	"webresearch":        {"netguard"},
 	"worker":             {"checkoutput", "harness", "jobs", "provider", "secretscan", "server", "workflow", "workspace"},
+	"worker/runtime":     {"api", "checkoutput", "gateway", "harness", "harness/a2api", "harness/claude", "harness/codex", "harness/gemini", "harness/opencode", "harness/pi", "hostsandbox", "jobs", "projectsfolder", "provider", "sandbox", "secretscan", "server", "webresearch", "worker", "workflow", "workspace"},
 	"worker/runtimetest": {"jobs", "server", "worker"},
 	"workflow":           {"hostsandbox"},
 	"workspace":          {},

@@ -6,6 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/filestore"
 	"github.com/leehosanganson/factory/internal/harness"
@@ -13,11 +19,6 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
 )
 
 type referenceAgent struct{ scriptAgent }

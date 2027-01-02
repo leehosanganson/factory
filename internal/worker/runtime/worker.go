@@ -47,7 +47,7 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 	if workerID == "" {
 		workerID = fmt.Sprintf("factory-%d", os.Getpid())
 	}
-	bootID, err := processBootIDWithReader(bootIDReader)
+	bootID, err := ProcessBootIDWithReader(bootIDReader)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 	if err := store.Ping(ctx); err != nil {
 		return errors.New("PostgreSQL worker store is unavailable")
 	}
-	publisher, err := newProviderPublisher(config.Provider)
+	publisher, err := NewProviderPublisher(config.Provider)
 	if err != nil {
 		return err
 	}
@@ -75,16 +75,16 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		err = publisher.Ping(probeCtx)
 		cancel()
 		if err != nil {
-			return providerUnavailable(config.Provider.Backend)
+			return ProviderUnavailable(config.Provider.Backend)
 		}
 	}
-	resultsBase, err := serverResultsBase()
+	resultsBase, err := ServerResultsBase()
 	if err != nil {
 		return err
 	}
 	workspaces := make(map[string]restworker.WorkspaceManager, len(config.Repositories))
 	for alias, root := range config.Repositories {
-		workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(alias), "results")})
+		workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, AliasDirectory(alias), "results")})
 		if err != nil {
 			return fmt.Errorf("initialize workspace for repository %q: %w", alias, err)
 		}
@@ -93,7 +93,7 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 	workflowConfig := workflow.DefaultConfig()
 	workflowConfig.AutoPublish = false
 	workflowConfig.WorktreeParent = ""
-	workflowConfig.PipelineChecks = cloneVerificationChecks(config.VerificationChecks)
+	workflowConfig.PipelineChecks = CloneVerificationChecks(config.VerificationChecks)
 	if config.ParallelSubtasks != nil && config.ParallelSubtasks.Enabled {
 		maxConcurrency := 4
 		if config.ParallelSubtasks.MaxConcurrency != nil {
@@ -101,14 +101,14 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		}
 		workflowConfig.ParallelImplementation = &workflow.ParallelImplementationConfig{Enabled: true, MaxConcurrency: maxConcurrency}
 	}
-	redact, checks := serverChecks(config, store, resultsBase)
+	redact, checks := ServerChecks(config, store, resultsBase)
 	executor, err := restworker.NewFactoryExecutorContext(ctx, restworker.FactoryExecutorConfig{
 		Server: config, Workflow: workflowConfig, Workspaces: workspaces, Provider: publisher,
 		RecordProviderAttempt:        store.RecordProviderAttemptForAttempt,
 		MarkProviderAttemptUncertain: store.MarkProviderAttemptUncertainForAttempt,
 		RecordVerificationEvidence:   store.RecordVerificationEvidenceForAttempt,
 		RecordProgress:               store.RecordProgressForAttempt,
-		ChangedFiles:                 remoteChangesEvidence,
+		ChangedFiles:                 RemoteChangesEvidence,
 		RedactCheckOutput:            redact,
 		ProjectChecks:                checks,
 	})
@@ -165,5 +165,5 @@ func newWorkerShutdownContext(heartbeatFailed bool, timeout time.Duration) (cont
 	if heartbeatFailed {
 		return context.WithCancel(context.Background())
 	}
-	return newShutdownContext(timeout)
+	return NewShutdownContext(timeout)
 }

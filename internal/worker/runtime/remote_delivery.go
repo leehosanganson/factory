@@ -56,11 +56,11 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	} else if publisher == nil || c.publicationConfig.RemotePublicationPolicy(reply.Alias) != d.Policy.Destination() {
 		return
 	}
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		return
 	}
-	worktree := filepath.Join(base, aliasDirectory(reply.Alias), "threads", reply.Thread, "worktree")
+	worktree := filepath.Join(base, AliasDirectory(reply.Alias), "threads", reply.Thread, "worktree")
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 	var report *secretscan.Result
@@ -69,7 +69,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	absent := true
 	held, ready := heldDescription(d, worktree), d.Check
 	if !d.Check {
-		m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(base, aliasDirectory(reply.Alias), "threads")})
+		m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(base, AliasDirectory(reply.Alias), "threads")})
 		if err != nil {
 			return
 		}

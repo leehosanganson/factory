@@ -38,11 +38,11 @@ func TestRemoteWorkerA2APiThreadFollowup(t *testing.T) {
 			}
 			t.Setenv("XDG_STATE_HOME", state)
 			t.Setenv("PI_CODING_AGENT_DIR", state)
-			base, err := serverResultsBase()
+			base, err := ServerResultsBase()
 			if err != nil {
 				t.Fatal(err)
 			}
-			threadDir := filepath.Join(base, aliasDirectory("widget"), "threads", threadID)
+			threadDir := filepath.Join(base, AliasDirectory("widget"), "threads", threadID)
 			sessionPath := filepath.Join(threadDir, "state", "fixture_thread.jsonl")
 			harness := filepath.Join(state, "pi")
 			script := `#!/bin/sh
@@ -300,7 +300,7 @@ esac
 				t.Errorf("harness changed source repository: %v", err)
 			}
 			for _, directory := range []string{"tasks", "results"} {
-				if _, err := os.Stat(filepath.Join(base, aliasDirectory("widget"), directory)); !os.IsNotExist(err) {
+				if _, err := os.Stat(filepath.Join(base, AliasDirectory("widget"), directory)); !os.IsNotExist(err) {
 					t.Errorf("Thread created standalone %s workspace: %v", directory, err)
 				}
 			}

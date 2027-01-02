@@ -76,7 +76,7 @@ func validRemoteProjectBranch(branch string) bool {
 // remoteProjectsRoot is the Worker-owned directory that holds one clone per
 // project alias, under the Worker's state directory.
 func remoteProjectsRoot() (string, error) {
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		return "", err
 	}

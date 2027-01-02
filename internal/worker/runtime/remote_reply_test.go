@@ -49,7 +49,7 @@ func TestRemoteReplyAttemptFinishesOnlyText(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			base, err := serverResultsBase()
+			base, err := ServerResultsBase()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -177,12 +177,12 @@ type replyProject struct {
 
 func newReplyProject(t *testing.T) replyProject {
 	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		t.Fatal(err)
 	}
 	root, project := folderTestRoot(t)
-	p := replyProject{t: t, root: root, project: project, base: filepath.Join(base, aliasDirectory("site")), agent: filepath.Join(t.TempDir(), "agent")}
+	p := replyProject{t: t, root: root, project: project, base: filepath.Join(base, AliasDirectory("site")), agent: filepath.Join(t.TempDir(), "agent")}
 	p.commit("page.txt", "first\n")
 	// The check would fail every reply that it runs for.
 	p.config = restserver.RemoteWorkerConfig{ProjectsFolder: root, VerificationChecks: [][]string{{"sh", "-c", "test ! -e reply-ran"}},

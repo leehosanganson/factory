@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/leehosanganson/factory/internal/harness"
-	restserver "github.com/leehosanganson/factory/internal/server"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	restserver "github.com/leehosanganson/factory/internal/server"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 

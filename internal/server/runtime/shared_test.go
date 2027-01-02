@@ -14,14 +14,12 @@ const (
 )
 
 var (
-	runtimeFixture                 = runtimetest.Fixture
-	initE2ERepository              = runtimetest.InitRepository
-	mustWrite                      = runtimetest.MustWrite
-	runtimeTestCertificate         = runtimetest.Certificate
-	containsLimitation             = runtimetest.ContainsLimitation
-	untimed                        = runtimetest.Untimed
-	runtimePostgresStore           = runtimetest.PostgresStore
-	runtimePostgresStoreWithExpiry = runtimetest.PostgresStoreWithExpiry
-	runtimePostgresStoreWithDB     = runtimetest.PostgresStoreWithDB
-	postgresWorkerStores           = runtimetest.WorkerStores
+	runtimeFixture         = runtimetest.Fixture
+	initE2ERepository      = runtimetest.InitRepository
+	mustWrite              = runtimetest.MustWrite
+	runtimeTestCertificate = runtimetest.Certificate
+	containsLimitation     = runtimetest.ContainsLimitation
+	untimed                = runtimetest.Untimed
+	runtimePostgresStore   = runtimetest.PostgresStore
+	postgresWorkerStores   = runtimetest.WorkerStores
 )

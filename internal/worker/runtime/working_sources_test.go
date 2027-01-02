@@ -173,7 +173,7 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			if want := map[string]int{"pages": 2}[test.research]; kept != want && test.failure == "" {
 				t.Errorf("kept %d web pages, want %d", kept, want)
 			}
-			parent, err := serverResultsBase()
+			parent, err := ServerResultsBase()
 			check(err)
 			if entries, err := os.ReadDir(filepath.Join(parent, workingNotesRoot)); err != nil || len(entries) != 0 {
 				t.Error("copies left on the Worker", err)

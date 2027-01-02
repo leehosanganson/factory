@@ -3,11 +3,12 @@ package runtime
 import (
 	"context"
 	"errors"
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 func TestRemoteHarnessUnrunChecksDoNotClaimMissingConfiguration(t *testing.T) {

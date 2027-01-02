@@ -10,7 +10,7 @@ import (
 
 // lockNativeWorker keeps two native-harness Workers from sharing one state directory.
 func lockNativeWorker() (*os.File, error) {
-	base, err := serverResultsBase()
+	base, err := ServerResultsBase()
 	if err != nil {
 		return nil, err
 	}

@@ -1208,7 +1208,7 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 		client.useHostSandbox(host)
 	}
 	client.configureProjects(config)
-	publisher, err := newProviderPublisher(config.Provider)
+	publisher, err := NewProviderPublisher(config.Provider)
 	if err != nil {
 		return err
 	}
@@ -1231,7 +1231,7 @@ func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	if err != nil {
 		return nil, err
 	}
-	results, err := serverResultsBase()
+	results, err := ServerResultsBase()
 	if err != nil {
 		return nil, err
 	}
@@ -1255,7 +1255,7 @@ func hostProtectedPaths(config restserver.RemoteWorkerConfig, results string) []
 }
 
 func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) error {
-	bootID, err := processBootIDWithReader(rand.Reader)
+	bootID, err := ProcessBootIDWithReader(rand.Reader)
 	if err != nil {
 		return err
 	}
@@ -1604,7 +1604,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if !validRemoteWorkerTask(claim.Job.Request.Task) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureUnknown)
 	}
-	resultsBase, err := serverResultsBase()
+	resultsBase, err := ServerResultsBase()
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
@@ -1637,20 +1637,20 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		claim.liveNotesAdapter = harness.SupportsLiveNotes(profile.Adapter)
 		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, client.claimRunner(profile, claim), root, resultsBase, publisher, stateAgent)
 	}
-	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
+	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, AliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	serverConfig := restserver.DefaultConfig()
 	serverConfig.Repositories = map[string]string{claim.Job.Request.Repository: root}
 	serverConfig.Harness = restserver.HarnessConfig{Executable: profile.Executable, Args: append([]string(nil), profile.Args...)}
-	serverConfig.VerificationChecks = cloneVerificationChecks(config.VerificationChecks)
+	serverConfig.VerificationChecks = CloneVerificationChecks(config.VerificationChecks)
 	serverConfig.Limits.JobTimeout = config.Limits.JobTimeout
 	serverConfig.Limits.HarnessOutput = config.Limits.HarnessOutputBytes
 	workflowConfig := restworkflow.DefaultConfig()
 	workflowConfig.AutoPublish = false
 	workflowConfig.WorktreeParent = ""
-	workflowConfig.PipelineChecks = cloneVerificationChecks(config.VerificationChecks)
+	workflowConfig.PipelineChecks = CloneVerificationChecks(config.VerificationChecks)
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	var evidenceMu sync.Mutex
 	evidence := restjobs.VerificationEvidence{}
