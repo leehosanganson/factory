@@ -9,10 +9,7 @@ import (
 
 const defaultStageExecutionBudget = 30 * time.Minute
 
-var ErrStageExecutionBudgetExhausted = errors.New("stage agent execution budget exhausted")
-var errStageExecutionBudgetExhausted = ErrStageExecutionBudgetExhausted
-
-type StageExecutionBudget = stageExecutionBudget
+var errStageExecutionBudgetExhausted = errors.New("stage agent execution budget exhausted")
 
 type stageExecutionBudget struct {
 	mu        sync.Mutex
@@ -22,10 +19,6 @@ type stageExecutionBudget struct {
 	lastCheck time.Time
 	timer     *time.Timer
 	exhausted bool
-}
-
-func NewStageExecutionBudget(limit time.Duration) *StageExecutionBudget {
-	return newStageExecutionBudget(limit)
 }
 
 func newStageExecutionBudget(limit time.Duration) *stageExecutionBudget {

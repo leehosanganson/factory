@@ -20,8 +20,7 @@ import (
 )
 
 const (
-	MaxParallelSubtasks = 8
-	maxParallelSubtasks = MaxParallelSubtasks
+	maxParallelSubtasks = 8
 	maxSubtaskFiles     = 32
 	maxSubtaskPathBytes = 256
 	maxSubtaskTaskBytes = 8 * 1024
@@ -32,8 +31,8 @@ var subtaskIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$`)
 
 // ParallelImplementationConfig explicitly opts into planner-generated parallel implementation.
 type ParallelImplementationConfig struct {
-	Enabled        bool `json:"enabled"`
-	MaxConcurrency int  `json:"max_concurrency,omitempty"`
+	Enabled        bool
+	MaxConcurrency int
 }
 
 type implementationPlan struct {
@@ -396,7 +395,7 @@ func (w Workflow) runParallelImplementation(ctx context.Context, task, stageLog,
 	if err := observe(WorkflowEvent{RunID: state.ID, Type: "subtask.plan", Stage: "implement", Message: string(planJSON)}); err != nil {
 		return true, err
 	}
-	prompt, err := LoadPrompt(w.Config.PromptDir, "implement")
+	prompt, err := LoadPrompt("implement")
 	if err != nil {
 		return true, err
 	}
@@ -435,7 +434,7 @@ func (w Workflow) runParallelImplementation(ctx context.Context, task, stageLog,
 				if record.Status == "rollback_failed" {
 					eventType = "subtask.rollback_failed"
 				}
-				if err := PersistWorkflowEvent(runDir, WorkflowEvent{RunID: state.ID, Type: eventType, Stage: "implement", Message: record.ID + ": " + record.Status, Outcome: record.Outcome}); err != nil {
+				if err := persistWorkflowEvent(runDir, WorkflowEvent{RunID: state.ID, Type: eventType, Stage: "implement", Message: record.ID + ": " + record.Status, Outcome: record.Outcome}); err != nil {
 					resultErr = errors.Join(resultErr, err)
 				}
 			}

@@ -662,7 +662,7 @@ func newExecutorFixture(t *testing.T, timeout string, outputLimit int, agent *ex
 	server.Limits.HarnessOutput = outputLimit
 	workflowConfig := workflow.Config{
 		Command: "placeholder", Args: []string{"{task}", "{system_prompt}"}, StateDir: state,
-		PipelineChecks: checks, AutoPublish: true,
+		PipelineChecks: checks,
 	}
 	executor, err := NewFactoryExecutor(FactoryExecutorConfig{
 		Server: server, Workflow: workflowConfig,

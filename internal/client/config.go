@@ -24,8 +24,6 @@ type configFile struct {
 	TokenFile string `json:"token_file"`
 }
 
-// DefaultConfigPath locates the REST client configuration independently of the
-// server configuration and local detached-job state.
 func DefaultConfigPath() string {
 	if root := os.Getenv("XDG_CONFIG_HOME"); root != "" {
 		return filepath.Join(root, "factory", "rest-client.json")

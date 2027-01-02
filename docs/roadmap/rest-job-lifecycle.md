@@ -2,7 +2,7 @@
 
 Status: planned. Last checked: 2 January 2027.
 
-Existing intake and observation paths are in [REST client](../reference/rest-client.md), [issue poller](../reference/issue-poller.md), [GitHub webhook](../reference/github-issue-webhook.md), [intake ownership](../reference/intake-owner.md), and [local work queue](../reference/work.md).
+Existing intake and observation paths are in [REST client](../reference/rest-client.md), [issue poller](../reference/issue-poller.md), [GitHub webhook](../reference/github-issue-webhook.md) and [intake ownership](../reference/intake-owner.md).
 
 ## Open contract before automating follow-up
 

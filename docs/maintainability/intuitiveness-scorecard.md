@@ -33,8 +33,8 @@ Keep these slices fixed across iterations unless the evaluation-boundary rule ab
 
 | ID | Slice | Starting scope |
 |---|---|---|
-| CLI | CLI routing and local workflows/jobs | `cmd/factory/`; `internal/factory/` |
-| WF | Shared workflow execution | `internal/workflow/`, including its local CLI and REST-worker call boundaries |
+| CLI | CLI routing | `cmd/factory/` |
+| WF | Shared workflow execution | `internal/workflow/`, including its REST-worker call boundary |
 | API | REST API | `internal/api/`, including authentication, routing, endpoint behavior, projections and relevant API tests |
 | JOB | Job domain and persistence | `internal/jobs/`, including in-memory, SQLite and PostgreSQL implementations and shared store-contract tests |
 | WORKER | Worker execution and provider effects | `internal/worker/`, especially `internal/worker/runtime/`, `internal/provider/`, and their job/workspace/workflow integration points |

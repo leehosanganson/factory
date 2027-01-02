@@ -151,7 +151,7 @@ func TestPostgresComputeJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 
 	line := append(strings.Fields(made.Command)[1:], "--no-sandbox")
 	var said strings.Builder
-	if err := run(line, strings.NewReader(made.Code+"\n"), &said, &said); err != nil {
+	if err := run(line, strings.NewReader(made.Code+"\n"), &said); err != nil {
 		t.Fatalf("%v: %v\n%s", line[:2], err, said.String())
 	}
 	if !strings.Contains(said.String(), "Joined "+address) || !strings.Contains(said.String(), "Pi: needs a login") {
@@ -165,7 +165,7 @@ func TestPostgresComputeJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("no setup: %v %v", ok, err)
 	}
-	if err := run(line, strings.NewReader(""), &said, &said); err != nil || !strings.Contains(said.String(), "Nothing was changed.") {
+	if err := run(line, strings.NewReader(""), &said); err != nil || !strings.Contains(said.String(), "Nothing was changed.") {
 		t.Errorf("the second time: %v %s", err, said.String())
 	}
 	if code, body := call("GET", "/v1/worker-codes/"+made.ID, apiKey); code != http.StatusOK || !strings.Contains(body, `"used"`) || !strings.Contains(body, joined.WorkerID) {

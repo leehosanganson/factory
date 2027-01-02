@@ -73,13 +73,13 @@ func (h checkedHome) join(t *testing.T, sandbox bool, agents ...string) {
 func (h checkedHome) check(t *testing.T, args ...string) (string, workerruntime.WorkerCheck, error) {
 	t.Helper()
 	before := h.files(t)
-	var text, data, errOut bytes.Buffer
-	err := run(append([]string{"worker", "check"}, args...), strings.NewReader(""), &text, &errOut)
-	errJSON := run(append([]string{"worker", "check", "--json"}, args...), strings.NewReader(""), &data, &errOut)
+	var text, data bytes.Buffer
+	err := run(append([]string{"worker", "check"}, args...), strings.NewReader(""), &text)
+	errJSON := run(append([]string{"worker", "check", "--json"}, args...), strings.NewReader(""), &data)
 	if (err == nil) != (errJSON == nil) {
 		t.Errorf("text ends with %v and --json with %v", err, errJSON)
 	}
-	all := text.String() + data.String() + errOut.String() + fmt.Sprint(err, errJSON)
+	all := text.String() + data.String() + fmt.Sprint(err, errJSON)
 	for _, part := range []string{fakeKey, "7.7.7", h.root} {
 		if strings.Contains(all, part) {
 			t.Errorf("the output shows %q:\n%s", part, all)
@@ -234,7 +234,7 @@ func TestWorkerCheckReadsTheNamedConfig(t *testing.T) {
 	}
 	says(t, text, "problem  Configuration: cannot be read, or has a mistake.", "--check")
 	for _, args := range [][]string{{"--config"}, {"--config", "relative.json"}, {"--json", "--json"}, {"extra"}} {
-		if err := run(append([]string{"worker", "check"}, args...), nil, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || err.Error() != workerCheckUsage {
+		if err := run(append([]string{"worker", "check"}, args...), nil, &bytes.Buffer{}); err == nil || err.Error() != workerCheckUsage {
 			t.Errorf("%v: %v", args, err)
 		}
 	}

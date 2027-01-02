@@ -60,7 +60,7 @@ func TestNoArgumentDoubleClickRoutesToStatusPage(t *testing.T) {
 		return errors.New("status page stub")
 	}
 	t.Cleanup(func() { runStatusPage = saved })
-	err = run(nil, stdin, stdout, stdout)
+	err = run(nil, stdin, stdout)
 	if !routed || err == nil || err.Error() != "status page stub" {
 		t.Fatalf("routed = %v, err = %v; want the status page route", routed, err)
 	}
@@ -69,7 +69,7 @@ func TestNoArgumentDoubleClickRoutesToStatusPage(t *testing.T) {
 func TestLauncherCommandsRejectExtraArguments(t *testing.T) {
 	var out bytes.Buffer
 	for _, args := range [][]string{{"start", "now"}, {"stop", "--volumes"}, {"status", "x"}} {
-		if err := run(args, strings.NewReader(""), &out, &out); err == nil || !strings.Contains(err.Error(), "usage: factory "+args[0]) {
+		if err := run(args, strings.NewReader(""), &out); err == nil || !strings.Contains(err.Error(), "usage: factory "+args[0]) {
 			t.Fatalf("run(%v) = %v, want usage error", args, err)
 		}
 	}
@@ -78,14 +78,14 @@ func TestLauncherCommandsRejectExtraArguments(t *testing.T) {
 func TestLauncherCommandsRespectImageRoles(t *testing.T) {
 	t.Setenv("FACTORY_IMAGE_ROLE", "controller")
 	var out bytes.Buffer
-	if err := run([]string{"start"}, strings.NewReader(""), &out, &out); err == nil || !strings.Contains(err.Error(), "controller image only supports") {
+	if err := run([]string{"start"}, strings.NewReader(""), &out); err == nil || !strings.Contains(err.Error(), "controller image only supports") {
 		t.Fatalf("start inside the controller image = %v, want the role restriction", err)
 	}
 }
 
 func TestLauncherHelpListsTheCommands(t *testing.T) {
 	var out bytes.Buffer
-	if err := run([]string{"help"}, strings.NewReader(""), &out, &out); err != nil {
+	if err := run([]string{"help"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"factory start", "factory stop", "factory status"} {

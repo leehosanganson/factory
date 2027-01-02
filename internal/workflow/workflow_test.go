@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,9 +79,8 @@ func TestSecondaryStatusRunsDuringActiveStageAndPersistsSanitizedUpdate(t *testi
 	started := make(chan struct{})
 	statusCalled := make(chan struct{})
 	agent := &blockingStatusTestAgent{started: started, release: make(chan struct{})}
-	var output strings.Builder
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, Out: &output, Workdir: t.TempDir(),
+		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, Workdir: t.TempDir(),
 		Stages: []string{"implement"}, StatusInterval: 100 * time.Millisecond,
 		Observer: observer,
 		StatusCall: func(ctx context.Context, _, _, _, _ string) (string, error) {
@@ -100,7 +98,7 @@ func TestSecondaryStatusRunsDuringActiveStageAndPersistsSanitizedUpdate(t *testi
 		},
 	}
 	workflowDone := make(chan error, 1)
-	go func() { workflowDone <- workflow.Run("task") }()
+	go func() { workflowDone <- workflow.RunContext(context.Background(), "task") }()
 	select {
 	case <-statusCalled:
 	case <-time.After(time.Second):
@@ -131,7 +129,7 @@ func TestSecondaryStatusRunsDuringActiveStageAndPersistsSanitizedUpdate(t *testi
 		}
 	}
 	if !statusStarted || !statusCompleted {
-		t.Fatalf("status call lifecycle was not persisted: events=%+v output=%q", events, output.String())
+		t.Fatalf("status call lifecycle was not persisted: events=%+v", events)
 	}
 }
 
@@ -142,7 +140,7 @@ func TestSecondaryStatusCancellationStopsObserverAndPrimary(t *testing.T) {
 	observerCanceled := make(chan struct{})
 	agent := &blockingStatusTestAgent{started: primaryStarted, release: make(chan struct{})}
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, Out: io.Discard, Workdir: t.TempDir(),
+		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, Workdir: t.TempDir(),
 		Stages: []string{"implement"}, StatusInterval: time.Millisecond,
 		StatusCall: func(ctx context.Context, _, _, _, _ string) (string, error) {
 			close(observerStarted)
@@ -190,7 +188,7 @@ func TestSecondaryStatusErrorsAreNonFatal(t *testing.T) {
 	var statusOnce sync.Once
 	agent := &blockingStatusTestAgent{started: primaryStarted, release: primaryRelease}
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, Out: io.Discard, Workdir: t.TempDir(),
+		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, Workdir: t.TempDir(),
 		Stages: []string{"implement"}, StatusInterval: time.Millisecond,
 		StatusCall: func(context.Context, string, string, string, string) (string, error) {
 			statusOnce.Do(func() { close(statusStarted) })
@@ -198,7 +196,7 @@ func TestSecondaryStatusErrorsAreNonFatal(t *testing.T) {
 		},
 	}
 	workflowDone := make(chan error, 1)
-	go func() { workflowDone <- workflow.Run("task") }()
+	go func() { workflowDone <- workflow.RunContext(context.Background(), "task") }()
 	select {
 	case <-primaryStarted:
 	case <-time.After(time.Second):
@@ -221,14 +219,14 @@ func TestSecondaryStatusErrorsAreNonFatalAndDoesNotStartAfterPrimary(t *testing.
 	base := t.TempDir()
 	calls := 0
 	workflow := Workflow{
-		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: filepath.Join(base, "state")}, Out: io.Discard, Workdir: t.TempDir(),
+		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: filepath.Join(base, "state")}, Workdir: t.TempDir(),
 		Stages: []string{"implement"}, StatusInterval: time.Hour,
 		StatusCall: func(context.Context, string, string, string, string) (string, error) {
 			calls++
 			return "unexpected", nil
 		},
 	}
-	if err := workflow.Run("quick task"); err != nil {
+	if err := workflow.RunContext(context.Background(), "quick task"); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 0 {
@@ -236,13 +234,12 @@ func TestSecondaryStatusErrorsAreNonFatalAndDoesNotStartAfterPrimary(t *testing.
 	}
 }
 
-func TestWorkflowOrderGatesAndOutOfTreePersistence(t *testing.T) {
+func TestWorkflowOrderAndOutOfTreePersistence(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	target := t.TempDir()
 	agent := &fakeAgent{outputs: map[string][]string{}}
-	var output strings.Builder
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader("yes\nyes\nyes\nyes\n"), Out: &output, Workdir: target, Gate: true}
-	if err := workflow.Run("make a useful change"); err != nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, Workdir: target}
+	if err := workflow.RunContext(context.Background(), "make a useful change"); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"requirements", "implement", "review", "document"}
@@ -267,9 +264,8 @@ func TestWorkflowRejectsNestedStateBeforeCreatingRun(t *testing.T) {
 	target := t.TempDir()
 	state := filepath.Join(target, "workflow-state")
 	agent := &fakeAgent{outputs: map[string][]string{}}
-	var output strings.Builder
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: state}, In: strings.NewReader(""), Out: &output, Workdir: target}
-	if err := workflow.Run("must not start"); err == nil || !strings.Contains(err.Error(), "must be outside target") {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: state}, Workdir: target}
+	if err := workflow.RunContext(context.Background(), "must not start"); err == nil || !strings.Contains(err.Error(), "must be outside target") {
 		t.Fatalf("nested state error = %v, want containment rejection", err)
 	}
 	if len(agent.calls) != 0 {
@@ -290,8 +286,8 @@ func TestWorkflowRejectsStateRootSymlinkIntoTarget(t *testing.T) {
 	if err := os.Symlink(inside, alias); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	workflow := Workflow{Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: alias}, In: strings.NewReader(""), Out: io.Discard, Workdir: target}
-	if err := workflow.Run("must not start"); err == nil || !strings.Contains(err.Error(), "must be outside target") {
+	workflow := Workflow{Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: alias}, Workdir: target}
+	if err := workflow.RunContext(context.Background(), "must not start"); err == nil || !strings.Contains(err.Error(), "must be outside target") {
 		t.Fatalf("symlinked nested state error = %v, want containment rejection", err)
 	}
 	if _, err := os.Stat(filepath.Join(inside, "runs")); !os.IsNotExist(err) {
@@ -307,8 +303,8 @@ func TestWorkflowAcceptsExternalStateRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := &fakeAgent{outputs: map[string][]string{}}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: state}, In: strings.NewReader("yes\nyes\nyes\nyes\n"), Out: io.Discard, Workdir: target, Gate: true}
-	if err := workflow.Run("task"); err != nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: state}, Workdir: target}
+	if err := workflow.RunContext(context.Background(), "task"); err != nil {
 		t.Fatalf("external state directory should be accepted: %v", err)
 	}
 	if len(agent.calls) == 0 {
@@ -323,9 +319,9 @@ func TestWorkflowDoesNotRequireAgentStdoutProtocol(t *testing.T) {
 	agent := &legacyProtocolAgent{}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state")},
-		In: strings.NewReader(""), Out: io.Discard, Workdir: t.TempDir(), Stages: []string{"requirements"},
+		Workdir: t.TempDir(), Stages: []string{"requirements"},
 	}
-	if err := workflow.Run("task"); err != nil {
+	if err := workflow.RunContext(context.Background(), "task"); err != nil {
 		t.Fatalf("successful stage agent should pass without evaluator stdout protocol: %v", err)
 	}
 	if agent.calls != 1 {
@@ -350,11 +346,11 @@ func TestWorkflowStageExecutionBudgetStopsActiveAgentWithoutRetry(t *testing.T) 
 	stateDir := filepath.Join(t.TempDir(), "state")
 	agent := &contextWaitingAgent{}
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(strings.Repeat("yes\\n", 3)),
-		Out: io.Discard, Workdir: t.TempDir(), Stages: []string{"requirements"}, stageBudgetLimit: 40 * time.Millisecond,
+		Agent: agent, Config: Config{StateDir: stateDir},
+		Workdir: t.TempDir(), Stages: []string{"requirements"}, stageBudgetLimit: 40 * time.Millisecond,
 	}
 	started := time.Now()
-	err := workflow.Run("task")
+	err := workflow.RunContext(context.Background(), "task")
 	if !errors.Is(err, errStageExecutionBudgetExhausted) {
 		t.Fatalf("workflow error = %v, want stage execution budget exhaustion", err)
 	}
@@ -398,10 +394,10 @@ func TestWorkflowStageBudgetAppliesToSingleInvocation(t *testing.T) {
 	agent := &delayedRetryAgent{}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state")},
-		In: strings.NewReader("yes\n"), Out: io.Discard, Workdir: t.TempDir(),
-		Stages: []string{"requirements"}, stageBudgetLimit: 100 * time.Millisecond,
+		Workdir: t.TempDir(),
+		Stages:  []string{"requirements"}, stageBudgetLimit: 100 * time.Millisecond,
 	}
-	err := workflow.Run("task")
+	err := workflow.RunContext(context.Background(), "task")
 	if err == nil || !strings.Contains(err.Error(), "transient process failure") {
 		t.Fatalf("workflow error = %v, want the single invocation failure", err)
 	}
@@ -418,11 +414,11 @@ func TestWorkflowStagePassesWithoutStdoutProtocolEvaluation(t *testing.T) {
 	}
 	stateDir := filepath.Join(dir, "state")
 	workflow := Workflow{
-		Agent:  Runner{Config: Config{Command: script, Args: []string{"{stage}", "{task}", "{system_prompt}"}}},
-		Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: io.Discard,
+		Agent:   Runner{Config: Config{Command: script, Args: []string{"{stage}", "{task}", "{system_prompt}"}}},
+		Config:  Config{StateDir: stateDir},
 		Workdir: t.TempDir(), Stages: []string{"requirements"},
 	}
-	if err := workflow.Run("task"); err != nil {
+	if err := workflow.RunContext(context.Background(), "task"); err != nil {
 		t.Fatalf("successful stage should not require evaluator output: %v", err)
 	}
 	state := workflowRunState(t, stateDir)
@@ -446,9 +442,9 @@ func TestWorkflowRunsStageAgentWithoutEvaluatorTask(t *testing.T) {
 	agent := &fakeAgent{outputs: map[string][]string{}}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state")},
-		In: strings.NewReader(""), Out: io.Discard, Workdir: t.TempDir(), Stages: []string{"review"},
+		Workdir: t.TempDir(), Stages: []string{"review"},
 	}
-	if err := workflow.Run("verify the requested behavior"); err != nil {
+	if err := workflow.RunContext(context.Background(), "verify the requested behavior"); err != nil {
 		t.Fatal(err)
 	}
 	if len(agent.calls) != 1 || agent.calls[0] != "review" {
@@ -461,25 +457,15 @@ func TestWorkflowRunsStageAgentWithoutEvaluatorTask(t *testing.T) {
 
 func TestWorkflowPersistsVersionedEventsWithoutObserver(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
-	var output strings.Builder
 	workflow := Workflow{
 		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: stateDir},
-		In: strings.NewReader(""), Out: &output, Workdir: t.TempDir(), Stages: []string{"requirements"},
+		Workdir: t.TempDir(), Stages: []string{"requirements"},
 	}
-	if err := workflow.Run("task"); err != nil {
+	if err := workflow.RunContext(context.Background(), "task"); err != nil {
 		t.Fatal(err)
 	}
 
-	var runDir string
-	for _, line := range strings.Split(output.String(), "\n") {
-		if strings.HasPrefix(line, "Run: ") {
-			runDir = strings.TrimPrefix(line, "Run: ")
-			break
-		}
-	}
-	if runDir == "" {
-		t.Fatalf("workflow output did not expose run directory: %s", output.String())
-	}
+	runDir := workflowRunDir(t, stateDir)
 	file, err := os.Open(filepath.Join(runDir, "workflow-events.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -535,10 +521,9 @@ func TestWorkflowInitialObserverFailurePersistsFailedLocally(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	observerErr := errors.New("observer unavailable")
 	observerCalls := 0
-	var output strings.Builder
 	workflow := Workflow{
 		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: stateDir},
-		In: strings.NewReader(""), Out: &output, Workdir: t.TempDir(),
+		Workdir: t.TempDir(),
 		Observer: WorkflowObserverFunc(func(WorkflowEvent) error {
 			observerCalls++
 			if observerCalls == 1 {
@@ -547,23 +532,14 @@ func TestWorkflowInitialObserverFailurePersistsFailedLocally(t *testing.T) {
 			return nil
 		}),
 	}
-	if err := workflow.Run("task"); !errors.Is(err, observerErr) {
+	if err := workflow.RunContext(context.Background(), "task"); !errors.Is(err, observerErr) {
 		t.Fatalf("workflow error = %v, want observer failure %v", err, observerErr)
 	}
 	if observerCalls != 1 {
 		t.Fatalf("observer called %d times, want initial event only", observerCalls)
 	}
 
-	var runDir string
-	for _, line := range strings.Split(output.String(), "\n") {
-		if strings.HasPrefix(line, "Run: ") {
-			runDir = strings.TrimPrefix(line, "Run: ")
-			break
-		}
-	}
-	if runDir == "" {
-		t.Fatalf("workflow output did not expose run directory: %s", output.String())
-	}
+	runDir := workflowRunDir(t, stateDir)
 	state, err := os.ReadFile(filepath.Join(runDir, "state.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -603,15 +579,12 @@ func TestWorkflowObserverPersistsSingleInvocationFailureLifecycle(t *testing.T) 
 	base := t.TempDir()
 	var events []WorkflowEvent
 	agent := &fakeAgent{outputs: map[string][]string{"implement": {"ERROR: transient", "success"}}}
-	var output strings.Builder
-	var runDir string
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")}, In: strings.NewReader(""),
-		Out: &output, Workdir: t.TempDir(), Stages: []string{"implement"},
-		Observer:   WorkflowObserverFunc(func(event WorkflowEvent) error { events = append(events, event); return nil }),
-		RunCreated: func(dir, _ string) { runDir = dir },
+		Agent: agent, Config: Config{StateDir: filepath.Join(base, "state")},
+		Workdir: t.TempDir(), Stages: []string{"implement"},
+		Observer: WorkflowObserverFunc(func(event WorkflowEvent) error { events = append(events, event); return nil }),
 	}
-	if err := workflow.Run("task"); err == nil {
+	if err := workflow.RunContext(context.Background(), "task"); err == nil {
 		t.Fatal("failed stage invocation should fail workflow")
 	}
 	var types []string
@@ -630,9 +603,7 @@ func TestWorkflowObserverPersistsSingleInvocationFailureLifecycle(t *testing.T) 
 			t.Fatalf("new session event contains retry/attempt details: %+v", event)
 		}
 	}
-	if runDir == "" {
-		t.Fatal("workflow did not expose the resolved run directory")
-	}
+	runDir := workflowRunDir(t, filepath.Join(base, "state"))
 	localEvents, err := os.ReadFile(filepath.Join(runDir, "workflow-events.jsonl"))
 	if err != nil {
 		t.Fatalf("configured observer run has no local JSONL event log: %v", err)
@@ -646,10 +617,10 @@ func TestWorkflowPersistsOrderedStageHistoryWithoutAttemptFields(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	agent := &fakeAgent{outputs: map[string][]string{}}
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: io.Discard,
+		Agent: agent, Config: Config{StateDir: stateDir},
 		Workdir: t.TempDir(), Stages: []string{"requirements", "implement"},
 	}
-	if err := workflow.Run("task"); err != nil {
+	if err := workflow.RunContext(context.Background(), "task"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -686,19 +657,18 @@ func TestWorkflowStageHistoryRecordsSingleInvocationFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		outputs    map[string][]string
-		input      string
 		wantStatus string
 		wantStage  string
 	}{
-		{name: "invocation failure", outputs: map[string][]string{"requirements": {"ERROR: unavailable"}}, input: "yes\n", wantStatus: "failed", wantStage: "failed"},
+		{name: "invocation failure", outputs: map[string][]string{"requirements": {"ERROR: unavailable"}}, wantStatus: "failed", wantStage: "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stateDir := filepath.Join(t.TempDir(), "state")
 			workflow := Workflow{
-				Agent: &fakeAgent{outputs: tc.outputs}, Config: Config{StateDir: stateDir}, In: strings.NewReader(tc.input),
-				Out: io.Discard, Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"},
+				Agent: &fakeAgent{outputs: tc.outputs}, Config: Config{StateDir: stateDir},
+				Workdir: t.TempDir(), Stages: []string{"requirements"},
 			}
-			err := workflow.Run("task")
+			err := workflow.RunContext(context.Background(), "task")
 			if tc.wantStatus == "failed" && err == nil {
 				t.Fatal("failed stage must return an error")
 			}
@@ -714,31 +684,13 @@ func TestWorkflowStageHistoryRecordsSingleInvocationFailure(t *testing.T) {
 	}
 }
 
-func TestWorkflowSuccessfulStageReportsCompletionWithoutEvaluator(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	var output strings.Builder
-	workflow := Workflow{Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: &output, Workdir: t.TempDir(), Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "requirements completed") {
-		t.Fatalf("successful stage completion not reported: %s", output.String())
-	}
-	if strings.Contains(output.String(), "Evaluation:") {
-		t.Fatalf("workflow reported an evaluator verdict: %s", output.String())
-	}
-	if status := workflowRunStatus(t, stateDir); status != "complete" {
-		t.Fatalf("successful run status = %q, want complete", status)
-	}
-}
-
 func TestWorkflowCancellationBeforeFirstAttemptPersistsInterruptedRun(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	workflow := Workflow{
 		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: stateDir},
-		In: strings.NewReader(""), Out: io.Discard, Workdir: t.TempDir(), Stages: []string{"requirements"},
+		Workdir: t.TempDir(), Stages: []string{"requirements"},
 	}
 	if err := workflow.RunContext(ctx, "task"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("pre-canceled workflow error = %v, want context.Canceled", err)
@@ -768,7 +720,7 @@ func TestWorkflowCancellationStopsAgentAndPersistsInterruptedStatus(t *testing.T
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	agent := Runner{Config: Config{Command: script, Args: []string{"{task}", "{system_prompt}"}}}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: io.Discard, Workdir: workdir, Stages: []string{"requirements"}}
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, Workdir: workdir, Stages: []string{"requirements"}}
 	result := make(chan error, 1)
 	started := time.Now()
 	go func() { result <- workflow.RunContext(ctx, "task") }()
@@ -808,96 +760,14 @@ func TestWorkflowCancellationStopsAgentAndPersistsInterruptedStatus(t *testing.T
 	}
 }
 
-func TestWorkflowCancellationAfterStageRejectionPersistsInterruptedStatus(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	reader := cancelOnPromptReader{cancel: cancel}
-	workflow := Workflow{
-		Agent:  &fakeAgent{outputs: map[string][]string{"requirements": {"PASS"}}},
-		Config: Config{StateDir: stateDir}, In: reader, Out: io.Discard,
-		Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"},
-	}
-	if err := workflow.RunContext(ctx, "task"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled rejected stage error = %v, want context.Canceled", err)
-	}
-	if status := workflowRunStatus(t, stateDir); status != "interrupted" {
-		t.Fatalf("canceled rejected stage status = %q, want interrupted", status)
-	}
-}
-
-type cancelOnPromptReader struct {
-	cancel context.CancelFunc
-}
-
-func (r cancelOnPromptReader) Read([]byte) (int, error) { return 0, io.EOF }
-
-func (r cancelOnPromptReader) ReadLineContext(context.Context) (string, error) {
-	r.cancel()
-	return "no\n", nil
-}
-
-func TestWorkflowPromptCancellationInterruptsApproval(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		outputs map[string][]string
-	}{
-		{name: "approval"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stateDir := filepath.Join(t.TempDir(), "state")
-			reader := &waitingContextLineReader{started: make(chan struct{})}
-			ctx, cancel := context.WithCancel(context.Background())
-			workflow := Workflow{
-				Agent: &fakeAgent{outputs: tc.outputs}, Config: Config{StateDir: stateDir},
-				In: reader, Out: io.Discard, Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"},
-			}
-			result := make(chan error, 1)
-			go func() { result <- workflow.RunContext(ctx, "task") }()
-			select {
-			case <-reader.started:
-			case <-time.After(3 * time.Second):
-				cancel()
-				t.Fatal("workflow did not reach its gate prompt")
-			}
-			cancel()
-			select {
-			case err := <-result:
-				if !errors.Is(err, context.Canceled) {
-					t.Fatalf("canceled gate error = %v, want context.Canceled", err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("workflow remained blocked after prompt context cancellation")
-			}
-			if status := workflowRunStatus(t, stateDir); status != "interrupted" {
-				t.Fatalf("canceled gate status = %q, want interrupted", status)
-			}
-		})
-	}
-}
-
-type waitingContextLineReader struct {
-	started chan struct{}
-}
-
-func (r *waitingContextLineReader) Read(p []byte) (int, error) {
-	return 0, io.EOF
-}
-
-func (r *waitingContextLineReader) ReadLineContext(ctx context.Context) (string, error) {
-	close(r.started)
-	<-ctx.Done()
-	return "", ctx.Err()
-}
-
 func TestWorkflowFailsClosedForNonContextAgentWhenCancellationIsPossible(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	agent := &nonContextProtocolAgent{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(""),
-		Out: io.Discard, Workdir: t.TempDir(), Stages: []string{"requirements"},
+		Agent: agent, Config: Config{StateDir: stateDir},
+		Workdir: t.TempDir(), Stages: []string{"requirements"},
 	}
 	if err := workflow.RunContext(ctx, "task"); err == nil || !strings.Contains(err.Error(), "does not support context-aware execution") {
 		t.Fatalf("non-context agent error = %v, want fail-closed context contract error", err)
@@ -919,8 +789,8 @@ func (a *nonContextProtocolAgent) Run(_, _, _, _, _ string) error {
 
 func TestWorkflowPromptLoadErrorPersistsFailedStatus(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
-	workflow := Workflow{Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: io.Discard, Workdir: t.TempDir(), Stages: []string{"invalid"}}
-	if err := workflow.Run("task"); err == nil {
+	workflow := Workflow{Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: stateDir}, Workdir: t.TempDir(), Stages: []string{"invalid"}}
+	if err := workflow.RunContext(context.Background(), "task"); err == nil {
 		t.Fatal("missing prompt should fail workflow")
 	}
 	if status := workflowRunStatus(t, stateDir); status != "failed" {
@@ -928,175 +798,33 @@ func TestWorkflowPromptLoadErrorPersistsFailedStatus(t *testing.T) {
 	}
 }
 
-func TestWorkflowFailureStopsBeforeFollowingStagesWithoutPrompt(t *testing.T) {
+func TestWorkflowFailureStopsBeforeFollowingStages(t *testing.T) {
 	agent := &fakeAgent{outputs: map[string][]string{"requirements": {"ERROR: transient", "PASS\n"}}}
-	var output strings.Builder
 	stateDir := filepath.Join(t.TempDir(), "state")
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: &output, Workdir: t.TempDir()}
-	if err := workflow.Run("task"); err == nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, Workdir: t.TempDir()}
+	if err := workflow.RunContext(context.Background(), "task"); err == nil {
 		t.Fatal("failed stage invocation should fail the workflow")
 	}
 	if got, want := strings.Join(agent.calls, ","), "requirements"; got != want {
 		t.Fatalf("workflow calls = %s, want only the failed stage", got)
-	}
-	if strings.Contains(output.String(), "Type exactly yes") || strings.Contains(output.String(), "Retry this stage?") || strings.Contains(output.String(), "Retrying") {
-		t.Fatalf("ungated failure prompted for approval or retry: %s", output.String())
 	}
 	if status := workflowRunStatus(t, stateDir); status != "failed" {
 		t.Fatalf("workflow status = %q, want failed", status)
 	}
 }
 
-func TestWorkflowGateDoesNotRetryInvocationFailure(t *testing.T) {
-	agent := &fakeAgent{outputs: map[string][]string{"requirements": {"ERROR: transient", "success"}}}
-	var output strings.Builder
-	stateDir := filepath.Join(t.TempDir(), "state")
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader("yes\nyes\n"), Out: &output, Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err == nil || !strings.Contains(err.Error(), "requirements agent failed") {
-		t.Fatalf("failed invocation should fail workflow: %v", err)
-	}
-	if len(agent.calls) != 1 {
-		t.Fatalf("agent calls = %v, want exactly one invocation", agent.calls)
-	}
-	if status := workflowRunStatus(t, stateDir); status != "failed" {
-		t.Fatalf("failed invocation status = %q, want failed", status)
-	}
-	if strings.Contains(output.String(), "Retry this stage?") || strings.Contains(output.String(), "Retrying") || strings.Contains(output.String(), "Type exactly yes") {
-		t.Fatalf("failed stage produced retry prompt or feedback: %s", output.String())
-	}
-}
-
-func TestWorkflowRequiresApprovalAtEverySuccessfulGate(t *testing.T) {
-	agent := &fakeAgent{outputs: map[string][]string{}}
-	stateDir := filepath.Join(t.TempDir(), "state")
-	var output strings.Builder
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader("yes\nno\n"), Out: &output, Workdir: t.TempDir(), Gate: true}
-	if err := workflow.Run("task"); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := strings.Join(agent.calls, ","), "requirements,implement"; got != want {
-		t.Fatalf("stopped workflow calls = %s, want %s", got, want)
-	}
-	if status := workflowRunStatus(t, stateDir); status != "stopped" {
-		t.Fatalf("declined stage approval status = %q, want stopped", status)
-	}
-}
-
-type panickingAgent struct{ panicStage bool }
-
-func (a panickingAgent) Run(string, string, string, string, string) error {
-	if a.panicStage {
-		panic("stage panic")
-	}
-	return nil
-}
-func (a panickingAgent) RunWithContext(context.Context, string, string, string, string, string) error {
-	if a.panicStage {
-		panic("stage panic")
-	}
-	return nil
-}
-func (panickingAgent) RunWithOutputContext(context.Context, string, string, string, string, string) (string, error) {
-	panic("unexpected output-context invocation")
-}
-
-func TestWorkflowRestoresProgressOnAgentPanic(t *testing.T) {
-	for _, stage := range []string{"requirements"} {
-		t.Run(stage, func(t *testing.T) {
-			t.Setenv("TERM", "xterm")
-			t.Setenv("COLUMNS", "80")
-			t.Setenv("LINES", "24")
-			stateDir := filepath.Join(t.TempDir(), "state")
-			var output strings.Builder
-			workflow := Workflow{
-				Agent: panickingAgent{panicStage: stage == "requirements"}, Config: Config{StateDir: stateDir}, In: strings.NewReader(""),
-				Out: &output, Workdir: t.TempDir(), Terminal: true, Stages: []string{"requirements"},
-			}
-			func() {
-				defer func() {
-					if recover() == nil {
-						t.Fatal("workflow should preserve and re-panic agent failure")
-					}
-				}()
-				_ = workflow.Run("task")
-			}()
-			got := output.String()
-			if !strings.Contains(got, "\033[?25h\033[?1049l") {
-				t.Fatalf("%s panic left terminal modes altered: %q", stage, got)
-			}
-			if strings.Count(got, "\033[?1049h") != strings.Count(got, "\033[?1049l") {
-				t.Fatalf("%s panic did not balance alternate-screen entry/exit: %q", stage, got)
-			}
-		})
-	}
-}
-
-func TestWorkflowSanitizesFailedStageLogAndAgentErrorOnStdout(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	agent := &fakeAgent{outputs: map[string][]string{"requirements": {
-		"ERROR:\x1b]0;hidden title\a\x1b[31mfailed\x1b[0m\x00",
-		"ERROR:retry", "ERROR:retry", "ERROR:retry",
-	}}}
-	var output strings.Builder
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(""), Out: &output, Workdir: t.TempDir(), Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err == nil {
-		t.Fatal("failed agent invocation must return an error")
-	}
-	text := output.String()
-	if strings.ContainsAny(stripProgressANSI(text), "\x1b\a\x00") || strings.Contains(text, "hidden title") || !strings.Contains(text, "failed") {
-		t.Fatalf("failed agent output was not safely presented: %q", text)
-	}
-	if status := workflowRunStatus(t, stateDir); status != "failed" {
-		t.Fatalf("failed stage status = %q, want failed", status)
-	}
-}
-
 func TestWorkflowAgentInvocationErrorFailsWithoutRetry(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 	agent := &fakeAgent{outputs: map[string][]string{"requirements": {"ERROR: unavailable", "ERROR: unavailable", "ERROR: unavailable", "ERROR: unavailable"}}}
-	var output strings.Builder
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader("yes\nyes\nyes\n"), Out: &output, Workdir: t.TempDir(), Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err == nil || !strings.Contains(err.Error(), "requirements agent failed") {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, Workdir: t.TempDir(), Stages: []string{"requirements"}}
+	if err := workflow.RunContext(context.Background(), "task"); err == nil || !strings.Contains(err.Error(), "requirements agent failed") {
 		t.Fatalf("agent invocation error should be returned, got %v", err)
 	}
 	if len(agent.calls) != 1 {
 		t.Fatalf("agent calls = %d, want one invocation", len(agent.calls))
 	}
-	if !strings.Contains(output.String(), "Agent failed:") || !strings.Contains(output.String(), "unavailable") {
-		t.Fatalf("agent failure details missing: %s", output.String())
-	}
 	if status := workflowRunStatus(t, stateDir); status != "failed" {
 		t.Fatalf("terminal agent error status = %q, want failed", status)
-	}
-}
-
-func TestReadLogBoundsLargeDisplayToRecentTailAndRetainsFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "agent.log")
-	content := "earliest-only diagnostic\n" + strings.Repeat("routine diagnostic\n", evaluatorOutputLimit*4) + "useful final diagnostic\n"
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	got := readLog(path)
-	if len(got) > evaluatorOutputLimit {
-		t.Fatalf("displayed log length=%d exceeds limit %d", len(got), evaluatorOutputLimit)
-	}
-	if !strings.HasPrefix(got, "… log truncated; showing recent output …\n") {
-		t.Fatalf("large log display omitted truncation marker: %q", got[:min(len(got), 80)])
-	}
-	if !strings.Contains(got, "useful final diagnostic") {
-		t.Fatalf("large log display omitted recent diagnostic: %q", got)
-	}
-	if strings.Contains(got, "earliest-only diagnostic") {
-		t.Fatalf("large log display retained old output instead of showing the tail")
-	}
-
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Size() != int64(len(content)) {
-		t.Fatalf("full log size=%d, want %d bytes retained on disk", info.Size(), len(content))
 	}
 }
 
@@ -1108,113 +836,5 @@ func TestBoundedOutputStripsTerminalControlsAndBoundsUTF8Bytes(t *testing.T) {
 	}
 	if !strings.HasPrefix(bounded, "finding\n") || !strings.Contains(bounded, "output truncated") || len(bounded) > 64 || !utf8.ValidString(bounded) {
 		t.Fatalf("output was not safely bounded in bytes: len=%d output=%q", len(bounded), bounded)
-	}
-}
-
-func TestWorkflowAgentFailureDoesNotRetryOrPrompt(t *testing.T) {
-	outputs := []string{"ERROR: unavailable", "ERROR: must not be called", "ERROR: must not be called", "ERROR: must not be called"}
-	agent := &fakeAgent{outputs: map[string][]string{"requirements": outputs}}
-	stateDir := filepath.Join(t.TempDir(), "state")
-	var output strings.Builder
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader(strings.Repeat("yes\n", 3)), Out: &output, Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err == nil || !strings.Contains(err.Error(), "requirements agent failed") {
-		t.Fatalf("failed invocation must fail workflow, got %v", err)
-	}
-	if len(agent.calls) != 1 {
-		t.Fatalf("agent calls = %d, want exactly one invocation", len(agent.calls))
-	}
-	if status := workflowRunStatus(t, stateDir); status != "failed" {
-		t.Fatalf("exhausted agent status = %q, want failed", status)
-	}
-	if strings.Contains(output.String(), "Retry this stage?") || strings.Contains(output.String(), "Retrying") || strings.Contains(output.String(), "Attempt:") {
-		t.Fatalf("retry feedback or attempt UI remains: %s", output.String())
-	}
-}
-
-func TestWorkflowFailureIgnoresLegacyRetryInputAndFailsRun(t *testing.T) {
-	stateDir := filepath.Join(t.TempDir(), "state")
-	agent := &fakeAgent{outputs: map[string][]string{"requirements": {"ERROR: unavailable"}}}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader("no\n"), Out: io.Discard, Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err == nil {
-		t.Fatal("invocation failure must fail without asking for retry approval")
-	}
-	if status := workflowRunStatus(t, stateDir); status != "failed" {
-		t.Fatalf("failed invocation status = %q, want failed", status)
-	}
-}
-
-func TestWorkflowFailedStageIsInvokedOnceWithoutRetryEventsOrPrompt(t *testing.T) {
-	outputs := []string{"ERROR: unavailable", "ERROR: must not execute", "ERROR: must not execute", "ERROR: must not execute"}
-	agent := &fakeAgent{outputs: map[string][]string{"requirements": outputs}}
-	var output strings.Builder
-	stateDir := filepath.Join(t.TempDir(), "state")
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: stateDir}, In: strings.NewReader("yes\nyes\nyes\n"), Out: &output, Workdir: t.TempDir(), Gate: true, Stages: []string{"requirements"}}
-	if err := workflow.Run("task"); err == nil || !strings.Contains(err.Error(), "requirements agent failed") {
-		t.Fatalf("agent invocation error should fail workflow, got %v", err)
-	}
-	if len(agent.calls) != 1 {
-		t.Fatalf("failed requirements ran %d times, want exactly one invocation", len(agent.calls))
-	}
-	for _, forbidden := range []string{"Retry this stage?", "Type exactly yes to retry", "Retrying", "Attempt:"} {
-		if strings.Contains(output.String(), forbidden) {
-			t.Errorf("failure output contains removed retry UI %q: %s", forbidden, output.String())
-		}
-	}
-	if status := workflowRunStatus(t, stateDir); status != "failed" {
-		t.Fatalf("terminal agent error status = %q, want failed", status)
-	}
-}
-
-type retryFeedbackAgent struct {
-	calls []struct {
-		stage string
-		task  string
-	}
-}
-
-func (a *retryFeedbackAgent) RunWithOutputContext(_ context.Context, stage, prompt, task, workdir, logPath string) (string, error) {
-	a.calls = append(a.calls, struct {
-		stage string
-		task  string
-	}{stage: stage, task: task})
-	output := "stage output\n"
-	var err error
-	if stage == "requirements" && len(a.calls) == 1 {
-		output = "stage output from failed attempt\n"
-		err = errors.New("stage process exited nonzero")
-	}
-	if writeErr := os.WriteFile(logPath, []byte(output), 0o600); writeErr != nil {
-		return "", writeErr
-	}
-	return output, err
-}
-
-func (a *retryFeedbackAgent) Run(stage, prompt, task, workdir, logPath string) error {
-	_, err := a.RunWithOutputContext(context.Background(), stage, prompt, task, workdir, logPath)
-	return err
-}
-
-func (a *retryFeedbackAgent) RunWithContext(ctx context.Context, stage, prompt, task, workdir, logPath string) error {
-	_, err := a.RunWithOutputContext(ctx, stage, prompt, task, workdir, logPath)
-	return err
-}
-
-func TestWorkflowFailureDoesNotPassRetryFeedbackOrInvokeNextStage(t *testing.T) {
-	agent := &retryFeedbackAgent{}
-	state := filepath.Join(t.TempDir(), "state")
-	workflow := Workflow{
-		Agent: agent, Config: Config{StateDir: state}, In: strings.NewReader("yes\nyes\n"),
-		Out: io.Discard, Workdir: t.TempDir(), Gate: true,
-	}
-	if err := workflow.Run("preserve original requested task"); err == nil {
-		t.Fatal("failed invocation must fail workflow")
-	}
-	if len(agent.calls) != 1 || agent.calls[0].stage != "requirements" {
-		t.Fatalf("failed workflow calls = %+v, want one requirements invocation", agent.calls)
-	}
-	for _, forbidden := range []string{"Previous stage attempt failed", "Agent error:", "stage output from failed attempt"} {
-		if strings.Contains(agent.calls[0].task, forbidden) {
-			t.Errorf("first invocation received retry feedback %q: %s", forbidden, agent.calls[0].task)
-		}
 	}
 }

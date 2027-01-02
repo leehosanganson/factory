@@ -1714,8 +1714,6 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	serverConfig.Limits.JobTimeout = config.Limits.JobTimeout
 	serverConfig.Limits.HarnessOutput = config.Limits.HarnessOutputBytes
 	workflowConfig := restworkflow.DefaultConfig()
-	workflowConfig.AutoPublish = false
-	workflowConfig.WorktreeParent = ""
 	workflowConfig.PipelineChecks = CloneVerificationChecks(config.VerificationChecks)
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	var evidenceMu sync.Mutex

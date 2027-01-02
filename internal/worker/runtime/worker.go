@@ -91,8 +91,6 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		workspaces[alias] = workspace
 	}
 	workflowConfig := workflow.DefaultConfig()
-	workflowConfig.AutoPublish = false
-	workflowConfig.WorktreeParent = ""
 	workflowConfig.PipelineChecks = CloneVerificationChecks(config.VerificationChecks)
 	if config.ParallelSubtasks != nil && config.ParallelSubtasks.Enabled {
 		maxConcurrency := 4
