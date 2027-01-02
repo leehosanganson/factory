@@ -1,5 +1,6 @@
 {
   "name": "Mac",
+  "version": "1.0.0",
   "for": "Projects that need a Mac",
   "system": {
     "name": "macOS",
@@ -12,7 +13,19 @@
     "each_job": "no",
     "words": "Jobs run directly on the Mac, so an agent can read everything that the Worker's user can"
   },
+  "roles": [
+    "build",
+    "check"
+  ],
+  "skills": [],
   "packages": "own",
+  "accepts": {
+    "Claude Code": "2.1.337",
+    "Codex": "0.175.0",
+    "Gemini CLI": "0.73.0",
+    "OpenCode": "1.19.6",
+    "Pi": "1.3.0"
+  },
   "tools": [
     "bash",
     "git"

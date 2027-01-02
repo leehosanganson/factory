@@ -24,26 +24,28 @@ Without a sandbox for each job, a job can read the files of other projects, and 
 
 ## How these pages stay true
 
-Each folder has one description, `worker.json`. The table above is made from it. GitHub fails a change when a description is not true, and names the difference, the files to change and the command to run.
+Each folder has one description, `worker.json`. The table above is made from it, and [`factory worker check`](../docs/reference/worker.md#check-a-computer) compares a computer with it. GitHub fails a change when a description is not true, and names the difference, the files to change and the command to run.
 
 | What is compared | With what | When |
 | --- | --- | --- |
 | The table, and the versions on each page | The descriptions | Every pull request that changes this folder, or anything that is not a document |
 | Agent versions, base image, list of tools, user and processor types of Standard and Kubernetes | `agent-tools/package.json`, `Dockerfile` and the workflow that publishes the images | The same |
 | System, versions of agents and tools, user and processor type of Standard and Kubernetes | The real images, started once | Pull requests that change the server, the images or a description, and again for both processor types before `dev` or a release is published |
+| Roles, and the oldest version of each agent that Linux and Mac were tried with | The sandbox of the Worker, and the versions in the images: the oldest is never newer | The same as the first row |
 | Which image runs the agents, and whether each job has a sandbox, of Standard and Kubernetes | The files in `deploy/` | The same as the first row |
 | Processor types, tools that are always there, and user of Linux and Mac | `flake.nix` and the files in `nix/` | The same as the first row |
 | Whether a job can have a sandbox, of Linux and Mac | What the Nix setup accepts, in `nix/tests/module-eval.nix` | Pull requests that change the Nix files or one of these two descriptions |
 
 **What GitHub does not check:**
 
-- **Linux and Mac:** the versions of the system, agents and tools. They are your own packages, so Factory cannot know them. The Mac setup is never run on a real Mac there, only worked out on Linux.
+- **Linux and Mac:** the versions of the system, agents and tools. They are your own packages. `factory worker check` on that computer sees whether the tools are there and which version each configured agent has, not the versions of the system and the tools. The Mac setup is never run on a real Mac there, only worked out on Linux.
 - **Kubernetes:** the cluster itself. GitHub checks the files and the image, not whether your network plugin enforces the rules in them.
 - **What an agent can reach** on each page. People wrote that from the code. Other tests cover the Docker sandbox and the host sandbox, but none compares these words.
 
 **How exact the numbers are:**
 
-- **Agents:** the complete version. It changes only when someone changes it here.
+- **Agents:** the complete version. It changes only when someone changes it here. For Linux and Mac, `accepts` has the first version that Factory put in its own image. In this release an older one only gives a warning.
+- **The description:** `version` goes up when what the Worker has or needs changes.
 - **Alpine Linux, bash, fd, git, ripgrep and tini:** the first two numbers. `git 2.56` is true for 2.56.1 and for 2.56.2, because Alpine Linux adds small repairs without notice.
 - **node and docker-cli:** only the first number. They can get new features without notice.
 

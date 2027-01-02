@@ -29,6 +29,8 @@ type PreflightOptions struct {
 	// CheckGateway, when set, checks that the model gateway's admin API
 	// answers and accepts the worker's secret.
 	CheckGateway func(context.Context) error
+	// LookOnly changes nothing on the Docker host: a missing image is not pulled, so it fails, and no network is tried.
+	LookOnly bool
 }
 
 // PreflightReport is what the preflight found. Use Runtime as
@@ -47,6 +49,12 @@ type PreflightReport struct {
 	BridgeNetworks int
 	AddressPools   int
 	Warnings       []string
+}
+
+// FreeNetworks is about how many more attempts can have a network, and whether those are so few that it needs a warning.
+func (r PreflightReport) FreeNetworks() (free int, few bool) {
+	free = r.AddressPools - r.BridgeNetworks
+	return max(free, 0), free < addressPoolHeadroom
 }
 
 // PreflightError reports which check failed, with what to do about it.
@@ -88,7 +96,7 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	if err != nil {
 		return PreflightReport{}, err
 	}
-	if err := d.checkImage(ctx); err != nil {
+	if err := d.checkImage(ctx, !opts.LookOnly); err != nil {
 		return report, &PreflightError{Check: "image", Err: err}
 	}
 	label, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.working-notes"}}`, d.cfg.Image)
@@ -98,7 +106,7 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 			return report, &PreflightError{Check: "gateway", Err: err}
 		}
 	}
-	if cfg.Gateway != "" {
+	if cfg.Gateway != "" && !opts.LookOnly {
 		network, err := d.CreateNetwork(ctx, "preflight", 0)
 		if err == nil {
 			err = network.Remove()
@@ -110,8 +118,8 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	if out, err := d.commandContext(ctx, dockerCommandTimeout, "network", "ls", "--quiet", "--filter=driver=bridge"); err == nil {
 		report.BridgeNetworks = len(strings.Fields(string(out)))
 	}
-	if free := report.AddressPools - report.BridgeNetworks; free < addressPoolHeadroom {
-		report.Warnings = append(report.Warnings, fmt.Sprintf("%d bridge networks exist and the daemon's address pools hold about %d, so only about %d attempts can run at once; raise default-address-pools in daemon.json", report.BridgeNetworks, report.AddressPools, max(free, 0)))
+	if free, few := report.FreeNetworks(); few {
+		report.Warnings = append(report.Warnings, fmt.Sprintf("%d bridge networks exist and the daemon's address pools hold about %d, so only about %d attempts can run at once; raise default-address-pools in daemon.json", report.BridgeNetworks, report.AddressPools, free))
 	}
 	return report, nil
 }
@@ -206,7 +214,7 @@ func addressPools(info dockerInfo) int {
 // not, and that it is the image the digest names. An image pinned by its ID
 // was built on this Docker host and cannot be pulled: `docker pull` would read
 // the ID as a tag of a repository named sha256.
-func (d *Docker) checkImage(ctx context.Context) error {
+func (d *Docker) checkImage(ctx context.Context, pull bool) error {
 	inspect := func() ([]byte, error) {
 		return d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", "--format={{.Id}}{{range .RepoDigests}} {{.}}{{end}}", d.cfg.Image)
 	}
@@ -217,6 +225,9 @@ func (d *Docker) checkImage(ctx context.Context) error {
 	out, err := inspect()
 	if err != nil && !byDigest {
 		return fmt.Errorf("the image %s is not on the Docker host, and an image ID cannot be pulled; run make up again to rebuild and pin it: %w", d.cfg.Image, err)
+	}
+	if err != nil && !pull {
+		return fmt.Errorf("the image %s is not present: %w", d.cfg.Image, err)
 	}
 	if err != nil {
 		if _, pullErr := d.commandContext(ctx, imagePullTimeout, "pull", "--quiet", d.cfg.Image); pullErr != nil {

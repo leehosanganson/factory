@@ -24,6 +24,7 @@ buildGoModule {
       ../docker-compose.public.yaml
       ../cmd
       ../internal
+      ../workers
     ];
   };
 
