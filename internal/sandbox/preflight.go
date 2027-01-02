@@ -38,6 +38,8 @@ type PreflightOptions struct {
 // DockerConfig.Runtime.
 type PreflightReport struct {
 	WorkingNotes bool
+	// TicketSteps says that the image can run an independent check; see JobSpec.Review.
+	TicketSteps bool
 	// AgentVersions maps an adapter to its exact version. It is empty unless the image is one that Factory published.
 	AgentVersions map[string]string
 	ServerVersion string
@@ -106,6 +108,10 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	}
 	label, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.working-notes"}}`, d.cfg.Image)
 	report.WorkingNotes = inspectErr == nil && strings.TrimSpace(string(label)) == "1"
+	label, inspectErr = d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.ticket-steps"}}`, d.cfg.Image)
+	if report.TicketSteps = inspectErr == nil && strings.TrimSpace(string(label)) == "1"; !report.TicketSteps {
+		report.Warnings = append(report.Warnings, "the sandbox image is too old for an independent check, so this Worker takes no tickets with a build and a check; use the sandbox image of this Factory version and restart the Worker")
+	}
 	origin, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={"label":{{json (index .Config.Labels "factory.agents")}},"digests":{{json .RepoDigests}}}`, d.cfg.Image)
 	if inspectErr == nil {
 		report.AgentVersions = agentVersions(origin)

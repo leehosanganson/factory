@@ -63,7 +63,8 @@ Generic and A2A profiles are refused. With `require_harness_credentials: true` a
 
 - The project copy holds tracked files and untracked files that Git does not ignore. Links, submodules and nested repositories stay out. A project with a `.factory-job` path is refused. [Size limits](../development/sandbox.md#bundle-rules).
 - [Command checks](project-checks.md) are planned before the agent starts and run only in the image. Checks that the agent adds wait for the next run. Only the website link check runs on the host.
-- A check runs as the same user as the agent's helper and can read the gateway token through `/proc`.
+- The [checking agent](ticket-build-check.md) gets the built files, and Git shows what the build changed. Only its report comes back. The commit in its copy is Factory's own, with another ID. Its prompt names links and other files that stay out.
+- A command check runs as the same user as the agent's helper and can read the gateway token through `/proc`.
 - Changes made by a required check are kept, those of an advisory check are not. A change to an existing file that was not sent, such as an ignored `.env`, fails the job.
 
 ## Failures
@@ -72,6 +73,7 @@ Generic and A2A profiles are refused. With `require_harness_credentials: true` a
 | --- | --- |
 | `The sandbox or model gateway on the Worker failed, not the agent.` | Docker, the gateway or the transfer failed. Read the Worker log and `sandbox-logs-*` in the attempt's output |
 | `The check's program is not in the sandbox image` (`missing_tool`) | The image has Node, Git and little else. Build an image from `factory-sandbox-agent` with the tool. Until then a required check blocks delivery |
+| `the sandbox image is too old for an independent check` in the Worker log | The image lacks the label `factory.ticket-steps=1`, so the Worker takes no [build and check](ticket-build-check.md). Use the image of this Factory version and restart the Worker |
 | `result_too_large` | The changes exceed 64 MiB in total or 16 MiB in a file. No changes come back |
 | `token_in_changes` | A changed file holds the gateway token. No changes come back |
 

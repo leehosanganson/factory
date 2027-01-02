@@ -21,6 +21,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 const (
@@ -130,6 +131,7 @@ func (g *attemptGrants) Revoke(ctx context.Context, token string) (*gateway.Budg
 // Worker runs one: there is no fallback to a process on the Worker's host.
 type sandboxExecutor struct {
 	workingNotes bool
+	ticketSteps  bool
 	// agentVersions maps an adapter to the version in the image, when that is known.
 	agentVersions map[string]string
 	backend       sandboxBackend
@@ -235,7 +237,7 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 		_, err := admin.Health(ctx)
 		return err
 	}, time.Now)
-	executor := &sandboxExecutor{workingNotes: report.WorkingNotes, agentVersions: report.AgentVersions, backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: runTimeout, stopGrace: sandbox.StopGrace, health: health}
+	executor := &sandboxExecutor{workingNotes: report.WorkingNotes, ticketSteps: report.TicketSteps, agentVersions: report.AgentVersions, backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: runTimeout, stopGrace: sandbox.StopGrace, health: health}
 	for adapter, login := range s.Logins {
 		if executor.logins == nil {
 			executor.logins = map[string][]string{}
@@ -459,7 +461,9 @@ func validationReason(reason sandbox.Reason) string {
 // a native harness.Runner does, but runRemoteHarnessAttempt sends it and the
 // checks into the sandbox together through runAttempt.
 type sandboxAgent struct {
-	noProof                          bool
+	noProof bool
+	// review is set for an independent check: only its reply counts, whatever the sandbox returns.
+	review                           bool
 	executor                         *sandboxExecutor
 	adapter, provider, model, apiKey string
 	// keep is set for a run whose workspace the ticket's next run continues in.
@@ -525,7 +529,7 @@ func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComm
 func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
 	a := t.agent
 	t.checkResults = nil
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, NoProof: a.noProof, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, NoProof: a.noProof, Review: a.review, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	spec.Notebook = t.notebook != nil
 	if t.checksOnly {
 		spec.Mode = sandbox.ModeChecks
@@ -553,10 +557,21 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if !t.checksOnly {
 		stateDir = filepath.Join(turn.StateDir, sandboxStateDir)
 	}
+	var built []sandbox.SourceFile
+	if a.review {
+		review, err := restworker.ListReviewFiles(ctx, turn.WorkDir, scratch)
+		if err != nil {
+			return harness.Reply{}, stoppedOr(ctx, err)
+		}
+		built = review.Files
+		spec.Prompt += missingFilesPrompt("Your folder cannot show these paths of the project. They are not missing from the work, so name in your proof what you could not check:", review.Missing)
+		spec.Prompt += missingFilesPrompt("These paths held something else before the build, which Git in your folder cannot show. The work replaced or removed it, so do not take such a path for a new one:", review.MissingBefore)
+	}
 	snapshot, err := sandbox.BuildSnapshot(ctx, turn.WorkDir, spec, stateDir, scratch)
 	if err != nil {
 		return harness.Reply{}, stoppedOr(ctx, err)
 	}
+	snapshot.Files = append(snapshot.Files, built...)
 	if turn.NotesDir != "" {
 		notes, err := sandbox.TreeFiles(turn.NotesDir)
 		if err != nil {
@@ -625,7 +640,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if !turn.TextOnly {
 		keepSandboxLogs(bundle, t.outputDir)
 	}
-	if !turn.TextOnly && !t.checksOnly {
+	if !turn.TextOnly && !t.checksOnly && !a.review {
 		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
 			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
@@ -657,7 +672,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 			return harness.Reply{}, err
 		}
 	}
-	if turn.TextOnly || spec.Notebook {
+	if turn.TextOnly || spec.Notebook || a.review {
 		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
 	}
 	// A thread's later jobs reuse its worktree, which may hold ignored files
@@ -670,6 +685,24 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	t.checkResults = result.Checks
 	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
+}
+
+// missingFilesPrompt names the paths that the sandbox cannot show, so that a check does not count them as missing work.
+func missingFilesPrompt(intro string, missing []sandbox.Skipped) string {
+	if len(missing) == 0 {
+		return ""
+	}
+	const most = 20
+	var b strings.Builder
+	b.WriteString("\n" + intro + "\n")
+	for i, path := range missing {
+		if i == most {
+			fmt.Fprintf(&b, "- and %d more\n", len(missing)-most)
+			break
+		}
+		fmt.Fprintf(&b, "- %q (%s)\n", path.Path, path.Reason)
+	}
+	return b.String()
 }
 
 // keepEndedTurn handles a turn whose run returned a result after its context ended. A person's stop keeps

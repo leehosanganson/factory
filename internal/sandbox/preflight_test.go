@@ -194,6 +194,18 @@ func TestPreflightWorkingNotes(t *testing.T) {
 	}
 }
 
+// An image without the label would refuse the job of a check, so the Worker must know before it asks for one.
+func TestPreflightTicketSteps(t *testing.T) {
+	for _, mode := range []string{"ok", "steps"} {
+		cfg, _ := preflightSetup(t, mode, hostInfo)
+		report, err := sandbox.Preflight(t.Context(), cfg, sandbox.PreflightOptions{})
+		warned := strings.Count(strings.Join(report.Warnings, "\n"), "too old for an independent check")
+		if err != nil || report.TicketSteps != (mode == "steps") || (warned == 1) != (mode == "ok") {
+			t.Errorf("%s: steps %v, warnings %q, %v", mode, report.TicketSteps, report.Warnings, err)
+		}
+	}
+}
+
 // An image that someone built from Factory's has its label, and can have other agents.
 func TestPreflightBelievesOnlyThePublishedImage(t *testing.T) {
 	const label = "claude=2.1.358 pi=1.12.0"

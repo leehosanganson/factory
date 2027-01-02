@@ -59,6 +59,13 @@ func TicketWorkCopy(ctx context.Context, manager *restworkspace.Manager, root, t
 	}
 	defer cleanup()
 	since := earlier.SourceRevision.Commit
+	// Start from before the build, as the list of changes does. Factory's commit of a run holds ignored files that the
+	// agent added to Git itself, and the person's list does not.
+	for _, args := range [][]string{{"read-tree", since}, {"add", "-A"}} {
+		if _, err := RemoteChangesOutput(RemoteChangesGit(ctx, earlier.WorktreePath, env, args...)); err != nil {
+			return none, false
+		}
+	}
 	if RemoteChangesGit(ctx, earlier.WorktreePath, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", since).Run() == nil {
 		return none, false // The runs changed nothing.
 	}

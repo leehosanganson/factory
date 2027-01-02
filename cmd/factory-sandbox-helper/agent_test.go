@@ -831,7 +831,7 @@ func TestChangesAreMeasuredAgainstTheBaselineNotTheAgentsGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := baselineCommit(project, filepath.Join(scratch, "git")); err != nil {
+	if err := baselineCommit(project, filepath.Join(scratch, "git"), "", false); err != nil {
 		t.Fatal(err)
 	}
 	// The agent edits, commits its work, makes a script executable, and

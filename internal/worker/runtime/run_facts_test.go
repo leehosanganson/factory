@@ -18,6 +18,7 @@ import (
 	restapi "github.com/leehosanganson/factory/internal/api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	"github.com/leehosanganson/factory/workers"
 )
 
 // newFactsFixture has agents that are installed as npm does it: a node script, with a link to it in the PATH.
@@ -114,12 +115,19 @@ func TestClaimWithDockerSandboxSaysOnlyWhatTheImageSays(t *testing.T) {
 }
 
 func TestWorkerProfileFollowsTheSetup(t *testing.T) {
-	own := map[string]string{"linux": "Linux/1.0.0", "darwin": "Mac/1.0.0"}[goruntime.GOOS]
+	said := func(folder string) string {
+		description, err := workers.Load(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return description.Name + "/" + description.Version
+	}
+	own := said(map[string]string{"linux": "linux", "darwin": "mac"}[goruntime.GOOS])
 	for _, test := range []struct {
 		role   string
 		docker bool
 		want   string
-	}{{"remote-worker", true, "Standard/1.0.0"}, {"remote-worker", false, "Kubernetes/1.0.0"}, {"", false, own}} {
+	}{{"remote-worker", true, said("standard")}, {"remote-worker", false, said("kubernetes")}, {"", false, own}} {
 		t.Setenv("FACTORY_IMAGE_ROLE", test.role)
 		if got := workerProfile(restserver.RemoteWorkerConfig{Sandbox: &restserver.RemoteSandboxConfig{Enabled: test.docker}}); got != test.want {
 			t.Errorf("role %q, docker %v: %q, want %q", test.role, test.docker, got, test.want)

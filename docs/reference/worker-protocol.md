@@ -19,6 +19,7 @@ Keep the `owner_token` of a claim out of everything that people can read: it all
 | Older Controller | It answers 400 to a field it does not know. Send the finish again without the optional fields |
 | Reply | At most 8192 bytes, also for a failed run. Never put logs in it |
 | `Factory-Steps: 1` | Claude Code and Pi outside Docker report what kind of step they are in, never commands or text |
+| `Factory-Ticket-Steps: 1` | This Worker can do both steps of a [build and check](ticket-build-check.md). In Docker the image needs the label `factory.ticket-steps=1` |
 
 Only the person who started a job sees its model, its isolation and the facts below. An operator who may open a notebook also sees them in the review of a result for it. A report about isolation (`process` or `sandbox`) is dropped after 10 minutes.
 
@@ -49,7 +50,7 @@ A run has no version when:
 | --- | --- |
 | `project_replies` | The agent gets a throw-away copy of the project, with its normal tools and isolation. The copy has the unpublished edits of the ticket if this Worker holds them |
 | `reply_jobs` | For an older Controller. Pi or Claude Code in an empty folder, without tools |
-| Both | No earlier conversation, questions, checks or publication. At most the job timeout. The Worker deletes the copy afterwards. Only a project reply can add notes and tickets |
+| Both | No earlier conversation, questions, checks or publication. At most the job timeout. The Worker deletes the copy afterwards, or after a crash at its next start. Only a project reply can add notes and tickets |
 | Failure | The reply fails when the person lost access, the project is gone, or it waited more than 10 minutes |
 
 With `Factory-Criteria: 2` the agent ends its answer with one line for each success criterion, `ID: done` or `ID: not done: reason`, and then the marker from the prompt. A list with a mistake ticks nothing. The Worker removes these lines from the reply and the pull request.

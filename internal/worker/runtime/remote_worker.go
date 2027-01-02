@@ -383,7 +383,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Hand-In-Tasks", "1")
 		req.Header.Set("Factory-Criteria", "2")
 		req.Header.Set("Factory-Ticket-Tasks", "1")
-		if c.sandbox == nil {
+		if c.offersTicketSteps() {
 			req.Header.Set("Factory-Ticket-Steps", "1")
 		}
 		req.Header.Set("Factory-Delivery", "1")
@@ -663,6 +663,12 @@ func (c *remoteWorkerClient) offersWorkingNotes() bool {
 	return c.threadSessions && (c.sandbox == nil || c.sandbox.workingNotes)
 }
 
+// offersTicketSteps reports whether this Worker can do both steps of a build and check. An older sandbox image cannot
+// do the check, and a build without one would wait for ever.
+func (c *remoteWorkerClient) offersTicketSteps() bool {
+	return c.sandbox == nil || c.sandbox.ticketSteps
+}
+
 func (c *remoteWorkerClient) offersWebResearch() bool {
 	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
 }
@@ -757,7 +763,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
 	start := claim.ticketStart(false)
-	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || !start.PriorWork && *claim.Review != (restjobs.StepReview{})) {
+	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || !c.offersTicketSteps() || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || !start.PriorWork && *claim.Review != (restjobs.StepReview{})) {
 		return nil, errors.New("invalid read-only check")
 	}
 	if p := claim.GitHubProject; claim.Job.Request.NoPublish && p != nil {

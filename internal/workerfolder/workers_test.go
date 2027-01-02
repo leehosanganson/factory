@@ -124,11 +124,8 @@ func acceptProblems(worker description, pinned map[string]string) []string {
 	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(worker.Version) {
 		problems = append(problems, fmt.Sprintf("version is %q, and must be three numbers", worker.Version))
 	}
-	// A Worker with the Docker sandbox gets no check step: see Factory-Ticket-Steps in internal/worker/runtime.
+	// Every Worker with images or packages of this version can take both: see Factory-Ticket-Steps in internal/worker/runtime.
 	roles := []string{"build", "check"}
-	if worker.Sandbox.EachJob == "yes" {
-		roles = roles[:1]
-	}
 	if !slices.Equal(worker.Roles, roles) {
 		problems = append(problems, fmt.Sprintf("roles are %v, and the Worker can take %v", worker.Roles, roles))
 	}

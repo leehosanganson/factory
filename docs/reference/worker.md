@@ -33,7 +33,7 @@ It takes no job and no lock, calls no server and leaves the configuration alone.
 | --- | --- | --- |
 | Setup | The configuration, or a key, certificate or provider token that it names, is missing or not usable | |
 | Programs | One from the [description](../../workers/README.md) is missing | |
-| Sandbox | The configured one is not ready | The Worker has none: personal skills and settings then load. Or Docker has few networks left |
+| Sandbox | The configured one is not ready | The Worker has none: personal skills and settings then load. Or Docker has few networks left, or its image is too old for a [build and check](ticket-build-check.md) |
 | Agents | A configured one is missing, or gives no answer within 10 seconds | Its version cannot be read, or is older than the oldest that Factory was tried with. It still gets work, but a later release may not use it |
 | Sign-in | No agent is left that can take work | No login on this computer. The check cannot see keys in Factory or in the model gateway |
 | Capabilities | | One that the configuration promises is missing |

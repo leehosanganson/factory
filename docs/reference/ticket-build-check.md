@@ -89,6 +89,6 @@ Approval needs a passing check of the current criteria and, for a published chan
 | `state` | The status of the run |
 | `report.answer` | `good` or `needs_changes` |
 | `report.results` | `id`, `revision`, `passed` and `proof` for each criterion |
-| `wait_reason` | `needs_step_worker`: update the Worker. `agent_unavailable`: no ready agent. `worker_unavailable`: no Worker for this project or its files |
+| `wait_reason` | `needs_step_worker`: update the Worker and its sandbox image. `agent_unavailable`: no ready agent. `worker_unavailable`: no Worker for this project or its files |
 
 `thread.review` says which actions are open now, such as `send_back`, `take_over` and `restart`. With `"restart": true`, `POST /v1/threads/{id}/jobs` repeats only the check.

@@ -62,7 +62,7 @@ var allowed = map[string][]string{
 	"web":                {"agentmcp", "api", "jobs", "server"},
 	"webpush":            {},
 	"webresearch":        {"netguard"},
-	"worker":             {"checkoutput", "harness", "jobs", "provider", "secretscan", "server", "workflow", "workspace"},
+	"worker":             {"checkoutput", "harness", "jobs", "provider", "sandbox", "secretscan", "server", "workflow", "workspace"},
 	"worker/runtime":     {"api", "checkoutput", "gateway", "harness", "harness/a2api", "harness/claude", "harness/codex", "harness/gemini", "harness/opencode", "harness/pi", "hostsandbox", "jobs", "projectsfolder", "provider", "sandbox", "secretscan", "server", "webresearch", "worker", "workers", "workflow", "workspace"},
 	"worker/runtimetest": {"jobs", "postgrestest", "server", "worker"},
 	"workflow":           {"hostsandbox"},
