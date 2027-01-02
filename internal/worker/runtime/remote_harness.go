@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -590,6 +589,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
+	hideCutCheckOutput(sandboxChecks, attemptSecrets(client, claim))
 	cacheRoot := filepath.Join(resultsBase, "check-cache")
 	if client.host != nil {
 		// A confined check can write its caches, so each project has its own.
@@ -735,7 +735,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var publication *restjobs.RemotePublicationResult
 	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
-		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: hideAttemptChanges(evidence.Changes, client, claim), FilesTruncated: evidence.ChangesTruncated}
 		change.ReviewHead = reviewHead
 		if merging {
 			change.ReviewBase = reviewBase
@@ -885,6 +885,26 @@ func sandboxHostCheckPlan(before, after remoteCheckPlan, worktree string) remote
 	return before
 }
 
+// hideCutCheckOutput drops the end of a secret at the start of a check's output. The sandbox cuts the output and does not
+// know every secret of the Worker. It keeps whole lines, unless one line alone is too long.
+func hideCutCheckOutput(results []sandbox.CheckResult, secrets []knownSecret) {
+	for i := range results {
+		output := results[i].Output
+		if !results[i].OutputTruncated || strings.Contains(output, "\n") {
+			continue
+		}
+		cut := 0
+		for _, secret := range secrets {
+			for n := min(len(secret.value), len(output)); n > cut; n-- {
+				if strings.HasPrefix(output, secret.value[len(secret.value)-n:]) {
+					cut = n
+				}
+			}
+		}
+		results[i].Output = output[cut:]
+	}
+}
+
 func sandboxCheckSpecs(plan remoteCheckPlan) []sandbox.CheckSpec {
 	if !commandChecks(plan) {
 		return nil
@@ -957,7 +977,11 @@ func runSummary(task harness.Task, sandboxed bool, redact func(string) string) *
 
 // Clean the same final message for successful and failed runs, before it can enter a PR or evidence.
 func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, claim remoteWorkerClaim) harness.Reply {
-	text := redactAttemptSecrets(strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, ""))), client, claim)
+	secrets := attemptSecrets(client, claim)
+	text := hideSecrets(strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, ""))), secrets)
+	if reply.Truncated {
+		text = strings.TrimSpace(withoutCutSecret(text, secrets))
+	}
 	if len(text) > limit {
 		text = text[:limit]
 		text = strings.ToValidUTF8(text, "")
@@ -985,13 +1009,13 @@ func hideAttemptChanges(changes []restjobs.ChangedFile, client *remoteWorkerClie
 
 // scanAttempt makes the secret check before a push or a download also look for these values.
 func scanAttempt(ctx context.Context, client *remoteWorkerClient, claim remoteWorkerClaim) context.Context {
-	var starts []string
+	var values []string
 	for _, secret := range attemptSecrets(client, claim) {
 		if len(secret.value) >= minOwnSecret {
-			starts = append(starts, secret.value[:min(len(secret.value), max(secret.start, ownSecretStart))])
+			values = append(values, secret.value)
 		}
 	}
-	return secretscan.WithKnown(ctx, starts)
+	return secretscan.WithKnown(ctx, values)
 }
 
 // knownSecret is a value to hide, and also any start of it with at least start bytes: the harness cuts long replies,
@@ -1072,8 +1096,19 @@ func redactSecret(text, secret string) string {
 	return hideSecrets(text, []knownSecret{{secret, min(len(secret), minSecretPrefix)}})
 }
 
-func (s knownSecret) in(data []byte) bool {
-	return bytes.Contains(data, []byte(s.value[:s.start]))
+// withoutCutSecret drops the end of a cut text when it is the start of a secret, too short for hideSecrets. As the text
+// is cut anyway, it does not matter that this can also be the end of an ordinary word.
+func withoutCutSecret(text string, secrets []knownSecret) string {
+	end := len(text)
+	for _, secret := range secrets {
+		for n := min(secret.start-1, len(text)); n > 0; n-- {
+			if strings.HasSuffix(text, secret.value[:n]) {
+				end = min(end, len(text)-n)
+				break
+			}
+		}
+	}
+	return text[:end]
 }
 
 // runHarnessTask runs task. When a resume finds no retained session, it starts

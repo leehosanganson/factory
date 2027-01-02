@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 const madeUpSignIn = "made-up-sign-in+of/the-worker=="
@@ -324,5 +326,166 @@ func TestOwnSignInInANote(t *testing.T) {
 	}
 	if got := result.warning(client, remoteWorkerClaim{}); !strings.Contains(got, "[redacted]") || strings.Contains(got, "made-up") {
 		t.Errorf("warned %q", got)
+	}
+}
+
+func TestOwnSignInInARemovedLine(t *testing.T) {
+	testHome(t)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", madeUpSignIn)
+	root, publisher := resolvedTempDir(t), &remotePublisherFake{}
+	initE2ERepository(t, root)
+	mustWrite(t, filepath.Join(root, "draft.txt"), "login "+madeUpSignIn+"\nkept\n", 0o600)
+	folderTestGit(t, root, "add", "--all")
+	folderTestGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Draft")
+	controller := &agentGitController{delivery: true, secretCheck: true}
+	runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft.txt"}, []string{"true"}, root, resolvedTempDir(t), publisher)
+	if publisher.calls != 1 || !strings.Contains(controller.intent, "-login [redacted]") || strings.Contains(controller.intent, madeUpSignIn) {
+		t.Errorf("%d pull requests, announced with %s", publisher.calls, controller.intent)
+	}
+}
+
+// The patch in a download also repeats what a change removes, what stands beside it, and what it copies.
+func TestKnownTextInADownload(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change  string
+		leftOut int
+		holds   string
+	}{
+		"a removed line":     {"echo two > login.txt", 1, ""},
+		"a line beside it":   {"echo three >> login.txt", 1, ""},
+		"a deleted file":     {"rm login.txt", 1, ""},
+		"a large file":       {"rm large.txt", 1, ""},
+		"a copy":             {"cp login.txt copy.txt", 1, ""},
+		"a moved file":       {"mv login.txt moved.txt", 2, ""},
+		"a name":             {"rm " + "made-up-sign-in-in-a-name.txt", 1, ""},
+		"another file":       {"echo three >> keep.txt; rm gone.txt", 0, "keep.txt"},
+		"large, but ok":      {"rm other.txt", 0, "other.txt"},
+		"a change beside it": {"rm login.txt; echo three >> keep.txt", 1, "keep.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, git := newDownloadTestRepo(t)
+			const known = "made-up-sign-in"
+			mustWrite(t, filepath.Join(root, "login.txt"), known+"\ntwo\n", 0o600)
+			mustWrite(t, filepath.Join(root, known+"-in-a-name.txt"), "named\n", 0o600)
+			// The value lies across two of the pieces in which a file is read.
+			large := strings.Repeat("x", 64<<10-5)
+			mustWrite(t, filepath.Join(root, "large.txt"), large+known+strings.Repeat("x", secretscan.MaxFile), 0o600)
+			mustWrite(t, filepath.Join(root, "other.txt"), strings.Repeat("x", secretscan.MaxFile+1), 0o600)
+			git("add", "-A")
+			git("commit", "-qm", "more")
+			if out, err := exec.Command("sh", "-c", "cd '"+root+"' && "+tc.change).CombinedOutput(); err != nil {
+				t.Fatal(err, string(out))
+			}
+			var info copyInfo
+			data, err := buildDownload(secretscan.WithKnown(t.Context(), []string{known}), root, "update", &info)
+			if err != nil || info.TooLarge || info.LeftOut != tc.leftOut {
+				t.Errorf("left out %d, %v", info.LeftOut, err)
+			}
+			text := unzipText(data)
+			if strings.Contains(text, known) || tc.holds == "" && data != nil || !strings.Contains(text, tc.holds) {
+				t.Errorf("download holds %.300q", text)
+			}
+		})
+	}
+}
+
+func TestOwnSignInThatLooksLikeAVariable(t *testing.T) {
+	testHome(t)
+	for _, value := range []string{"MADE_UP_VALUE_0123456789", "!made-up-value-0123456789", "$made-up-value-0123456789"} {
+		t.Setenv("ANTHROPIC_API_KEY", value)
+		if got := hide(&remoteWorkerClient{}, "login "+value); got != "login [redacted]" {
+			t.Errorf("kept %q", got)
+		}
+	}
+	mustWrite(t, filepath.Join(testHome(t), ".codex/auth.json"), `{"OPENAI_API_KEY":"MADE_UP_VALUE_IN_A_FILE"}`, 0o600)
+	if got := hide(&remoteWorkerClient{}, "login MADE_UP_VALUE_IN_A_FILE"); got != "login [redacted]" {
+		t.Errorf("kept %q", got)
+	}
+}
+
+func TestOwnSignInCutByTheReplyLimit(t *testing.T) {
+	p := newReplyProject(t)
+	testHome(t)
+	t.Setenv("CODEX_API_KEY", madeUpSignIn)
+	for n := 1; n < len(madeUpSignIn); n++ {
+		want := "Login"
+		if n >= ownSecretStart {
+			want = "Login [redacted]"
+		}
+		if got := cleanTaskReply(harness.Reply{Text: "Login " + madeUpSignIn[:n], Truncated: true}, 4096, &remoteWorkerClient{}, remoteWorkerClaim{}); got.Text != want || !got.Truncated {
+			t.Errorf("after %d bytes: %+v", n, got)
+		}
+	}
+	if got := cleanTaskReply(harness.Reply{Text: "Login made"}, 4096, &remoteWorkerClient{}, remoteWorkerClaim{}); got.Text != "Login made" {
+		t.Errorf("changed a whole reply to %q", got.Text)
+	}
+	before := strings.Repeat("0", p.config.Limits.HarnessOutputBytes-21)
+	evidence := p.reply(codexReply+"say '"+before+" "+madeUpSignIn+"'", "").Evidence
+	if strings.Contains(evidence.Reply, "made") || !evidence.ReplyTruncated || !strings.HasPrefix(evidence.Reply, "000") {
+		t.Errorf("in a project: %.100q", evidence.Reply[max(0, len(evidence.Reply)-60):])
+	}
+	got, err := runThreadReply(t.Context(), &remoteWorkerClient{}, cutReply("Login "+madeUpSignIn[:20]), remoteWorkerClaim{}, 8000)
+	if err != nil || got.Text != "Login" {
+		t.Errorf("from text alone: %q, %v", got.Text, err)
+	}
+}
+
+type cutReply string
+
+func (r cutReply) Run(context.Context, harness.Task) (harness.Reply, error) {
+	return harness.Reply{Text: string(r), Truncated: true}, nil
+}
+
+// Signed tokens of one kind start alike, so an example in a file must not count as the Worker's own.
+func TestOwnSignInIsNotAnotherTokenInAFile(t *testing.T) {
+	testHome(t)
+	start := "eyJhbGciOiJub25lIn0." + strings.Repeat("Same", 10)
+	t.Setenv("CODEX_API_KEY", start+"own-end")
+	client := &remoteWorkerClient{}
+	ctx := scanAttempt(t.Context(), client, remoteWorkerClaim{})
+	for end, want := range map[string]bool{"own-end": true, "other-end": false} {
+		if got, err := secretscan.KnownIn(ctx, strings.NewReader("token "+start+end)); got != want || err != nil {
+			t.Errorf("%s in a push or download: %t, %v", end, got, err)
+		}
+		claim := remoteWorkerClaim{HandIn: true, ReturnFiles: true, Attempt: remoteWorkerAttempt{JobID: "job"}}
+		folder := prepareHandIn(claim, t.TempDir(), false)
+		mustWrite(t, filepath.Join(folder.dir(), "files/token.txt"), start+end, 0o600)
+		var sent restjobs.FilePiece
+		client := &remoteWorkerClient{secret: "unused-test-value", baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})}}}
+		folder.uploadFiles(t.Context(), client, claim)
+		if (sent.Refusal != "") != want {
+			t.Errorf("%s in a returned file: %+v", end, sent)
+		}
+	}
+}
+
+// A long run can print a value that was renewed many times since.
+func TestOwnSignInsOfADay(t *testing.T) {
+	file := filepath.Join(testHome(t), ".codex/auth.json")
+	client := &remoteWorkerClient{}
+	value := func(n int) string { return fmt.Sprintf("made-up-access-token-%04d", n) }
+	for n := range 200 {
+		mustWrite(t, file, `{"tokens":{"access_token":"`+value(n)+`"}}`, 0o600)
+		client.ownSignInValues()
+	}
+	for _, n := range []int{0, 100, 199} {
+		if got := hide(client, value(n)); got != "[redacted]" {
+			t.Errorf("kept %q", got)
+		}
+	}
+	for i := range client.signIns.earlier {
+		if left := time.Until(client.signIns.earlier[i].until); left < 24*time.Hour {
+			t.Fatalf("forgets a value after %s, before the longest run ends", left)
+		}
+		client.signIns.earlier[i].until = time.Now().Add(-time.Second)
+	}
+	client.ownSignInValues()
+	if left := len(client.signIns.earlier); left != 0 {
+		t.Errorf("still holds %d values", left)
 	}
 }

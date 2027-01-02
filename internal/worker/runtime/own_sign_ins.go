@@ -20,7 +20,10 @@ const (
 	// ownSecretStart is how much of a sign-in value must match. Public prefixes such as sk-ant-oat01- are longer than minSecretPrefix.
 	ownSecretStart = 24
 	maxSignInFile  = 4 << 20
-	maxEarlier     = 64
+	// earlierTime is longer than any run, so a run can still print every value that it has seen.
+	earlierTime = 25 * time.Hour
+	// maxEarlier only matters when a program fills a file with new values again and again.
+	maxEarlier = 4096
 )
 
 // ownSignInVariables are the variables with a sign-in value that the Worker gives to an agent. Those that an operator
@@ -28,6 +31,7 @@ const (
 var ownSignInVariables = []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"}
 
 // ownSignInFiles are the files in which the agents keep their sign-in. A field is a path of names; * is any name.
+// With a ? before it, its text can also be a command or the name of a variable.
 var ownSignInFiles = []struct {
 	variable string // names the folder, when it is set
 	home     string // the folder in the home folder otherwise
@@ -37,8 +41,8 @@ var ownSignInFiles = []struct {
 	{"CLAUDE_CONFIG_DIR", ".claude", ".credentials.json", []string{"claudeAiOauth.accessToken", "claudeAiOauth.refreshToken", "mcpOAuth.*.accessToken", "mcpOAuth.*.refreshToken", "mcpOAuth.*.clientSecret"}},
 	{"CLAUDE_CONFIG_DIR", "", ".claude.json", []string{"primaryApiKey"}},
 	{"CODEX_HOME", ".codex", "auth.json", []string{"OPENAI_API_KEY", "tokens.id_token", "tokens.access_token", "tokens.refresh_token"}},
-	{"PI_CODING_AGENT_DIR", ".pi/agent", "auth.json", []string{"*.key", "*.access", "*.refresh"}},
-	{"PI_CODING_AGENT_DIR", ".pi/agent", "models.json", []string{"providers.*.apiKey"}},
+	{"PI_CODING_AGENT_DIR", ".pi/agent", "auth.json", []string{"?*.key", "*.access", "*.refresh"}},
+	{"PI_CODING_AGENT_DIR", ".pi/agent", "models.json", []string{"?providers.*.apiKey"}},
 	{"XDG_DATA_HOME", ".local/share", "opencode/auth.json", []string{"*.key", "*.access", "*.refresh", "*.token"}},
 	{"GEMINI_CLI_HOME", "", ".gemini/oauth_creds.json", []string{"access_token", "refresh_token", "id_token"}},
 }
@@ -49,7 +53,12 @@ type ownSignIns struct {
 	mu    sync.Mutex
 	files map[string]signInFile
 	// earlier holds values that a file no longer has: agents renew their sign-in during a run.
-	earlier []string
+	earlier []earlierValue
+}
+
+type earlierValue struct {
+	value string
+	until time.Time
 }
 
 type signInFile struct {
@@ -61,11 +70,12 @@ type signInFile struct {
 func (s *ownSignIns) values(variables []string) []string {
 	var found []string
 	for _, name := range append(slices.Clone(ownSignInVariables), variables...) {
-		if value := os.Getenv(name); ownSecret(value) {
+		if value := strings.TrimSpace(os.Getenv(name)); len(value) >= minOwnSecret {
 			found = append(found, value)
 		}
 	}
 	home, homeErr := os.UserHomeDir()
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.files == nil {
@@ -81,17 +91,22 @@ func (s *ownSignIns) values(variables []string) []string {
 		}
 		path := filepath.Join(dir, known.file)
 		before := s.files[path]
-		now := before.read(path, known.fields)
+		after := before.read(path, known.fields)
 		for _, value := range before.values {
-			if !slices.Contains(now.values, value) && !slices.Contains(s.earlier, value) {
-				s.earlier = append(s.earlier, value)
+			if !slices.Contains(after.values, value) {
+				s.earlier = slices.DeleteFunc(s.earlier, func(earlier earlierValue) bool { return earlier.value == value })
+				s.earlier = append(s.earlier, earlierValue{value, now.Add(earlierTime)})
 			}
 		}
-		s.files[path] = now
-		found = append(found, now.values...)
+		s.files[path] = after
+		found = append(found, after.values...)
 	}
+	s.earlier = slices.DeleteFunc(s.earlier, func(earlier earlierValue) bool { return now.After(earlier.until) })
 	s.earlier = s.earlier[max(0, len(s.earlier)-maxEarlier):]
-	return append(found, s.earlier...)
+	for _, earlier := range s.earlier {
+		found = append(found, earlier.value)
+	}
+	return found
 }
 
 func (f signInFile) read(path string, fields []string) signInFile {
@@ -118,7 +133,8 @@ func (f signInFile) read(path string, fields []string) signInFile {
 	}
 	next := signInFile{}
 	for _, field := range fields {
-		next.values = appendField(next.values, content, strings.Split(field, "."))
+		name, reference := strings.CutPrefix(field, "?")
+		next.values = appendField(next.values, content, strings.Split(name, "."), reference)
 	}
 	// A second change within the file system's clock step would look the same.
 	if time.Since(info.ModTime()) > 2*time.Second {
@@ -127,27 +143,26 @@ func (f signInFile) read(path string, fields []string) signInFile {
 	return next
 }
 
-func appendField(values []string, content any, path []string) []string {
+func appendField(values []string, content any, path []string, reference bool) []string {
 	if len(path) == 0 {
-		if value, ok := content.(string); ok && ownSecret(value) {
+		if value, ok := content.(string); ok && len(value) >= minOwnSecret && !(reference && isReference(value)) {
 			values = append(values, value)
 		}
 		return values
 	}
 	object, _ := content.(map[string]any)
 	if path[0] != "*" {
-		return appendField(values, object[path[0]], path[1:])
+		return appendField(values, object[path[0]], path[1:], reference)
 	}
 	for _, next := range object {
-		values = appendField(values, next, path[1:])
+		values = appendField(values, next, path[1:], reference)
 	}
 	return values
 }
 
-// ownSecret leaves out what is too short or only says where the value is: a command, or the name of a variable.
-func ownSecret(value string) bool {
-	return len(value) >= minOwnSecret && !strings.ContainsAny(value, " \t\r\n") && value[0] != '!' && value[0] != '$' &&
-		(!strings.Contains(value, "_") || strings.ToUpper(value) != value)
+// isReference reports that value only says where the sign-in is: a command, or the name of a variable.
+func isReference(value string) bool {
+	return strings.ContainsAny(value, " \t\r\n") || value[0] == '!' || value[0] == '$' || strings.Contains(value, "_") && strings.ToUpper(value) == value
 }
 
 // ownSecretMatch is how many bytes of value must match. All signed tokens of one kind share their first part.

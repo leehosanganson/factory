@@ -71,7 +71,7 @@ func (f *handInFolder) uploadFiles(ctx context.Context, c *remoteWorkerClient, c
 	}
 	secrets := attemptSecrets(c, claim)
 	private := func(b []byte) bool {
-		return slices.ContainsFunc(secrets, func(secret knownSecret) bool { return secret.in(b) })
+		return slices.ContainsFunc(secrets, func(secret knownSecret) bool { return bytes.Contains(b, []byte(secret.value)) })
 	}
 	returned := false
 	count, total := 0, 0

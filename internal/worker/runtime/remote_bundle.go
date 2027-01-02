@@ -1,8 +1,12 @@
 package runtime
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,6 +40,10 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 		return err
 	}
 	changed := paths != ""
+	private, err := knownBlobs(ctx, worktree, env, paths)
+	if err != nil {
+		return err
+	}
 	excluded := map[string]bool{}
 	remaining := secretscan.MaxTotal
 	for paths != "" {
@@ -47,7 +55,9 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 		}
 		old, current, status := fields[2], fields[3], fields[4]
 		paths = tail
-		if !projectsfolder.IsSecretPath(name) {
+		// The patch also repeats the old content, and the name of a deleted file.
+		known := private[old] || private[current] || len(secretscan.FindKnown(ctx, name, "")) > 0
+		if !known && !projectsfolder.IsSecretPath(name) {
 			// The patch may repeat text that the project already has. Only a
 			// finding that the change adds keeps a file out.
 			if status == "D" {
@@ -122,4 +132,63 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 	}
 	_, err = git("update-ref", "refs/heads/factory-change", strings.TrimSpace(commit))
 	return err
+}
+
+// knownBlobs are the blobs in the output of git diff --raw -z, old and new, that hold a known text.
+func knownBlobs(ctx context.Context, worktree string, env []string, raw string) (map[string]bool, error) {
+	if len(secretscan.Known(ctx)) == 0 {
+		return nil, nil
+	}
+	ids := map[string]bool{}
+	for raw != "" {
+		header, tail, _ := strings.Cut(raw, "\x00")
+		_, raw, _ = strings.Cut(tail, "\x00")
+		fields := strings.Fields(header)
+		if len(fields) != 5 {
+			return nil, errors.New("invalid download path")
+		}
+		for i, mode := range []string{strings.TrimPrefix(fields[0], ":"), fields[1]} {
+			if mode != "000000" && mode != "160000" {
+				ids[fields[2+i]] = false
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := remoteChangesGit(ctx, worktree, env, "cat-file", "--batch")
+	cmd.Stdin = strings.NewReader(strings.Join(slices.Collect(maps.Keys(ids)), "\n") + "\n")
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	out := bufio.NewReader(pipe)
+	for range ids {
+		header, err := out.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 {
+			return nil, errors.New("cannot read a changed file")
+		}
+		size, err := strconv.ParseInt(fields[2], 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		blob := io.LimitReader(out, size+1) // a line break follows
+		if ids[fields[0]], err = secretscan.KnownIn(ctx, blob); err != nil {
+			return nil, err
+		}
+		if _, err = io.Copy(io.Discard, blob); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
 }

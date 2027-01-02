@@ -250,7 +250,7 @@ type agentGitController struct {
 	rejectIntent               bool
 	rejectDownloads, downloads int
 	finished                   remoteWorkerFinish
-	finishBody, zipped         string
+	finishBody, zipped, intent string
 	// decide replaces the fake's own answer to a finish with that of a real store.
 	decide    func(remoteWorkerFinish) error
 	uncertain bool
@@ -285,6 +285,7 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var intent struct {
 			Description restprovider.Change
 		}
+		c.intent = string(body)
 		_ = json.Unmarshal(body, &intent)
 		c.reviewBase = intent.Description.ReviewBase
 		if c.rejectIntent {
