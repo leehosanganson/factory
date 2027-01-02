@@ -231,7 +231,7 @@ test('a late answer to an add leaves the next form alone', async ({ page }) => {
   await expect(field).toHaveValue('Keep this');
 });
 
-for (const outcome of ['lost', 'refused']) test(`a ${outcome} add gives its words back after the form was closed`, async ({ page }) => {
+for (const outcome of ['lost', 'refused']) test(`a ${outcome} add gives its words back after the form was ${outcome === 'lost' ? 'closed' : 'left for another task'}`, async ({ page }) => {
   let answer = () => {};
   let saved = false;
   const waiting = new Promise<void>(done => { answer = done; });
@@ -251,8 +251,12 @@ for (const outcome of ['lost', 'refused']) test(`a ${outcome} add gives its word
   await field.fill('Find restaurants');
   await field.press('Enter');
   await expect(field).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(field).toHaveCount(0);
+  await expect(button(page, 'Who')).toBeDisabled();
+  await expect(button(page, 'When')).toBeDisabled();
+  if (outcome === 'lost') {
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+  }
   const comment = page.getByPlaceholder('Add a comment', { exact: true });
   await comment.focus();
   answer();

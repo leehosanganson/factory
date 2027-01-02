@@ -69,10 +69,10 @@ function Editor({ model, review, draft, close }: Props & { draft: Form; close: (
   }}>
     <input aria-label="Task" placeholder="Task" autoFocus={!timing} value={text} disabled={busy} onChange={e => change({ text: e.target.value })}/>
     <div className="task-line">
-      <button className="secondary" type="button" aria-label="Who" aria-expanded={menu === 'who'} onClick={() => setMenu(menu === 'who' ? '' : 'who')}>
+      <button className="secondary" type="button" aria-label="Who" disabled={busy} aria-expanded={menu === 'who'} onClick={() => setMenu(menu === 'who' ? '' : 'who')}>
         {who && selected && <Face name={selected.name} agent={selected.agent} captioned/>}{who ? selected?.name ?? 'Unavailable' : 'Who'}<Icon name="chevronDown"/>
       </button>
-      {(!!others.length || !!waits.length) && <button className="secondary" type="button" aria-label="When" aria-expanded={menu === 'when'} onClick={() => setMenu(menu === 'when' ? '' : 'when')}>{after(waits, tasks)}</button>}
+      {(!!others.length || !!waits.length) && <button className="secondary" type="button" aria-label="When" disabled={busy} aria-expanded={menu === 'when'} onClick={() => setMenu(menu === 'when' ? '' : 'when')}>{after(waits, tasks)}</button>}
       <button type="button" className="quiet" onClick={() => close()}>Cancel</button>
       <button className="secondary" disabled={busy || !!stale || !text.trim() || !selected || waits.some(id => !others.some(t => t.id === id))}>{task ? 'Save' : 'Add'}</button>
     </div>

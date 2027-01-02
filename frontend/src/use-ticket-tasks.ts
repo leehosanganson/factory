@@ -39,16 +39,19 @@ export function useTicketTasks(review: OwnerProps) {
   const [readError, setReadError] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState<Form>();
-  // Forms closed after they were sent, until the server says they are saved: their words and their request come back.
+  // Forms left after they were sent, until the server says they are saved: their words and their request come back.
   const unsaved = useRef(new Map<string | undefined, Form>());
   // The same task opened again keeps what was typed, unless somebody changed the task since.
-  const openForm = (task?: Task, timing?: boolean) => setForm(f => {
-    const typed = [f, unsaved.current.get(task?.id)].find(old => old && old.task?.id === task?.id && old.task?.revision === task?.revision) ?? {
-      text: task?.text ?? '', who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '',
-      waits: task?.waits_for ?? tasks.map(t => t.id),
-    };
-    return { ...typed, key: idempotency(), task, timing };
-  });
+  const openForm = (task?: Task, timing?: boolean) => {
+    if (form?.sent) unsaved.current.set(form.task?.id, form);
+    setForm(f => {
+      const typed = [f, unsaved.current.get(task?.id)].find(old => old && old.task?.id === task?.id && old.task?.revision === task?.revision) ?? {
+        text: task?.text ?? '', who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '',
+        waits: task?.waits_for ?? tasks.map(t => t.id),
+      };
+      return { ...typed, key: idempotency(), task, timing };
+    });
+  };
   // An answer that comes late belongs to the form that asked, not to a form opened since.
   const changeForm = (key: string, change?: Partial<Form>) => setForm(f => f?.key !== key ? f : change && { ...f, ...change });
   const closeForm = (form: Form, saved?: boolean) => {
