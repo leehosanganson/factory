@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -53,7 +54,7 @@ func ParseProfiles(reader io.Reader, modulePath string, packagePaths []string) (
 		}
 		packagePath := ""
 		for _, candidate := range packagePaths {
-			if strings.HasPrefix(file, modulePath+"/"+candidate+"/") {
+			if path.Dir(file) == modulePath+"/"+candidate {
 				packagePath = candidate
 				break
 			}
