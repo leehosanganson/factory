@@ -30,7 +30,10 @@ Then('mac-mini connects with Claude Code ready and Pi needing a login', async ({
   await expect(joined.getByRole('listitem')).toHaveText([/Claude Code.*Ready/, /Pi.*Needs a login/]);
   await expect(page.getByLabel('Code', { exact: true })).toHaveCount(0);
 });
-Then('I see the new ticket form', ({ page }) => expect(page.getByRole('dialog', { name: 'New ticket' })).toBeVisible());
+Then('{string} is in the list of computers', async ({ page }, name: string) => {
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Compute' }).getByText(name)).toBeVisible();
+});
 
 When('I try to add a computer on a localhost server', async ({ page, factory }) => {
   await page.request.post(factory.url + '/ui/login', { form: owner, headers: { Origin: factory.url }, failOnStatusCode: true });

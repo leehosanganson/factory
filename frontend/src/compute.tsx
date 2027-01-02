@@ -175,7 +175,7 @@ function Detail({ item, csrf, changed, forgotten, joined, reported }: { joined?:
   </>;
 }
 
-export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: string; onNewRequest: () => void }) {
+export function ComputePage({ hash, csrf }: { hash: string; csrf: string }) {
   const join = useJoinComputer(csrf);
   const id = decodeRequestID(hash.slice(computeLink.length + 1));
   const { rows: reported, unsupported, failed, refresh, setRows } = useCompute(true);
@@ -196,12 +196,12 @@ export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: 
       setRows(current => current?.map(row => row.id === id ? next : row));
       refresh();
     }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : join.joined && <QuietEmpty>Compute not found</QuietEmpty> : <section>
-      {join.sheet(computeGuide, id => {
+      {join.sheet(computeGuide + '#another-computer', id => {
         const name = arrived?.name || id;
         return arrived?.online ? <>
           <p><strong>{name}</strong> is connected.</p>
           {arrived.harnesses.length ? <HarnessRows item={arrived} joining/> : <p>Install Claude Code, Codex, OpenCode or Pi on it.</p>}
-          <div className="join-actions"><button className="secondary" onClick={join.close}>Done</button><button onClick={() => { join.close(); onNewRequest(); }}>New ticket</button></div>
+          <div className="join-actions"><button onClick={join.close}>Done</button></div>
         </> : <>
           <p><strong>{name}</strong> joined. Now start it there, with the line that the command printed.</p>
           <div className="join-wait"><span>Waiting for {name} to start…</span></div>

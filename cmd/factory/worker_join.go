@@ -248,7 +248,7 @@ func (w workerService) join(join joinRequest) error {
 	}
 	if err := w.chooseAgents(&cfg, join.noSandbox); err != nil {
 		if !join.noSandbox && strings.HasPrefix(err.Error(), "host sandbox") {
-			return fmt.Errorf("%w. See \"Turn on the host sandbox\" in docs/features/add-a-computer.md, or add --no-sandbox to give agents full access to this account", err)
+			return sandboxAdvice(runtime.GOOS, err)
 		}
 		return err
 	}
@@ -318,6 +318,14 @@ func (w workerService) join(join joinRequest) error {
 	}
 	fmt.Fprintf(w.out, "Start it only now: factory worker remote --config %s\n", restserver.ShellWord(w.config))
 	return nil
+}
+
+// Only Linux can confine an agent, so elsewhere the way to the sandbox would lead nowhere.
+func sandboxAdvice(system string, err error) error {
+	if system != "linux" {
+		return errors.New("this computer cannot confine agents to their own job. Add --no-sandbox to go on. Agents can then read and change everything this account can. See \"On a Mac\" in docs/features/add-a-computer.md")
+	}
+	return fmt.Errorf("%w. See \"Turn on the host sandbox\" in docs/features/add-a-computer.md, or add --no-sandbox to give agents full access to this account", err)
 }
 
 func (w workerService) notWritten(cfg restserver.RemoteWorkerConfig, err error) error {

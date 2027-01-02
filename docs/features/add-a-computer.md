@@ -26,7 +26,7 @@ cd factory
 go build -o bin/factory ./cmd/factory
 ```
 
-4. **Join**, or go on with step 5 to write the settings yourself. After you update [every server process](rest-worker.md#a-key-for-each-computer), sign in as an admin at an address the new computer can reach. Open **Settings → Compute → Add a computer**. Copy the command to the new computer. If you built Factory in step 3, replace `factory` at the start with `./bin/factory`. On a Mac, add `--no-sandbox`. Run it, then copy the code separately when it asks. Other accounts can read a command line. The code works once, for 15 minutes. If it expires, select **Get new code**.
+4. **Join**, or go on with step 5 to write the settings yourself. After you update [every server process](rest-worker.md#a-key-for-each-computer), sign in as an admin at an address the new computer can reach. Open **Settings → Compute → Add a computer**. Copy the command to the new computer. If you built Factory in step 3, replace `factory` at the start with `./bin/factory`. On a Mac, read [On a Mac](#on-a-mac) first. Run it, then copy the code separately when it asks. Other accounts can read a command line. The code works once, for 15 minutes. If it expires, select **Get new code**.
 
 Keep the window open. It names the computer by itself. Once you start the Worker, it shows which agents are ready and what the others need. To disconnect just this computer, open its page and confirm **Remove computer**. Its key stops working immediately.
 
@@ -44,7 +44,7 @@ The answer has a `command` and a `code`, such as `K7QM-2XPD-9HTV`. Run the comma
 
 A script can send the code as one line of standard input. [A code in the command itself](rest-worker.md#a-key-for-each-computer) works too, but other accounts of that computer can read it.
 
-The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json`, on a Mac `~/Library/Application Support/factory/host-worker/worker.json`, and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. A Mac always needs `--no-sandbox`.
+The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json`, on a Mac `~/Library/Application Support/factory/host-worker/worker.json`, and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. See [On a Mac](#on-a-mac).
 
 Then start the Worker. On Linux, `./bin/factory worker install` also starts it after every restart. Elsewhere, run the `worker remote` line that the command printed. A service that already runs when you join again takes the new key and goes on by itself, and the command says so. Steps 5 and 6 are not for you. An agent that you install later needs its own entry under `harness_profiles` in `worker.json`, and a restart of the Worker.
 
@@ -114,6 +114,16 @@ The service does not see keys from your shell. For an original agent with **Mode
 [Service]
 EnvironmentFile=%h/.config/factory/agent.env
 ```
+
+## On a Mac
+
+A Mac cannot confine an agent to its own job. Agents there can read and change everything your account can, so use a Mac, or an account on it, that you trust them with. Say that you accept this by adding `--no-sandbox` to the command from the window:
+
+```sh
+./bin/factory worker join https://factory.home.arpa --no-sandbox
+```
+
+Without it, the command stops before it asks for the code, so the code stays usable. Then start the Worker with the `worker remote` line that the command printed.
 
 ## Turn on the host sandbox
 

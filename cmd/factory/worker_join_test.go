@@ -752,3 +752,13 @@ func TestShownCommandsCanBePasted(t *testing.T) {
 		t.Errorf("a plain address became %s", got)
 	}
 }
+
+func TestAMacIsNotSentToTheLinuxSandbox(t *testing.T) {
+	cause := errors.New("host sandbox is not ready")
+	if got := sandboxAdvice("darwin", cause).Error(); !strings.Contains(got, "--no-sandbox") || !strings.Contains(got, "On a Mac") || strings.Contains(got, "Turn on") {
+		t.Errorf("on a Mac: %s", got)
+	}
+	if got := sandboxAdvice("linux", cause); !errors.Is(got, cause) || !strings.Contains(got.Error(), "Turn on the host sandbox") {
+		t.Errorf("on Linux: %v", got)
+	}
+}

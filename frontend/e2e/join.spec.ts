@@ -53,7 +53,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(label === 'Command' ? command : 'example-code');
   }
   await expectSizes(page.getByText('Waiting for the computer…'), { ...small, width: phone ? 170 : 163 });
-  await expectSizes(page.getByText('Valid for 15 minutes'), { width: phone ? 130 : 124, height: 18, text });
+  await expectSizes(page.getByText('Valid for 15 minutes'), { ...small, width: phone ? 124 : 120 });
   server.status = 'expired';
   await expectSizes(page.getByRole('listitem').getByText('Code too old'), { width: phone ? 92 : 89, height: 20, text });
   await expectSizes(button(page, 'Get new code'), { ...control, width: phone ? 124 : 122 });
@@ -65,8 +65,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
   await expectSizes(joined.getByText('Pi', { exact: true }), { width: 13, height: 20, text });
   await expect(joined.getByText('Ready')).toBeVisible();
   await expect(joined.getByText('Needs a login')).toBeVisible();
-  await expectSizes(joined.getByRole('button', { name: 'Done' }), { ...control, width: 61 });
-  await expectSizes(joined.getByRole('button', { name: 'New ticket' }), { ...control, width: phone ? 104 : 100 });
+  await expectSizes(joined.getByRole('button', { name: 'Done' }), { ...control, width: phone ? 64 : 61 });
   server.localOnly = true;
   await page.reload();
   await button(page, add).click();

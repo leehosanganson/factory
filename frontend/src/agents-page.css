@@ -156,11 +156,11 @@
 .join-steps { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .join-steps > li { position: relative; padding-left: var(--space-8); counter-increment: step; }
 .join-steps > li::before { content: counter(step); position: absolute; left: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--hover); font: var(--type-small); line-height: 20px; text-align: center; }
-.join-steps .join-note { margin: var(--space-2) 0 0; color: var(--muted); font: var(--type-small); }
 .join-sheet a { color: var(--accent); }
 .join-line { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--hover); border-radius: var(--radius); }
 .join-line code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); user-select: all; }
 .join-old { display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-2); }
 .join-old strong { color: var(--warn); }
 .join-wait { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); font: var(--type-small); }
+.join-sheet .join-wait .muted { font: inherit; }
 .join-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

@@ -18,8 +18,8 @@ Feature: Another computer
     Then I read "Waiting for mac-mini to start…"
     When I start Factory on "mac-mini"
     Then mac-mini connects with Claude Code ready and Pi needing a login
-    When I press "New ticket" in the window
-    Then I see the new ticket form
+    When I press "Done" in the window
+    Then "mac-mini" is in the list of computers
     When I try to add a computer on a localhost server
     Then I learn that other computers cannot reach it
 

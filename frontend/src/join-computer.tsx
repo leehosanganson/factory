@@ -124,8 +124,7 @@ export function useJoinComputer(csrf: string) {
         <p>Do this on the computer where agents should work.</p>
         <ol className="join-steps">
           <li><a href={guide} target="_blank" rel="noopener noreferrer">Install Factory</a></li>
-          <li><span>Run this command to connect it</span><CopyLine label="Command" value={code.command}/>
-            <p className="join-note">On a Mac, add <code>--no-sandbox</code>. Agents can then change everything your account can.</p></li>
+          <li><span>Run this command to connect it</span><CopyLine label="Command" value={code.command}/></li>
           <li><span>Enter this code when it asks</span>{expired
             ? <div className="join-old"><strong>Code too old</strong><button className="secondary" onClick={() => void create()}>Get new code</button></div>
             : <CopyLine label="Code" value={code.code}/>}</li>
