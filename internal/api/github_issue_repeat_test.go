@@ -12,7 +12,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-func TestImportedTicketRepeats(t *testing.T) {
+func TestPostgresImportedTicketRepeats(t *testing.T) {
 	for _, action := range []string{"start again", "check", "try comment again", "reassign", "start afresh"} {
 		for _, history := range []string{"failed", "stopped", "answered", "send back failed"} {
 			for edits := 0; edits <= 2; edits++ {

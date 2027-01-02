@@ -3,22 +3,17 @@ package restjobs
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // An admitted issue Thread must be claimable by the same kind of Worker that claims dashboard Threads
 // in remote-worker mode. Native-adapter Workers claim with threadSessions=true, so the intake Thread has to be a session Thread.
 func TestPostgresIssueIntakeThreadIsClaimableBySessionWorker(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL intake claim coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -82,13 +77,7 @@ func TestPostgresIssueIntakeThreadIsClaimableBySessionWorker(t *testing.T) {
 
 // Connecting a new GitHub token clears only the token-class check errors, so other errors stay visible.
 func TestPostgresClearIntakeTokenErrorsKeepsOtherErrors(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL intake coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

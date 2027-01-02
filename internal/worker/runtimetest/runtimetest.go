@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 )
@@ -225,13 +226,7 @@ func PostgresStoreWithExpiry(t *testing.T) (*restjobs.PostgresStore, func(string
 // PostgresStoreWithDB also returns the database, for what a store cannot do.
 func PostgresStoreWithDB(t *testing.T) (*restjobs.PostgresStore, *sql.DB) {
 	t.Helper()
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to let a real store decide")
-	}
+	dsn := postgrestest.URL(t)
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal("invalid test PostgreSQL URL")
@@ -266,13 +261,7 @@ func PostgresStoreWithDB(t *testing.T) (*restjobs.PostgresStore, *sql.DB) {
 // WorkerStores returns a function that opens one more store on the same schema.
 func WorkerStores(t *testing.T) func() *restjobs.PostgresStore {
 	t.Helper()
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL worker mapping integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	parsed, err := url.Parse(dsn)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
 		t.Fatal("worker mapping integration requires a PostgreSQL URL DSN")

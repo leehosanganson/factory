@@ -3,13 +3,14 @@ package restjobs
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
-func TestGitHubTicketBlocksStandaloneDispatch(t *testing.T) {
+func TestPostgresGitHubTicketBlocksStandaloneDispatch(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		req := provenanceRequest("work")
 		p := req.IssueProvenance
@@ -57,7 +58,7 @@ func TestPostgresGitHubEntryPairs(t *testing.T) {
 	cfg.QueueCapacity = 100
 	cfg.MaxRecords = 100
 	first := postgresTicketStoreWithConfig(t, cfg)
-	second, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), currentTestSchema(t, first.db)), cfg)
+	second, err := NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), currentTestSchema(t, first.db)), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

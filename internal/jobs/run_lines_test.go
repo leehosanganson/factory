@@ -123,7 +123,7 @@ func (l *lineTicket) told() string {
 }
 
 // Every reader gives the same answer, from the line of work that speaks for the ticket. "-" is the ticket's own line.
-func TestRunLines(t *testing.T) {
+func TestPostgresRunLines(t *testing.T) {
 	for _, c := range []struct {
 		events   string
 		speaks   string
@@ -206,7 +206,7 @@ func TestRunLines(t *testing.T) {
 }
 
 // An answer starts a run in the line of work that asked. The next question is then the one to answer.
-func TestAnswerGoesToTheRunThatAsked(t *testing.T) {
+func TestPostgresAnswerGoesToTheRunThatAsked(t *testing.T) {
 	forEachLineStore(t, func(t *testing.T, store ThreadStore) {
 		l := newLineTicket(t, store)
 		l.play("a:asks b:asks c:running")
@@ -240,7 +240,7 @@ func TestAnswerGoesToTheRunThatAsked(t *testing.T) {
 
 // A comment follows the line of work the Board shows, also when that line lost its Worker. It waits for the next run
 // there, and starts nothing in a line that failed.
-func TestCommentFollowsAnInterruptedRun(t *testing.T) {
+func TestPostgresCommentFollowsAnInterruptedRun(t *testing.T) {
 	check := func(t *testing.T, l *lineTicket, lost string) {
 		t.Helper()
 		if row := l.row(); row.LatestJob != lost || row.Status != ThreadStatusNeedAttention {
@@ -287,7 +287,7 @@ func TestCommentFollowsAnInterruptedRun(t *testing.T) {
 }
 
 // An instruction that stops a run starts the next run in the line of the stopped one, not in the line that asks.
-func TestStopInstructionStaysInItsLine(t *testing.T) {
+func TestPostgresStopInstructionStaysInItsLine(t *testing.T) {
 	forEachLineStore(t, func(t *testing.T, store ThreadStore) {
 		l := newLineTicket(t, store)
 		l.play("a:asks")
@@ -417,7 +417,7 @@ func TestPullRequestOfAnotherLine(t *testing.T) {
 }
 
 // An agent assigned to the ticket starts the ticket's own line, also when an agent already ran in another.
-func TestAssignmentAfterAnotherLine(t *testing.T) {
+func TestPostgresAssignmentAfterAnotherLine(t *testing.T) {
 	forEachLineStore(t, func(t *testing.T, store ThreadStore) {
 		l := newLineTicket(t, store)
 		l.play("a:done")

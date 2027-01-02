@@ -193,7 +193,7 @@ func runLastThreadChange(t *testing.T, store changeStore) string {
 }
 
 // Who changed a schedule is the person of its newest revision. A run is not a change.
-func TestLastScheduleChange(t *testing.T) {
+func TestPostgresLastScheduleChange(t *testing.T) {
 	stores := map[string]func(*testing.T) ScheduleStore{
 		"sqlite": func(t *testing.T) ScheduleStore {
 			return openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "s.db"))

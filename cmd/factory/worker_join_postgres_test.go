@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	"github.com/leehosanganson/factory/internal/server"
 	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
 	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
@@ -25,13 +26,7 @@ import (
 
 // The real server behind a proxy with its own certificate, and the real command with the line that the server gave.
 func TestPostgresAComputerJoinsARealServerWithItsOwnCertificate(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run this test")
-	}
+	dsn := postgrestest.URL(t)
 	if os.Geteuid() == 0 {
 		t.Skip("a Worker does not run as root")
 	}

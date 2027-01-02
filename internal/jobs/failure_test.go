@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestFailedThreadEvidence(t *testing.T) {
+func TestPostgresFailedThreadEvidence(t *testing.T) {
 	t.Run("memory", func(t *testing.T) { checkFailedThread(t, testManager(t, testConfig())) })
 	t.Run("sqlite", func(t *testing.T) {
 		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "failures.db"), testConfig())

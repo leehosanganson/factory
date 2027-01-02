@@ -15,7 +15,7 @@ type reviewTestStore interface {
 	ReviewStore
 }
 
-func TestPendingReviewSelection(t *testing.T) {
+func TestPostgresPendingReviewSelection(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		jobs := threads.(Store)
 		reviews := threads.(ReviewStore)
@@ -49,7 +49,7 @@ func TestPendingReviewSelection(t *testing.T) {
 	})
 }
 
-func TestReviewClaimAcrossControllers(t *testing.T) {
+func TestPostgresReviewClaimAcrossControllers(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		store := threads.(ReviewStore)
 		now := time.Now()
@@ -226,7 +226,7 @@ func checkReviews(t *testing.T, store reviewTestStore) string {
 	return id
 }
 
-func TestLatestCodeMerges(t *testing.T) {
+func TestPostgresLatestCodeMerges(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		store := threads.(reviewTestStore)
 		job, _, err := store.Admit("code", Request{Repository: "widget", Task: "work"})

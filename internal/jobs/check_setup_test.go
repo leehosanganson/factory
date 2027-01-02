@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCheckSetupFollowsWorkerAcrossBoots(t *testing.T) {
+func TestPostgresCheckSetupFollowsWorkerAcrossBoots(t *testing.T) {
 	store := postgresTicketStore(t)
 	ctx := t.Context()
 	sequence := 0

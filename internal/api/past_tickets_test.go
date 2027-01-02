@@ -66,7 +66,7 @@ func (test *handInTest) pastTickets(body string) []remotePastTicketDTO {
 	return answer.PastTickets
 }
 
-func TestGitHubIssueWithoutRunIsNotInProjectNotes(t *testing.T) {
+func TestPostgresGitHubIssueWithoutRunIsNotInProjectNotes(t *testing.T) {
 	test := newHandInTest(t)
 	report := restjobs.GitHubIssue{Repository: "octo/widget", Number: 12, Title: "August", Version: "v1", State: "open"}
 	ticket, _, err := test.store.CreateTicketAs("import", "alice", restjobs.Ticket{Repository: "widget", Task: "August", GitHub: &report})
@@ -91,7 +91,7 @@ func TestGitHubIssueWithoutRunIsNotInProjectNotes(t *testing.T) {
 
 // Everyone of the project reads the title and the answer of a finished ticket. What was asked is for its people and
 // administrators, as it is on the ticket itself.
-func TestPastTicketsInTheClaim(t *testing.T) {
+func TestPostgresPastTicketsInTheClaim(t *testing.T) {
 	test := newHandInTest(t)
 	claim, tickets := test.admit("alice", pastWorker)
 	if tickets != nil {
@@ -166,7 +166,7 @@ func TestPastTicketsInTheClaim(t *testing.T) {
 }
 
 // Of fifty long tickets the newest come, as many as fit in the claim's own part for them.
-func TestPastTicketsFitInTheClaim(t *testing.T) {
+func TestPostgresPastTicketsFitInTheClaim(t *testing.T) {
 	test := newHandInTest(t)
 	for n := range restjobs.MaxPastTickets {
 		test.done("widget", "alice", fmt.Sprintf("Ticket %d\n", n)+strings.Repeat("<", 1000))

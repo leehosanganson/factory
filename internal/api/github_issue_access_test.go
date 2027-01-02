@@ -10,7 +10,7 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-func TestGitHubIssueSourceAccess(t *testing.T) {
+func TestPostgresGitHubIssueSourceAccess(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			ctx := t.Context()

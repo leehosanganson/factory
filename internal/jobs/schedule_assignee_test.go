@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestSQLiteScheduleAssignee(t *testing.T) {
@@ -258,7 +260,7 @@ func TestPostgresScheduleTicketRollsBackAndRetriesOnce(t *testing.T) {
 // Two servers share one database and dispatch the same occurrences at the same time.
 func TestPostgresTwoServersCreateOneTicketPerOccurrence(t *testing.T) {
 	first := postgresTicketStore(t)
-	second, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), currentTestSchema(t, first.db)), testConfig())
+	second, err := NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), currentTestSchema(t, first.db)), testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,13 +357,7 @@ func TestSQLiteScheduleAssigneeMigrationKeepsRuns(t *testing.T) {
 }
 
 func TestPostgresScheduleAssigneeMigrationKeepsRuns(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL schedule migration coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

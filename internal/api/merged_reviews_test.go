@@ -108,7 +108,7 @@ func TestReviewPollControllersShareLimits(t *testing.T) {
 	}
 }
 
-func TestReviewPollProgress(t *testing.T) {
+func TestPostgresReviewPollProgress(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		for _, scenario := range []string{"reopened", "limited"} {
 			t.Run(backend+"/"+scenario, func(t *testing.T) {

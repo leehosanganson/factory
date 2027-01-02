@@ -460,7 +460,7 @@ func (s editDuringVisibility) GetThreadForPrincipal(id, person string) (restjobs
 	return row, err
 }
 
-func TestTicketBlockersHiddenRemovalRace(t *testing.T) {
+func TestPostgresTicketBlockersHiddenRemovalRace(t *testing.T) {
 	cfg := managerConfig(4, 16, 32)
 	t.Run("memory", func(t *testing.T) {
 		m := newTestManager(t, cfg)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
@@ -621,7 +621,7 @@ func TestPostgresNotesAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), currentTestSchema(t, store.db))
+	db := postgresDBForSchema(t, postgrestest.URL(t), currentTestSchema(t, store.db))
 	if err := store.CloseStore(); err != nil {
 		t.Fatal(err)
 	}

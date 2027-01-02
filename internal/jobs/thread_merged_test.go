@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestCompleteApprovedThread(t *testing.T) {
+func TestPostgresCompleteApprovedThread(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		store := threads.(requestStatusStore)
 		thread, _, err := store.AdmitThreadAs("approval", "alice", Request{Repository: "widget", Task: "approve"})
@@ -39,7 +39,7 @@ func TestCompleteApprovedThread(t *testing.T) {
 	})
 }
 
-func TestCompleteMergedThread(t *testing.T) {
+func TestPostgresCompleteMergedThread(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		store := threads.(requestStatusStore)
 		admit := func(key string, criteria ...string) (string, string) {

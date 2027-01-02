@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -143,13 +144,7 @@ func newPostgresIntakeFixture(t *testing.T) (*restjobs.PostgresStore, *Handler) 
 // newPostgresIntakeFixtureDB also returns the raw connection, so a test can inject a database fault.
 func newPostgresIntakeFixtureDB(t *testing.T) (*restjobs.PostgresStore, *Handler, *sql.DB) {
 	t.Helper()
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL issue intake tests")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := openAPIPostgresDB(dsn)
 	if err != nil {
 		t.Fatal(err)

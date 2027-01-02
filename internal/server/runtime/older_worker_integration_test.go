@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // olderWorker is a released or deployed version whose Worker must still work with today's server, because a server
@@ -26,13 +27,7 @@ import (
 const olderWorker = "c9bfff4fce7ec0dbde50a352f035315f3f0b76be"
 
 func TestPostgresServerWorksWithAnOlderWorker(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run an older Worker against this server")
-	}
+	dsn := postgrestest.URL(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

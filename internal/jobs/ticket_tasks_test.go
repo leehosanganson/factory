@@ -107,7 +107,7 @@ func (b *taskBook) want(lines ...string) {
 	}
 }
 
-func TestTicketTasks(t *testing.T) {
+func TestPostgresTicketTasks(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Paint the hall")
 		if b.want(); len(b.list()) != 0 {
@@ -170,7 +170,7 @@ func TestTicketTasks(t *testing.T) {
 	})
 }
 
-func TestTicketTaskWaits(t *testing.T) {
+func TestPostgresTicketTaskWaits(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Bake")
 		for _, text := range []string{"mix", "rest", "bake", "cool"} {
@@ -220,7 +220,7 @@ func TestTicketTaskWaits(t *testing.T) {
 	})
 }
 
-func TestTicketTaskRefusals(t *testing.T) {
+func TestPostgresTicketTaskRefusals(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Limits")
 		text, long := "one", strings.Repeat("花", 500)
@@ -272,7 +272,7 @@ func TestTicketTaskRefusals(t *testing.T) {
 }
 
 // Dana may not change the ticket. She finishes the task that is hers, and takes that back.
-func TestTicketTaskOfThePerson(t *testing.T) {
+func TestPostgresTicketTaskOfThePerson(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Own")
 		b.add("sand", &[]string{})
@@ -329,7 +329,7 @@ func TestTicketTaskOfThePerson(t *testing.T) {
 	})
 }
 
-func TestTicketTasksAtOnce(t *testing.T) {
+func TestPostgresTicketTasksAtOnce(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Race")
 		b.add("one", &[]string{})
@@ -372,7 +372,7 @@ func TestTicketTasksAtOnce(t *testing.T) {
 }
 
 // The person of a task may lose the project between a request and its retry. The retry still gets its answer.
-func TestTaskRetryWithALostPerson(t *testing.T) {
+func TestPostgresTaskRetryWithALostPerson(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Retry")
 		text, dana := "sand", "dana"
@@ -391,7 +391,7 @@ func TestTaskRetryWithALostPerson(t *testing.T) {
 }
 
 // An open task keeps what the last person wrote. The next one to finish or skip it never signs those words.
-func TestTaskResultBelongsToItsFinisher(t *testing.T) {
+func TestPostgresTaskResultBelongsToItsFinisher(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Results")
 		b.add("sand", nil)
@@ -414,7 +414,7 @@ func TestTaskResultBelongsToItsFinisher(t *testing.T) {
 }
 
 // Everybody moves tasks in the list as they last saw it. The last move wins, and no task is lost or doubled.
-func TestTaskMovesAtOnce(t *testing.T) {
+func TestPostgresTaskMovesAtOnce(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Order")
 		for _, text := range []string{"a", "b", "c", "d"} {
@@ -489,7 +489,7 @@ func TestTaskMovesAtOnce(t *testing.T) {
 	})
 }
 
-func TestOpenTaskKeepsTicketOpen(t *testing.T) {
+func TestPostgresOpenTaskKeepsTicketOpen(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "By hand")
 		b.add("sand", nil)
@@ -517,7 +517,7 @@ func TestOpenTaskKeepsTicketOpen(t *testing.T) {
 	})
 }
 
-func TestMergeWaitsForTasks(t *testing.T) {
+func TestPostgresMergeWaitsForTasks(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		store := threads.(requestStatusStore)
 		thread, _, err := store.AdmitThreadAs("merge", "alice", Request{Repository: "widget", Task: "merge"})
@@ -566,7 +566,7 @@ func TestMergeWaitsForTasks(t *testing.T) {
 }
 
 // A build and check keeps its own steps, so neither can begin on a ticket that has the other.
-func TestTasksAndBuildCheckExcludeEachOther(t *testing.T) {
+func TestPostgresTasksAndBuildCheckExcludeEachOther(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		thread, _, err := threads.AdmitThreadAs("pair", "alice", ticketRequest("widget", "Build", "builder"))
 		if err != nil {
@@ -601,7 +601,7 @@ func TestTasksAndBuildCheckExcludeEachOther(t *testing.T) {
 }
 
 // An existing database gets empty tables, and its tickets stay as they were.
-func TestTicketTasksMigration(t *testing.T) {
+func TestPostgresTicketTasksMigration(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		b := newTaskBook(t, threads, "existing")
 		var db *sql.DB
