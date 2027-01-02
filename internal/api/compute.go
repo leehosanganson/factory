@@ -376,7 +376,7 @@ func (h *Handler) serveCompute(w http.ResponseWriter, r *http.Request, id string
 		}
 	}
 	if next.kept() && !previous.kept() && kept >= maxKeptWorkers {
-		writeError(w, http.StatusConflict, "too_many", "Too much compute has a name or a pause. Forget one first.")
+		writeError(w, http.StatusConflict, "too_many", "The list of compute is full. Forget one first.")
 		return
 	}
 	h.setComputeLocked(id, next)

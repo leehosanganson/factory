@@ -118,7 +118,7 @@ export function useJoinCompute(csrf: string) {
   const sheet = (guide: string, arrived: (id: string) => ReactNode) => panel && <Sheet open className="request-composer join-sheet" labelledBy="join-title" onClose={cancel}>
     <div className="join-heading"><h2 id="join-title" ref={title} tabIndex={-1}>Add compute</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
     {connected ? arrived(connected)
-      : panel === 'local' ? <p><strong>Other compute can’t reach localhost.</strong> <a href={sharingGuide} target="_blank" rel="noopener noreferrer">Share this server</a> under a name they can reach.</p>
+      : panel === 'local' ? <p><strong>Other compute can’t reach localhost.</strong> <a href={sharingGuide} target="_blank" rel="noopener noreferrer">Share this server</a> under a name it can reach.</p>
       : error ? <ListError message={error} retry={() => waiting ? setError('') : void create()}/>
       : code ? <>
         <p>Do this on the compute where agents should work.</p>
