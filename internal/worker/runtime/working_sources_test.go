@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,7 +105,10 @@ test ! -e .factory-sources
 			if test.research == "document-fault" {
 				fault.Store("/note-file")
 			}
+			var stopping sync.RWMutex
 			c := notesClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				stopping.RLock()
+				defer stopping.RUnlock()
 				if fail := fault.Load().(string); strings.HasSuffix(r.URL.Path, fail) && fault.CompareAndSwap(fail, "none") {
 					w.WriteHeader(http.StatusBadGateway)
 					return
@@ -126,11 +130,13 @@ test ! -e .factory-sources
 					_, err := s.SetProjectAccess(ctx, restjobs.ProjectAccessChange{Alias: "journal", Limited: true, Members: []string{"bob"}, KnownAliases: []string{"journal"}, ChangedBy: "admin"})
 					check(err)
 				case "stop", "stop-fault":
-					// Before the stop: a heartbeat between the two would already say that the job is stopped.
+					// A heartbeat between the two steps would already say that the job is stopped.
+					stopping.Lock()
+					_, err := s.Cancel(claimed)
 					if test.research == "stop-fault" {
 						fault.Store("/heartbeat")
 					}
-					_, err := s.Cancel(claimed)
+					stopping.Unlock()
 					check(err)
 				case "failed":
 					return nil, errors.New("search failed")
