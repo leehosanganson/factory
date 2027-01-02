@@ -302,6 +302,12 @@ func TestPostgresImportTyping(t *testing.T) {
 		if page, ok, err := s.LoadLivePage("plan", importPage); err != nil || !ok || page.Rev != 7 {
 			t.Fatal(page, ok, err)
 		}
+		list := importList(moveItem(importPage, "first"))
+		importStart(t, s, list)
+		noticeCheck(t, s.ImportNotebookBatch(t.Context(), "plan", list, 0, nil))
+		importFinish(t, s, list, nil)
+		wantError(t, s.SaveLivePageState("plan", key, 8, []byte(`{}`)), ErrNotebookNotInDatabase)
+		wantError(t, s.SaveLivePageComment("plan", key, "late", []byte(`{"text":"lost"}`)), ErrNotebookNotInDatabase)
 	})
 	t.Run("typing refuses an undo, and then waits for nobody", func(t *testing.T) {
 		s, key := moved(t)
