@@ -64,7 +64,7 @@ Folder results come from a succeeded job's branch (`factory/<8-char id>`) on the
 
 ### Ticket completion rules
 
-- `keep`, partial `keep`, or hand choice `factory`/`both` completes the parent ticket (moving it to **Done**) unless another run, reply, combine, question, or unsettled result is still open, or the caller cannot complete the ticket. Added pages attach as [ticket assets](rest-server-operations.md#assets-of-a-ticket).
+- `keep`, partial `keep`, or hand choice `factory`/`both` completes the parent ticket (moving it to **Done**) unless another run, reply, combine, question, or unsettled result is still open, or the caller cannot complete the ticket. Added pages attach as [ticket assets](../features/rest-server-operations.md#assets-of-a-ticket).
 - `restore-before` moves the ticket back to **Ready to review** only if that Keep finished it and the caller can finish it. `discard` and `mine` leave ticket state unchanged.
 - Pages are never rolled back if ticket completion fails; retrying `keep` (even on `409 result_kept`) or retrying `choose` with its `Idempotency-Key` within 15 minutes finishes the ticket.
 - Concurrent `keep`/`restore-before` calls on the same result wait up to ~10 seconds, then return `409 notebook_busy`.

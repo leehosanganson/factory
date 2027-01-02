@@ -36,6 +36,6 @@ Agent changes never overwrite shared notes automatically, and notebook runs skip
 
 - **Who can review or decide:** Only the hand-off's submitter or an admin who can open the notebook. Others receive `404`.
 - **PostgreSQL notes** use atomic multi-note decisions (`POST .../results/{job}/decide`) with auto-merge when non-overlapping or manual `mine`/`agent` picks on conflict.
-- **Folder notebooks** support `keep`, partial `keep`, `discard`, `restore-before`, agent [combine](note-history.md#combining-clashing-results), and [hand choice](note-history.md#choosing-by-hand).
+- **Folder notebooks** support `keep`, partial `keep`, `discard`, `restore-before`, agent [combine](note-history.md#combining-clashing-folder-results), and [hand choice](note-history.md#choosing-by-hand).
 
 See [Note results](../reference/note-results.md) for routes, fields, limits, and errors, and [Note sources](../reference/note-sources.md) for attaching source files and web research.
