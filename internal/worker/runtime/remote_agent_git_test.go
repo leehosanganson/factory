@@ -367,7 +367,8 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	}
 	script, _ := agent.(scriptAgent)
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: script.host}
-	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
+	// The checks of a run share 40% of this. A busy GitHub computer needs more than 24 seconds to build their tests.
+	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "180s", HarnessOutputBytes: 4096}}
 	if check == nil {
 		config.VerificationChecks = nil
 	}
