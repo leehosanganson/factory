@@ -253,6 +253,22 @@ func TestMoveWaits(t *testing.T) {
 	}
 }
 
+// One of two Workers restarts just when the pause ends. Its notes may be the newer ones, so nothing moves.
+func TestMoveDuplicateRestart(t *testing.T) {
+	b := newMoveBench(t)
+	b.handler.folders.sync(moveReport("worker-two", "boot-two"))
+	b.after(0)
+	b.after(moveDuplicatePause - folderReportTTL)
+	b.report(moveReport("worker-two", "boot-two"))
+	b.after(folderReportTTL + time.Second)
+	b.shows("folder", moveDuplicate)
+	if b.asked > 0 {
+		t.Fatal("moved while the other Worker restarted")
+	}
+	b.after(moveDuplicatePause)
+	b.shows("database", "")
+}
+
 func TestMoveWorkerAway(t *testing.T) {
 	b := newMoveBench(t)
 	other := folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two"}
@@ -357,6 +373,13 @@ func TestMoveBlockedFolder(t *testing.T) {
 	if b.asked != 1 {
 		t.Fatal("asked", b.asked)
 	}
+	// Without an answer of the database it may still be an ordinary folder.
+	b.store.failing = "lock"
+	b.pass(moveMaxPause)
+	b.report(blocked)
+	if b.says(); b.store.failing != "" || b.asked != 1 {
+		t.Fatal("not tried", b.asked)
+	}
 	code := moveReport("worker-one", "boot-one")
 	code.Projects[0].Kind = ""
 	b.pass(moveMaxPause)
@@ -406,6 +429,7 @@ func TestMoveOtherServer(t *testing.T) {
 	if b.store.home != "worker" || b.asked > 0 {
 		t.Fatal("touched the copy of another server")
 	}
+	b.handler.notebooks.setTransfer("plan", transferStatus{State: "folder", Message: moveTyping})
 	b.shows("copying", "")
 	live := b.editing()
 	live.open("alice")

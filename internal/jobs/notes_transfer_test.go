@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestPostgresNotebookTransferSchedule(t *testing.T) {
@@ -62,11 +63,15 @@ func TestPostgresNotebookMovesLock(t *testing.T) {
 	s := postgresTicketStore(t)
 	s.db.SetMaxOpenConns(4)
 	ctx, cancel := context.WithCancel(t.Context())
+	// A server that ends idle transactions does not free the lock. The move takes the connection that has this setting.
+	_, err := s.db.Exec(`SET idle_in_transaction_session_timeout = '100ms'`)
+	noticeCheck(t, err)
 	release, free, err := s.LockNotebookMoves(ctx)
 	if err != nil || !free {
 		t.Fatal(free, err)
 	}
 	cancel()
+	time.Sleep(400 * time.Millisecond)
 	if _, free, err := s.LockNotebookMoves(t.Context()); err != nil || free {
 		t.Fatal("a second server moves at the same time", free, err)
 	}

@@ -70,10 +70,12 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 		return project, false
 	}
 	projects, _ := f.knownLocked(nil)
-	seen := map[string]string{}
+	seen, twice := map[string]string{}, map[string]bool{}
 	for _, p := range projects {
 		worker, _ := f.holderLocked(p.Name)
 		seen[p.Name] = strings.Join([]string{worker, f.workers[worker].bootID, p.State}, " ")
+		_, reason := f.moveHolderLocked(p.Name)
+		twice[p.Name] = reason == moveDuplicate
 	}
 	f.mu.Unlock()
 
@@ -98,6 +100,9 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 			if try.reason != moveDuplicate {
 				try.early()
 			}
+		}
+		if twice[p.Name] && try.reason == moveDuplicate {
+			try.next = now.Add(moveDuplicatePause) // The pause starts when one of them is gone.
 		}
 		if !try.next.After(now) && (first == nil || try.next.Before(first.next)) {
 			first, project = try, p
@@ -155,9 +160,16 @@ func (h *Handler) moveFolder(ctx context.Context, project FolderProject) {
 	waits := func(reason string, cheap bool) {
 		n.moveWaits(name, transferStatus{State: "folder", Message: reason}, cheap)
 	}
+	// Nobody knows yet whether a folder that Factory cannot use is a notebook, so the log does not name it.
+	usable := project.State == string(projectsfolder.StateReady)
+	databaseAway := func() {
+		if usable {
+			waits(moveDatabaseAway, false)
+		}
+	}
 	release, free, err := h.notes.LockNotebookMoves(ctx)
 	if err != nil {
-		waits(moveDatabaseAway, false)
+		databaseAway()
 		return
 	}
 	if !free {
@@ -166,7 +178,7 @@ func (h *Handler) moveFolder(ctx context.Context, project FolderProject) {
 	defer release()
 	homes, err := readHomes(ctx, h.notes, name)
 	if err != nil {
-		waits(moveDatabaseAway, false)
+		databaseAway()
 		return
 	}
 	if len(homes) > 0 {
@@ -186,7 +198,7 @@ func (h *Handler) moveFolder(ctx context.Context, project FolderProject) {
 		n.moveSettled(name)
 		return
 	}
-	if project.State != string(projectsfolder.StateReady) {
+	if !usable {
 		if h.blockedNotebook(ctx, name) {
 			waits(clipMessage(project.Reason), false)
 		} else {

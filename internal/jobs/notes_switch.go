@@ -23,13 +23,18 @@ func (s *PostgresStore) LockNotebookMoves(ctx context.Context) (func(), bool, er
 	stop := context.AfterFunc(ctx, cancel)
 	tx, err := s.db.BeginTx(held, nil)
 	if err != nil {
+		stop()
 		cancel()
 		return nil, false, err
 	}
 	var mine bool
-	err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('factory_notebook_moves:'||current_schema(), 0))`).Scan(&mine)
+	// A server setting that ends idle transactions would free the lock in the middle of a copy.
+	_, err = tx.ExecContext(ctx, `SET LOCAL idle_in_transaction_session_timeout = 0`)
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('factory_notebook_moves:'||current_schema(), 0))`).Scan(&mine)
+	}
 	release := func() { _ = tx.Rollback(); cancel() }
-	if err != nil || !mine || !stop() {
+	if stopped := stop(); err != nil || !mine || !stopped {
 		release()
 		return nil, false, errors.Join(err, ctx.Err())
 	}

@@ -75,7 +75,7 @@ func (h *Handler) showMove(w http.ResponseWriter, r *http.Request, name string) 
 		}
 	case status.State == "checking" || status.State == "copying":
 	case len(homes) > 0:
-		status.State = "copying"
+		status = transferStatus{State: "copying"} // Another server copies it, so an old reason no longer holds.
 	default:
 		status.State = "folder"
 	}
@@ -210,7 +210,10 @@ func (h *Handler) transfer(ctx context.Context, name, title string) (status tran
 	status.State = "database"
 	status.Skipped = len(report.Skipped) + report.SkippedOmitted
 	log.Printf("notebook: %q moved from its folder into the database: %d notes, %d versions, %d files, %d older versions skipped", name, report.Notes, report.Versions, report.Pictures+report.Uploads, status.Skipped)
-	last, reason := owner.list(ctx, h, name, projectsfolder.MoveRequest{})
+	// A long copy leaves little of its own time.
+	lastCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	last, reason := owner.list(lastCtx, h, name, projectsfolder.MoveRequest{})
 	if reason != "" || moveBlock(last) != "" || last.Head != list.Head || last.Fingerprint != files {
 		status.Message = moveLate
 		log.Printf("notebook: %q: %q", name, moveLate)
