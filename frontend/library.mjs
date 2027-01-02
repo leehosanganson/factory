@@ -1,5 +1,5 @@
 // npm install --prefix /tmp/pencil --ignore-scripts @open-pencil/cli@0.19.0
-// OPENPENCIL_DIR=/tmp/pencil npm run library -- /tmp/factory-ui.fig
+// OPENPENCIL_DIR=/tmp/pencil pnpm run library /tmp/factory-ui.fig
 /* global document, MouseEvent, HTMLButtonElement, getComputedStyle */
 import { execFileSync } from 'node:child_process';
 import { captureScreens } from './library-screens.mjs';

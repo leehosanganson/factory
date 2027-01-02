@@ -139,4 +139,4 @@ docker build --provenance=false --target sandbox-agent -t "$registry/factory-san
 
 If you run Factory on another computer, copy them there with `docker save` and `docker load`. Skip `docker compose pull` for images you built. After building `dev` again, run `docker compose up -d --force-recreate`.
 
-To change a coding agent's version in `agent-worker` and `sandbox-agent`, edit its exact version in `agent-tools/package.json`, refresh `agent-tools/package-lock.json` with `npm install --package-lock-only --prefix agent-tools`, and rebuild both images.
+To change a coding agent's version in `agent-worker` and `sandbox-agent`, edit its exact version in `agent-tools/package.json`, refresh `agent-tools/pnpm-lock.yaml` with `pnpm install --lockfile-only` in `agent-tools/`, and rebuild both images.

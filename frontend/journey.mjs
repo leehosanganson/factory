@@ -1,6 +1,6 @@
 // Write a journey down from the running app, or compare it with an earlier one. See "Write a journey down" in CONTRIBUTING.md.
-// npm run journey -- "Approve after the fix" --out /tmp/today
-// npm run journey -- "Approve after the fix" --out /tmp/now --against /tmp/agreed
+// pnpm run journey "Approve after the fix" --out /tmp/today
+// pnpm run journey "Approve after the fix" --out /tmp/now --against /tmp/agreed
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { chromium } from '@playwright/test';
@@ -70,7 +70,7 @@ export function refusal(out, against) {
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, against: { type: 'string' } } });
   if (positionals.length !== 1 || !values.out) {
-    console.error('Use: npm run journey -- "<name of a scenario, or its @tag>" --out <folder> [--against <earlier folder>]');
+    console.error('Use: pnpm run journey "<name of a scenario, or its @tag>" --out <folder> [--against <earlier folder>]');
     return 2;
   }
   const out = resolve(values.out), against = values.against && resolve(values.against);
@@ -80,7 +80,7 @@ async function main() {
   if (problem) { console.error(problem); return 2; }
   const env = { ...process.env, JOURNEY_OUT: out }, config = 'playwright.journeys.config.ts';
   const name = positionals[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const run = (args, stdio = 'inherit') => spawnSync('npx', args, { env, stdio, encoding: 'utf8' });
+  const run = (args, stdio = 'inherit') => spawnSync('pnpm', ['exec', ...args], { env, stdio, encoding: 'utf8' });
   const made = run(['bddgen', '-c', config]);
   if (made.status) return made.status;
   const test = ['playwright', 'test', '-c', config, '--workers=1', '--retries=0', '--grep', name];

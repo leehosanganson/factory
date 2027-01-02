@@ -1,0 +1,5 @@
+# Settings of pnpm for this project. It is not a workspace.
+
+# "packageManager" in package.json names the pnpm that corepack runs. Another pnpm, such as the one of NixOS, runs as it
+# is when "engines" accepts it, and does not fetch that version.
+pmOnFail: ignore
