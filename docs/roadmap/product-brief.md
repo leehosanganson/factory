@@ -20,7 +20,7 @@ Two goals follow from this. **Factory replaces Obsidian for its owner**, so Fact
 - **Notes are the team's memory.** People write them, agents add to them, and every agent that works in a project can use that project's notes, also when its ticket is about code. An agent must not carry a private note to people who may not open it (a safety rule chosen by the agents, not by the owner).
 - **Everything is live.** A note or a ticket is always open to everyone who may see it. People see each other type in a note, and comments on a ticket should appear as they are written. There are no channels, message threads or conversations beside the work, which the owner calls "a pattern we differentiate from others". What people and agents say stays on the note or ticket it is about, so the next person or agent finds it there.
 - **Agents are teammates.** People assign, tag and mention an agent as they do a person. It answers and shows its work in the same place, where everyone can see it.
-- **Bring your own agent.** The [Worker](../features/rest-worker.md) connects the programs you run to Factory. Admins can give an agent a name, responsibility, instructions and project access. The program and its local tools belong on the Worker, not in a ticket.
+- **Bring your own agent.** The [Worker](../reference/worker.md) connects the programs you run to Factory. Admins can give an agent a name, responsibility, instructions and project access. The program and its local tools belong on the Worker, not in a ticket.
 - **Results stay at the level of the product.** A finished ticket says in a few words what changed, shows whether the checks passed, and links onward: open the app, download it, or see the pull request. Factory does not show code line by line, because that belongs to the code host and because many projects are not web pages.
 
 ## Where development focuses
@@ -48,7 +48,7 @@ Assigning work to an agent on a board is not special by itself. The combination 
 
 1. **Notes, projects and building in one place.** Pages are plain Markdown files you own, the board tracks the work, and code changes come back as links to pull requests, all in one "assign, watch, approve" flow.
 2. **Shared work.** People edit a page together. Agents propose changes that people can keep or drop.
-3. **Your own servers.** Run the Controller and Workers on machines you control. Choose the [isolation mode](../features/rest-worker.md) for the work.
+3. **Your own servers.** Run the Controller and Workers on machines you control. Choose the [isolation mode](../reference/worker.md) for the work.
 4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi can already run behind the same board, so you can change models without changing tools.
 5. **Nothing changes without a person saying yes.** Every agent result comes back for a person to approve, with how it was checked: tracked changes inside a note, or a short result with a link to the pull request, the app or a download.
 

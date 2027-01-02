@@ -1,6 +1,6 @@
 # Direct PostgreSQL Worker
 
-The older way to run a Worker in its own process: it takes jobs straight from PostgreSQL. **It needs the database password**, which gives access to all data of the server. Prefer the [HTTP Worker](worker.md). Both processes use the [server configuration](../features/rest-server-config.md), each with its own file.
+The older way to run a Worker in its own process: it takes jobs straight from PostgreSQL. **It needs the database password**, which gives access to all data of the server. Prefer the [HTTP Worker](worker.md). Both processes use the [server configuration](server-config.md), each with its own file.
 
 ```sh
 factory server --config /etc/factory/control-plane.json

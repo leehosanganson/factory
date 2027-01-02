@@ -117,11 +117,11 @@ Does your team already run Factory? Ask for an invite link. Your team can also s
 
 **What does it cost?** Factory costs nothing. You pay your AI service for what your agents use, and for a server if you rent one.
 
-**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/features/rest-worker.md#private-copies) for you to download.
+**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/reference/publishing.md#private-copies) for you to download.
 
-**Can agents do harm?** Yes. The setup above isolates each agent in a container, but Factory controls Docker. Invite only people you trust. Factory [checks for secrets](docs/features/rest-worker.md#secret-check-before-sending) before sending changes to GitHub or GitLab. It can miss things and does not check ticket replies.
+**Can agents do harm?** Yes. The setup above isolates each agent in a container, but Factory controls Docker. Invite only people you trust. Factory [checks for secrets](docs/reference/publishing.md#secret-check-before-sending) before sending changes to GitHub or GitLab. It can miss things and does not check ticket replies.
 
-**Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they [run directly on a computer you own](docs/features/rest-worker.md#use-your-own-agent-setup), without a sandbox. In a sandbox, or in the containers from the commands above, they start without them.
+**Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they [run directly on a computer you own](docs/reference/agent-adapters.md#use-your-own-agent-setup), without a sandbox. In a sandbox, or in the containers from the commands above, they start without them.
 
 **Can an agent manage Factory for me?** Yes. [Connect the one on your computer](docs/guides/connected-agents.md), and it can write tickets and keep projects, goals and the calendar in order.
 

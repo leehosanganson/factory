@@ -16,7 +16,7 @@ Self-hosting comes first. This is a proposal for hosting independent customers o
 
 ### Self-hosted (open source, today's shape)
 
-An operator runs a stack for a trusted group. See the installation guides for [Compose](../features/docker-compose.md), [Kubernetes](../features/kubernetes.md) and [NixOS](../guides/nixos-server.md). [Workers](../features/rest-worker.md) can run on other computers.
+An operator runs a stack for a trusted group. See the installation guides for [Compose](../features/docker-compose.md), [Kubernetes](../features/kubernetes.md) and [NixOS](../guides/nixos-server.md). [Workers](../reference/worker.md) can run on other computers.
 
 The operator owns the machine, the secrets, the repositories, the LLM accounts, and the backups.
 
@@ -34,7 +34,7 @@ The two shapes must share one codebase where possible (see the open questions). 
 
 ## Starting point
 
-[Account sign-in and project access](../features/rest-web-ui.md) separate users within one installation. The [HTTP Worker](../features/rest-worker.md) uses a shared secret, not a separate identity for each customer. Neither these controls nor the [Docker sandbox](../features/docker-sandbox-execution.md) establish isolation between independent customers.
+[Account sign-in and project access](../features/rest-web-ui.md) separate users within one installation. The [HTTP Worker](../reference/worker.md) uses a shared secret, not a separate identity for each customer. Neither these controls nor the [Docker sandbox](../reference/docker-sandbox.md) establish isolation between independent customers.
 
 ## Gaps for managed hosting
 
@@ -49,7 +49,7 @@ The following requirements concern a shared managed service, not individual self
 - **Quotas and usage metering.** Limit concurrency, execution time, output, storage and model spending by customer.
 - **Billing.** Billing is an integration seam only. Factory should emit usage events and expose plan limits. It should not contain payment logic at this stage. The choice of payment provider is an open decision.
 - **Backups.** Managed hosting needs tested, automated, point-in-time backups for the database and workspaces, plus restore drills. The current PostgreSQL ownership contract says backup and restore are outside its verified scope. See [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md).
-- **Abuse and egress controls.** Users can submit arbitrary tasks. Managed hosting needs controls on outbound network access, public Git links, the GitHub webhook surface, content moderation, and automated abuse detection. The Git link feature already refuses private addresses. See [REST worker processes](../features/rest-worker.md) and [GitHub issue webhook](../reference/github-issue-webhook.md) for the current partial controls.
+- **Abuse and egress controls.** Users can submit arbitrary tasks. Managed hosting needs controls on outbound network access, public Git links, the GitHub webhook surface, content moderation, and automated abuse detection. The Git link feature already refuses private addresses. See [REST worker processes](../reference/worker.md) and [GitHub issue webhook](../reference/github-issue-webhook.md) for the current partial controls.
 - **Data export and portability.** Users must be able to export their notebooks, projects, and history and import them into a self-hosted Factory. This needs a stable, documented export format. Today the backup and portable recovery-bundle commands are SQLite-only and operator-only.
 
 ## LLM provider model
@@ -58,7 +58,7 @@ Factory would support two ways to pay for and reach a model. Both must work, and
 
 ### Bring your own provider (current)
 
-Today users bring their own provider account. A [Worker](../features/rest-worker.md) can use a local login or provider keys. With the [sandbox gateway](../features/docker-sandbox-execution.md#the-model-gateway), keys stay outside the agent container.
+Today users bring their own provider account. A [Worker](../reference/worker.md) can use a local login or provider keys. With the [sandbox gateway](../reference/model-gateway.md), keys stay outside the agent container.
 
 ### Factory-managed provider (future)
 
@@ -113,7 +113,7 @@ Each phase needs its own design review before it starts. A phase that fails its 
 - [Worker architecture](factory-unit-mvp.md) — current deployment and open questions.
 - [Credential custody design](credential-custody-design.md) — a future GitHub App credential proposal.
 - [Execution modes](execution-modes.md) — the boundary for future executors.
-- [Docker sandbox execution](../features/docker-sandbox-execution.md) — the existing Worker sandbox and gateway.
+- [Docker sandbox execution](../reference/docker-sandbox.md) — the existing Worker sandbox and gateway.
 - [Fleet coordination](fleet-manager-design.md) — later fleet direction, not a current feature.
 - [Worker identity and credential contract](worker-identity-credential-contract.md) — proposed Worker identity.
 - [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md) — the PostgreSQL deployment limits.

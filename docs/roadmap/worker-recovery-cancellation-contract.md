@@ -2,7 +2,7 @@
 
 ## Status and current behavior
 
-This proposal concerns proof that a remote process stopped and that it is safe to reassign work. The [HTTP Worker](../features/rest-worker.md) already claims jobs, retries transient heartbeat failures for a bounded interval, receives cancellation requests and reports results. The [server](../guides/interrupted-work.md) does not blindly replay interrupted work. A lease ending is not proof of process death.
+This proposal concerns proof that a remote process stopped and that it is safe to reassign work. The [HTTP Worker](../reference/worker.md) already claims jobs, retries transient heartbeat failures for a bounded interval, receives cancellation requests and reports results. The [server](../guides/interrupted-work.md) does not blindly replay interrupted work. A lease ending is not proof of process death.
 
 ## Safety objective and invariants
 

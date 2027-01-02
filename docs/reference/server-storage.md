@@ -27,7 +27,7 @@ Queued jobs start again after a restart. [Interrupted work](../guides/interrupte
 
 ## PostgreSQL with separate Workers
 
-Set `workers_enabled` to `false` on the server and run [Workers](../features/rest-worker.md) elsewhere. A server without workers cannot [reconcile an interrupted publication](../guides/interrupted-work.md#check-what-was-published).
+Set `workers_enabled` to `false` on the server and run [Workers](worker.md) elsewhere. A server without workers cannot [reconcile an interrupted publication](../guides/interrupted-work.md#check-what-was-published).
 
 `factory worker --config` connects to PostgreSQL directly and holds its password. A standalone Worker reaches only the server's API.
 

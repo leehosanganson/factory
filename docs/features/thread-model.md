@@ -24,7 +24,7 @@ The agent can read the project, ask questions, return files and write on the tic
 
 ## Build and check on one ticket
 
-On a PostgreSQL Controller with remote Workers, create a ticket with `start: false`. A person who can assign work can then use `PUT /v1/threads/{id}/agent` with `{"agent":"builder","checker":"tester"}`. Choose two different configured names and give the ticket at least one success criterion. A pair requires an `Idempotency-Key` header. Reuse it when retrying Start, even if the pair has finished. The ticket must be open, idle, unblocked and use Worker sessions. Leave out `checker` for an ordinary assignment. The agents can run on different [Workers](rest-worker.md#host-sandbox) for published changes. Unpublished files still need the computer with the ticket workspace.
+On a PostgreSQL Controller with remote Workers, create a ticket with `start: false`. A person who can assign work can then use `PUT /v1/threads/{id}/agent` with `{"agent":"builder","checker":"tester"}`. Choose two different configured names and give the ticket at least one success criterion. A pair requires an `Idempotency-Key` header. Reuse it when retrying Start, even if the pair has finished. The ticket must be open, idle, unblocked and use Worker sessions. Leave out `checker` for an ordinary assignment. The agents can run on different [Workers](../reference/host-sandbox.md) for published changes. Unpublished files still need the computer with the ticket workspace.
 
 Starting, finishing or changing a step updates the ticket time and notifies open pages, including when you change the next checker during a build. Each finished run keeps its check results. A merge on the host does not start or cancel a step, or finish a ticket with a queued or running step.
 

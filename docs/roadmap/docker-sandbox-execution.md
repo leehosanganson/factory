@@ -1,10 +1,10 @@
 # Docker sandbox execution
 
-See the [implemented Docker sandbox and gateway](../features/docker-sandbox-execution.md). These are separate from the proposed [per-job Kubernetes executor](kubernetes-execution-design.md).
+See the [implemented Docker sandbox and gateway](../reference/docker-sandbox.md). These are separate from the proposed [per-job Kubernetes executor](kubernetes-execution-design.md).
 
 ### Operator login
 
-See [operator login](../features/docker-sandbox-execution.md#operator-login).
+See [operator login](../guides/sandbox-login.md).
 
 ## Open questions
 

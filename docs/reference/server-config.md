@@ -52,7 +52,7 @@ Other blocks have their own pages:
 | `web_ui` | [Server sign-in configuration](server-sign-in-config.md) |
 | `provider`, `github_webhook` | [Server publishing configuration](server-publishing-config.md) |
 | `worker_listener`, `worker_controller` | [Worker listener](worker-listener.md) |
-| `remote_worker_api` | [Workers](../features/rest-worker.md) |
+| `remote_worker_api` | [Workers](worker.md) |
 
 ## Repositories
 

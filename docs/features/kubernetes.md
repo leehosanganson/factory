@@ -222,7 +222,7 @@ kubectl delete namespace factory
 
 ## Run the Worker on another machine
 
-Agents then run there and not in the cluster. They can reach whatever that machine can reach, also on your home network. On Linux, confine them with the [host sandbox](rest-worker.md#host-sandbox).
+Agents then run there and not in the cluster. They can reach whatever that machine can reach, also on your home network. On Linux, confine them with the [host sandbox](../reference/host-sandbox.md).
 
 **If a Worker already runs in the cluster**, let its work finish and [back up](#back-up) before you change anything. Projects and conversations do not move to the other machine by themselves. Flux and Argo CD can delete the old Worker and its `worker-data` volume as soon as they apply the change.
 

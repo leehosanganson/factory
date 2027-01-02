@@ -10,7 +10,7 @@ A Worker asks the Controller for jobs, runs an agent and sends the result back. 
 | `factory worker remote` | [HTTP protocol](worker-protocol.md), no database credentials. Used by Compose. Requires PostgreSQL Controller with [Worker API enabled](worker-keys.md) |
 | [`factory worker`](postgres-worker.md) | Legacy direct PostgreSQL connection; separate config and claims |
 
-The modes can run side by side: turning one on does not turn another off. Queued jobs go on after a restart. A job that was running stays for a person to decide: see [Interrupted work](../features/rest-server-operations.md#restart-and-interrupted-work). A lost Worker does not prove that its programs stopped.
+The modes can run side by side: turning one on does not turn another off. Queued jobs go on after a restart. A job that was running stays for a person to decide: see [Interrupted work](../guides/interrupted-work.md). A lost Worker does not prove that its programs stopped.
 
 ## Standalone HTTP Worker
 

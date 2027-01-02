@@ -42,7 +42,7 @@ Steps: [Add a computer](../guides/add-a-computer.md). Keys of people and of the 
 | Wrong codes | 10 in 15 minutes block that address, also for a valid code: `429 too_many_tries`. From 200 on all addresses together, wrong codes are refused everywhere and valid ones still work. 100 guesses at one code end it |
 | Storage | PostgreSQL holds only hashes. A new shared secret ends waiting codes, **not the keys of joined computers**. A `worker_id` that was ever used is not given again: the computer gets a number behind its name |
 | Key of one computer | With another ID: `403 wrong_computer`. It cannot act for another computer's jobs, ask about tickets it never had, or report a project that another connected computer has. Each Controller process knows only the computers that report to it |
-| Remove a computer | Its key stops at the next request, also during a job. Treat that job as [interrupted](../features/rest-server-operations.md#restart-and-interrupted-work). Programs on the computer go on until its Worker notices |
+| Remove a computer | Its key stops at the next request, also during a job. Treat that job as [interrupted](../guides/interrupted-work.md). Programs on the computer go on until its Worker notices |
 
 ## Manage the computers
 

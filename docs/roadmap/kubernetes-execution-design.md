@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This is a proposal for running each job in a new Pod. It is not the [Kubernetes installation](../features/kubernetes.md), which already runs Factory on a cluster. The server rejects `execution.mode: kubernetes`; the [Docker sandbox](../features/docker-sandbox-execution.md) is a different execution path.
+This is a proposal for running each job in a new Pod. It is not the [Kubernetes installation](../features/kubernetes.md), which already runs Factory on a cluster. The server rejects `execution.mode: kubernetes`; the [Docker sandbox](../reference/docker-sandbox.md) is a different execution path.
 
 The first deployment shape is an operator-managed Kustomize base with explicit environment overlays. Execution images are immutable digest references. Each job's workflow execution and its later verification execution use separate, short-lived pods. Both pods must run under an explicitly configured gVisor- or Kata-backed `RuntimeClass`. If the class is missing, unusable, or rejected, the job fails closed; there is no ordinary-container fallback. The worker remains the trusted coordinator, retains provider credentials, and mediates a Pi-specific model gateway. Workflow and verifier pods receive no provider, Factory API, database, or model-provider credential.
 
@@ -190,5 +190,5 @@ Before implementation, resolve and approve: supported cluster/Kubernetes version
 - [REST job contract](rest-api-contract.md) defines admission, provider success, cancellation, persistence, and recovery semantics.
 - [Execution modes](execution-modes.md) distinguishes Worker deployment from per-job isolation.
 - [Credential custody design](credential-custody-design.md) is a future credential proposal, not the Kubernetes model or an approved GitHub App choice.
-- [REST worker](../features/rest-worker.md) documents the currently implemented PostgreSQL worker process and its limits.
+- [REST worker](../reference/worker.md) documents the currently implemented PostgreSQL worker process and its limits.
 - [REST server](../reference/server-config.md) documents current local execution and server behavior.

@@ -44,7 +44,7 @@ The agent can write `hand-in/pull-request.md`. Without a usable file Factory wri
 
 ## Files from an agent
 
-Files in `hand-in/files/` become files of the ticket. The server needs PostgreSQL and a [place for files](../features/rest-server-config.md).
+Files in `hand-in/files/` become files of the ticket. The server needs PostgreSQL and a [place for files](server-storage.md#files).
 
 | Subject | Rule |
 | --- | --- |
@@ -53,7 +53,7 @@ Files in `hand-in/files/` become files of the ticket. The server needs PostgreSQ
 | ZIP and FIG | At most 1000 entries and 200 MiB unpacked. No ZIP inside, links or encryption. Searched for keys that Factory knows, **not for other secrets** |
 | Upload | Two minutes, before the run ends. Files that arrived stay, also when the run then fails. The others are lost |
 
-**Back up the file storage together with the database, with the server stopped.** The database has only their names and sizes. See [Server storage](../features/rest-server-config.md).
+**Back up the file storage together with the database, with the server stopped.** The database has only their names and sizes. See [Server storage](server-storage.md#files).
 
 ## New notes and tickets
 

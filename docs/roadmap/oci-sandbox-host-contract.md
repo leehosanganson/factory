@@ -2,7 +2,7 @@
 
 ## Status and product boundary
 
-Factory supports a [Docker sandbox](../features/docker-sandbox-execution.md) and a [host sandbox](../features/rest-worker.md#host-sandbox). The separate rootless container profile below is an option to evaluate, not a supported configuration. Operators must assess the risk of running code and agents with the access they grant.
+Factory supports a [Docker sandbox](../reference/docker-sandbox.md) and a [host sandbox](../reference/host-sandbox.md). The separate rootless container profile below is an option to evaluate, not a supported configuration. Operators must assess the risk of running code and agents with the access they grant.
 
 ## Optional Linux OCI considerations
 
@@ -31,4 +31,4 @@ Factory's product requirements remain separate from optional host isolation:
 - Job-specific workspaces and bounded artifact validation prevent accidental cross-job or stale-generation mix-ups when implemented. They are not a security boundary against malicious local processes with sufficient account access.
 - Users and operators decide whether their repositories, models, harnesses, and deployment environment are trusted for the authority available to Factory.
 
-See [Worker configuration](../features/rest-worker.md) for available isolation modes. Host isolation does not resolve [Worker identity](worker-identity-credential-contract.md) or [recovery](worker-recovery-cancellation-contract.md).
+See [Worker configuration](../reference/worker.md) for available isolation modes. Host isolation does not resolve [Worker identity](worker-identity-credential-contract.md) or [recovery](worker-recovery-cancellation-contract.md).

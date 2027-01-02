@@ -26,7 +26,7 @@ The images run as user 65532. In the Docker setup, `factory-worker` starts as ro
 ## What an agent can reach
 
 - **A copy of its own job's files.** Not your other projects, your home folder or the Docker socket. It can write only in a temporary folder, and the container is removed when the job ends.
-- **Its AI service, through Factory's gateway.** Not the rest of the internet and not your home network, so it cannot download packages. The gateway keeps your key outside the container, unless you choose to [use your own login](../../docs/features/docker-sandbox-execution.md#operator-login) there.
+- **Its AI service, through Factory's gateway.** Not the rest of the internet and not your home network, so it cannot download packages. The gateway keeps your key outside the container, unless you choose to [use your own login](../../docs/guides/sandbox-login.md) there.
 - **Limited power:** one processor, 4 GiB of memory and 256 processes, unless you change it.
 
 The Worker itself holds the Docker socket. Whoever controls the Worker controls the computer. A sandbox limits what an agent can reach, and is no promise that any code is safe.
@@ -36,4 +36,4 @@ The Worker itself holds the Docker socket. Whoever controls the Worker controls 
 1. Install [Docker Engine](https://docs.docker.com/engine/install/) with its Compose plugin.
 2. Follow [Start with Factory, Docker](../../docs/features/start.md#docker). It starts the server and this Worker together.
 
-More: [Docker Compose guide](../../docs/features/docker-compose.md), [how the sandbox works](../../docs/features/docker-sandbox-execution.md).
+More: [Docker Compose guide](../../docs/features/docker-compose.md), [how the sandbox works](../../docs/reference/docker-sandbox.md).

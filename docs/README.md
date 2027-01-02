@@ -12,6 +12,9 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [Stack from a checkout](features/compose-local-control-plane.md): build, run and share Factory from its source.
 - [Add a computer](guides/add-a-computer.md): let agents work on another computer.
 - [Agents on the Docker server](guides/docker-host-worker.md): run them outside containers.
+- [Host sandbox](guides/host-sandbox.md): turn it on for a Linux Worker.
+- [Keys for the service](guides/agent-keys.md): sign an agent in on a Worker.
+- [Operator login](guides/sandbox-login.md): use a login of the Worker in the Docker sandbox.
 - [Workers with Nix](guides/nix-worker.md): NixOS and nix-darwin modules.
 - [Which Workers there are](../workers/README.md): what each image and setup contains.
 - [Factory Desktop](features/desktop-client.md): connect from Linux or macOS.
@@ -36,7 +39,6 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [Interrupted work](guides/interrupted-work.md): what to do when a server or Worker stopped halfway.
 - [Back up a SQLite server](guides/sqlite-backup.md): back up, restore and move it.
 - [Back up a checkout stack](guides/compose-backup-restore.md): one private file, and restore.
-- [Agent sandbox and model gateway](features/docker-sandbox-execution.md): how Docker isolates a run.
 - [Desktop launcher](guides/desktop-launcher.md): `factory start`, `stop`, `status` and image tags.
 - [systemd server](guides/rest-server-systemd.md): one server under its own account.
 
@@ -52,7 +54,20 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [Asset API](reference/asset-api.md): assets of a ticket, places on a canvas.
 - [Job API](reference/job-api.md): permissions, cancel, events, model use.
 - [Schedules](reference/schedules.md): when a schedule runs, waits or skips.
-- [Worker](features/rest-worker.md): settings, agents, sandbox and protocol.
+- [Workers](reference/worker.md): kinds of Workers, isolation, failures of a run.
+- [Worker settings](reference/worker-config.md): JSON, projects folder, web research, storage.
+- [Worker keys](reference/worker-keys.md): shared secret, join codes, pause and remove a computer.
+- [Worker protocol](reference/worker-protocol.md): rules for your own Worker program.
+- [Docker sandbox](reference/docker-sandbox.md): what it stops, settings, failures.
+- [Host sandbox](reference/host-sandbox.md): what it hides and what stays open.
+- [Model gateway](reference/model-gateway.md): keys, limits and grants for the Docker sandbox.
+- [Agent adapters](reference/agent-adapters.md): Claude Code, Codex, Gemini CLI, OpenCode, Pi.
+- [Managed agents](reference/managed-agents.md): add, move, remove, choose a model.
+- [Agent results](reference/agent-results.md): files, pictures, notes, pull request text.
+- [Project checks](reference/project-checks.md): commands after a run and their output.
+- [Publishing changes](reference/publishing.md): GitHub, GitLab, corrections, secret check.
+- [Nix Worker options](reference/nix-worker.md): all settings of both modules.
+- [PostgreSQL Worker](reference/postgres-worker.md): the older Worker with database access.
 - [Worker contract](../workers/CONTRACT.md): what a Worker and the server promise.
 - [REST client](reference/rest-client.md): `factory rest` commands.
 - [Worker listener](reference/worker-listener.md): client certificates for the older PostgreSQL Worker.
@@ -88,6 +103,7 @@ Local commands, without a server:
 - [End-to-end tests](../e2e/README.md): the whole system in Docker.
 - [Server code](development/server.md): path of a job in the code, process tests.
 - [GitHub App test](development/github-app-live-test.md): a manual check against GitHub.
+- [Sandbox internals](development/sandbox.md): limits that the code must keep, tests.
 - [Live editing internals](development/live-editing.md): source map, write path, fixture tests.
 
 ## Direction
