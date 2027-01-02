@@ -388,4 +388,8 @@ real-server-browser-tests|if: "!cancelled() && needs.classify.outputs.server != 
 changed-browser-tests|if: "!cancelled() && needs.classify.outputs.web != 'false' && github.event_name == 'pull_request'"
 JOBS
 
+# The test of the design library runs once, with the accounts.
+grep -Fq '"test:e2e:accounts": "node --test library.test.mjs && ' "$repo_root/frontend/package.json" || fail 'the accounts part must test the design library'
+grep -Fq '            script: test:e2e:accounts' "$workflow" || fail 'no part runs the accounts tests'
+
 echo 'All CI change classifier and workflow contract tests passed.'

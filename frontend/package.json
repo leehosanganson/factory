@@ -20,7 +20,7 @@
     "test:dev": "node --test dev-server.test.mjs",
     "test:e2e": "pnpm run test:e2e:main && pnpm run test:e2e:accounts",
     "test:e2e:main": "tsc -p e2e/tsconfig.json --noEmit && playwright test",
-    "test:e2e:accounts": "FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 playwright test invite-links",
+    "test:e2e:accounts": "node --test library.test.mjs && FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 playwright test invite-links",
     "test:journeys": "tsc -p journeys/tsconfig.json && bddgen -c playwright.journeys.config.ts && playwright test -c playwright.journeys.config.ts"
   },
   "dependencies": {

@@ -73,12 +73,11 @@ frontend-check:
 	test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16
 
 # CI runs the dashboard suite in parts, side by side: PLAYWRIGHT_ARGS=--shard=1/4 with test:e2e:main, and
-# test:e2e:accounts for the specs that need their own fixture server.
+# test:e2e:accounts for the specs that need their own fixture server and the test of the design library.
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
 test-dashboard-e2e: build $(NODE_MODULES)
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then cd frontend && pnpm exec playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
-	cd frontend && node --test library.test.mjs
 	cd frontend && pnpm run $(DASHBOARD_E2E_SCRIPT) $(PLAYWRIGHT_ARGS)
 
 PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.58.2-noble
