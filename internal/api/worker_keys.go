@@ -415,7 +415,7 @@ func (h *Handler) authenticateWorker(w http.ResponseWriter, r *http.Request) (*h
 }
 
 // workerMaySay checks the computer that a Worker's request names, for decodeRemoteWorkerJSON, through which every Worker
-// request goes. With its own key a computer can only name itself. With the shared secret it cannot name one that joined.
+// request goes, except remoteCheckout, which names it in a header. With its own key a computer can only name itself. With the shared secret it cannot name one that joined.
 // It answers a refused request itself.
 func workerMaySay(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	caller := callerOf(r)

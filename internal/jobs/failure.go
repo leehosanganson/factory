@@ -24,6 +24,7 @@ const (
 	FailureReviewLocal        Failure = "review_local"
 	FailureReviewFetch        Failure = "review_fetch"
 	FailureFetchTimeout       Failure = "review_fetch_timeout"
+	FailureCheckoutTimeout    Failure = "checkout_timeout"
 	FailureFreshSpace         Failure = "fresh_space"
 	FailureUpdateWorker       Failure = "update_worker"
 	FailureWorkflowPermission Failure = "workflow_permission"
@@ -68,6 +69,7 @@ var failureReasons = map[Failure]string{
 	FailureReviewLocal:        "This computer has work that could be lost. Check its saved copy.",
 	FailureReviewFetch:        "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
 	FailureFetchTimeout:       "Factory ran out of time fetching the pull request branch. Try again.",
+	FailureCheckoutTimeout:    "Factory ran out of time copying the project from GitHub. Try again or increase the Worker’s job timeout.",
 	FailureFreshSpace:         "This computer needs at least 1 GiB free for a fresh start. Free some space and try again.",
 	FailureUpdateWorker:       "This computer needs an update.",
 	FailureNotFound:           "Factory could not find this change on the provider.",

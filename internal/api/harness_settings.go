@@ -224,6 +224,7 @@ type workerIsolation struct {
 	// Reply modes advertised in the last claim.
 	replyJobs, projectReplies bool
 	ticketSteps               bool
+	noPublish                 bool
 	handIn                    bool
 	// offer is what the Worker could run when it last asked. It is nil until it asks.
 	offer *workerOffer
@@ -967,10 +968,26 @@ func (h *Handler) noteResearchOffered(project string) bool {
 	return false
 }
 
+func (h *Handler) noPublishWait(agent string) string {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	for id, w := range h.harness.isolation {
+		if w.noPublish && h.workerThereLocked(id) && w.offer != nil && (agent == "" || slices.Contains(w.offer.agents, agent)) {
+			return ""
+		}
+	}
+	return "Waiting for a computer that can work without publishing."
+}
+
 // waitingRun adds placeWait to what waitingFor said about a run.
 func (h *Handler) waitingRun(job restjobs.Snapshot, waiting string) string {
 	if waiting != "" || job.Status != restjobs.StatusQueued || job.CancellationRequested {
 		return waiting
+	}
+	if job.Request.NoPublish {
+		if reason := h.noPublishWait(job.Request.Agent); reason != "" {
+			return reason
+		}
 	}
 	return h.placeWait(job.ID, job.Request.Agent, job.Request.Repository, func() (restjobs.Snapshot, error) { return job, nil })
 }

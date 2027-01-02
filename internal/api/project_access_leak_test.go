@@ -699,6 +699,7 @@ var leakExamples = map[string][]leakCall{
 	"POST /v1/worker/harness":                            {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST " + folderSyncPath:                             {{body: `{"worker_id":"mine","boot_id":"mine","projects":[{"name":"{notebook}","state":"ready"}]}`}},
 	"POST " + notebookSyncPath:                           {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
+	"POST /v1/worker/attempts/{attempt}/checkout":        {{path: "/v1/worker/attempts/{job}/checkout"}},
 	"POST /v1/worker/attempts/{attempt}/heartbeat":       {{path: "/v1/worker/attempts/{job}/heartbeat"}},
 	"POST /v1/worker/attempts/{attempt}/provider-intent": {{path: "/v1/worker/attempts/{job}/provider-intent"}},
 	// TestPostgresWorkerNotes reads these two with a live attempt, also after access is lost.

@@ -128,6 +128,24 @@ func wantKeyWorks(t *testing.T, h http.Handler, key string, want bool, when stri
 	}
 }
 
+// The job's attempt identity is not a connected-agent key. Only a separate
+// credential supplied by the person can start work through MCP.
+func TestAttemptCannotStartWorkThroughMCP(t *testing.T) {
+	onDurableStores(t, "SQLite", func(t *testing.T, database sessionDatabase) {
+		c := agentController(t, database)
+		for tool, args := range map[string]string{
+			"create_ticket":     `{"folder":"widget","text":"Make a plan","start_agent":"pi"}`,
+			"update_ticket":     `{"id":"ticket","agent":"pi"}`,
+			"comment_on_ticket": `{"id":"ticket","text":"@pi Go","start":true}`,
+		} {
+			r := mcpRequest(strings.Repeat("a", 64), `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+args+`}}`)
+			if w := ask(c, r); w.Code != http.StatusUnauthorized {
+				t.Errorf("%s: got %d", tool, w.Code)
+			}
+		}
+	})
+}
+
 func TestSQLiteConnectedAgent(t *testing.T) { onDurableStores(t, "SQLite", testConnectedAgent) }
 func TestPostgresConnectedAgent(t *testing.T) {
 	onDurableStores(t, "Postgres", testConnectedAgent)

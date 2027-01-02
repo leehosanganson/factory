@@ -161,6 +161,7 @@ type remoteWorkerJob struct {
 			Title            string `json:"title"`
 		} `json:"issue_provenance,omitempty"`
 		Reply       bool     `json:"reply,omitempty"`
+		NoPublish   bool     `json:"no_publish,omitempty"`
 		Sources     []string `json:"sources,omitempty"`
 		WebResearch bool     `json:"web_research,omitempty"`
 	} `json:"request"`
@@ -362,6 +363,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Agent-Sessions", "1")
 	}
 	if path == "/v1/worker/claims" {
+		req.Header.Set("Factory-No-Publish", "1")
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Return-Files", "1")
 		req.Header.Set("Factory-Criteria", "2")
@@ -717,6 +719,9 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if p := claim.Publication; p != nil && *p != p.Destination() && (!p.ValidContinuation() || claim.Job.ThreadID == "" || claim.Job.ThreadPosition < 2) {
 		return nil, errors.New("invalid pull request continuation")
 	}
+	if claim.Job.Request.NoPublish && (claim.Publication != nil || claim.Review != nil || claim.Job.Request.Reply || claim.WorkingNotes) {
+		return nil, errors.New("invalid non-publishing claim")
+	}
 	if claim.Job.Request.Reply && claim.Publication != nil && claim.Publication.Provider != "" {
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
@@ -724,7 +729,11 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || !start.PriorWork && *claim.Review != (restjobs.StepReview{})) {
 		return nil, errors.New("invalid read-only check")
 	}
-	if (claim.Job.Request.Reply || claim.Review != nil) && claim.GitHubProject != nil {
+	if p := claim.GitHubProject; claim.Job.Request.NoPublish && p != nil {
+		if !c.githubProjects || p.Token != "" || p.Alias != claim.Job.Request.Repository || !remoteProjectAliasPattern.MatchString(p.Alias) || !restprovider.ValidRepository(p.Repository) || !validRemoteProjectBranch(p.BaseBranch) {
+			return nil, errors.New("invalid read-only project")
+		}
+	} else if (claim.Job.Request.Reply || claim.Review != nil) && claim.GitHubProject != nil {
 		// A reply reads the project with the claim's token and publishes nothing.
 		if !c.githubProjects || !validRemoteWorkerGitHubProject(*claim.GitHubProject) || claim.GitHubProject.Alias != claim.Job.Request.Repository {
 			return nil, errors.New("remote Worker project claim is invalid; attempt requires operator inspection")
@@ -1560,13 +1569,33 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	// Native continuations get their source from the review, not the base branch.
-	if !claim.WorkingNotes && (claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter)) {
+	if project != nil && claim.Job.Request.NoPublish {
+		dir, err := os.MkdirTemp("", "factory-read-")
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
+		}
+		defer os.RemoveAll(dir)
+		root = filepath.Join(dir, "project")
+		timeout, _ := time.ParseDuration(config.Limits.JobTimeout)
+		checkout, stop := context.WithTimeout(jobCtx, timeout)
+		err = client.cloneForReading(checkout, claim, root)
+		stop()
+		if err != nil {
+			failure := restjobs.FailureWorkspace
+			if errors.Is(err, context.DeadlineExceeded) {
+				failure = restjobs.FailureCheckoutTimeout
+			}
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, failure)
+		}
+	} else if !claim.WorkingNotes && (claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter)) {
 		if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
 	}
 	publisher := client.publisher
-	if project != nil {
+	if claim.Job.Request.NoPublish {
+		publisher = nil
+	} else if project != nil {
 		publisher = projectPublisher(*project)
 	} else if claim.bringsProject() {
 		// A link project's result is a download, and a folder project's is stored in the project itself.

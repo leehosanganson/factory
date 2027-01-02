@@ -12,12 +12,14 @@ type HandInPlan struct {
 	Results     []string
 	AddList     func(*VerificationEvidence, []string)
 	Assignments []HandInAssignment
+	Notebook    bool
 }
 
 type HandInAssignment struct {
 	Position                         int
 	ThreadID, Repository, Actor, Via string
 	SourceThreadID                   string
+	noPublish                        bool
 	Operator, New                    bool
 	Agent, Owner, Name, Comment      string
 	Link, File                       string
@@ -28,7 +30,7 @@ func (s *PostgresStore) FinishHandInAttempt(a AttemptHandle, evidence Verificati
 }
 
 // The finish owns the Job lock. A retry sees its receipt instead of admitting another run.
-func (s *PostgresStore) assignHandInTx(ctx context.Context, tx *sql.Tx, job string, plan *HandInPlan) error {
+func (s *PostgresStore) assignHandInTx(ctx context.Context, tx *sql.Tx, job string, noPublish bool, plan *HandInPlan) error {
 	if len(plan.Assignments) == 0 {
 		return nil
 	}
@@ -42,6 +44,7 @@ func (s *PostgresStore) assignHandInTx(ctx context.Context, tx *sql.Tx, job stri
 		if !seen[a.ThreadID] {
 			seen[a.ThreadID] = true
 			var err error
+			a.noPublish = noPublish && !plan.Notebook
 			reason, err = s.giveTicketTx(ctx, tx, a, steps)
 			if err != nil {
 				return err
@@ -88,7 +91,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	switch {
 	case t.CompletedAt != nil:
 		return "the ticket is complete", nil
-	case current.activeStep() != "":
+	case current.activeStep() != "" || a.noPublish && a.Agent != "" && len(current.Steps) > 0:
 		return "only a person can change ticket steps", nil
 	case t.Status == ThreadStatusNeedsAnswer:
 		return "the ticket waits for an answer", nil
@@ -108,6 +111,8 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		if !ok {
 			return "the ticket cannot start now", nil
 		}
+		// Hand-ins can only target the source project. Carry the locked job's choice, not the target's history.
+		request.NoPublish = a.noPublish
 		var starter string
 		if a.SourceThreadID != "" {
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,'') FROM factory_threads WHERE id=$1`, a.SourceThreadID).Scan(&starter); err != nil {

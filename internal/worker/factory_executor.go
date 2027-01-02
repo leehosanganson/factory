@@ -224,7 +224,7 @@ func newLocalJobManager(config restserver.Config, server bool) (restjobs.Store, 
 // Complete runs only after Coordinator persists a provider outcome. Attempt
 // workspaces remain retained until cleanup can prove their processes stopped.
 func (e *FactoryExecutor) Complete(ctx context.Context, job restjobs.Snapshot, attempt restjobs.AttemptHandle, result ExecutionResult) error {
-	if ctx == nil || ctx.Err() != nil || job.ID == "" || result.ProviderOutcomeRequired != (e.provider != nil && !result.answerOnly) {
+	if ctx == nil || ctx.Err() != nil || job.ID == "" || result.ProviderOutcomeRequired != (e.provider != nil && !job.Request.NoPublish && !result.answerOnly) {
 		return errExecutionFailed
 	}
 	if result.ProviderOutcomeRequired && (result.ProviderOutcome == nil || job.Provider == nil) {
@@ -314,7 +314,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			result.Err = errExecutionFailed
 		}
 	}()
-	result.ProviderOutcomeRequired = e.provider != nil
+	result.ProviderOutcomeRequired = e.provider != nil && !job.Request.NoPublish
 	if ctx == nil || (e.provider != nil || e.recordVerificationEvidence != nil || e.recordProviderAttempt != nil || e.markProviderAttemptUncertain != nil) && !validExecutorAttempt(attempt, job.ID) {
 		result.Err = errExecutionFailed
 		return result
@@ -507,7 +507,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			return result
 		}
 	}
-	if e.provider != nil {
+	if result.ProviderOutcomeRequired {
 		failure = restjobs.FailurePublish
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, NoChecksReason: noChecksReason}
 		change.SetRequirements(restjobs.PublicationCriteria(claimPrompt), nil)
@@ -582,7 +582,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			return result
 		}
 		result.ProviderOutcome = &restjobs.ProviderOutcome{Provider: published.Provider, Repository: published.Repository, Number: published.Number, URL: published.URL, Branch: published.Branch, Commit: published.Commit, State: published.State}
-	} else if evidence.Reply != "" && e.changedFiles != nil {
+	} else if (job.Request.NoPublish || evidence.Reply != "") && e.changedFiles != nil {
 		// The ticket says "No files were changed" beside an answer without a list.
 		if evidence.Changes, evidence.ChangesTruncated = e.changedFiles(jobCtx, workspace.WorktreePath); len(evidence.Changes) > 0 && e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
 			result.Err = errExecutionFailed

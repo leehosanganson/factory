@@ -310,15 +310,19 @@ func (v *ShownAssignment) matchesOwnerChange(s ThreadSnapshot) bool {
 }
 
 type AssignmentChange struct {
-	Shown    *ShownAssignment
-	Owner    *OwnerChoice
-	Restore  bool
-	checker  string
-	feedback string
+	NoPublish bool `json:",omitempty"`
+	Shown     *ShownAssignment
+	Owner     *OwnerChoice
+	Restore   bool
+	checker   string
+	feedback  string
 }
 
 func (c AssignmentChange) identity(agent string, start bool) string {
 	key := assignmentIdentity(agent, start)
+	if c.NoPublish {
+		key += "/no-publish"
+	}
 	if c.checker != "" {
 		key += "/check/" + c.checker
 		if c.feedback != "" {
@@ -401,6 +405,10 @@ func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operat
 	request, canStart := assignmentRequest(current, agent)
 	deferStart := agent != "" && start && m.blocked(thread)
 	run := canStart && start && !repeatsAssignment(current, key, agent)
+	if change.NoPublish && (!run || deferStart) {
+		return AgentAssignment{}, ErrInvalidTransition
+	}
+	request.NoPublish = change.NoPublish
 	issueVersion := change.Shown.review()
 	var pending *PendingStart
 	if current.Thread.GitHub != nil && agent != "" && start && len(issueVersion) == 1 {
@@ -450,7 +458,7 @@ func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operat
 }
 
 func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request, key ...string) (Snapshot, error) {
-	if err := m.checkMemberStartLocked(thread); err != nil {
+	if err := m.checkMemberStartLocked(thread, request.NoPublish); err != nil {
 		return Snapshot{}, err
 	}
 	jobID, err := newJobID()
