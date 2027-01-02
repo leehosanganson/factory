@@ -1,71 +1,54 @@
-# The architecture we want
+# Target architecture: stateless server and Workers
 
-**You can throw away the server or a Worker at any time, start a new one, and lose nothing but the run that is going on.** This page shows the goal, not what works today. The table of issues below says what is missing.
+Status: partly built (Worker catalog/contract, Docker/host sandboxes, and file-store downloads exist; DB notes creation/migration, DB accounts/settings, cross-Worker continuation, universal sandboxes, the Worker choices of #1265, and built-in offsite backup remain). Last checked: 2 January 2027.
+
+Goal, not today's behavior: delete and recreate the Controller or any Worker at any time, losing at most the currently running attempt. See [storage design](storage-design.md) for data persistence details.
 
 ![People and their own AI tools use the Factory server. Workers ask the server for work and ask AI services for a model. The server and Workers keep nothing. The database, the file storage and the code host keep everything, and a backup of the database and files is made every night in another place.](architecture/architecture.svg)
 
-Dashed parts keep nothing. The blue part keeps everything. A number is the GitHub issue that gets us there.
+Dashed components are stateless; blue components hold durable state; numbers link to GitHub issues.
 
-## Rules
+## Architectural rules
 
-1. **Everything that matters has one of three homes:** the database, the file storage or the code host. Nothing is only on the disk of the server or a Worker.
-2. **Only the server speaks to the database and the file storage.** A Worker needs the server's address and one secret.
-3. **A Worker always calls the server,** never the other way round. So a Worker at home or behind a firewall needs no open port.
-4. **Every run gets a copy and a sandbox of its own.** The copy is deleted when its result is saved.
-5. **The owner gives the secrets at each start:** the database address, the key that seals saved secrets, and the sign-ins of the agents. Factory never copies a sign-in from a Worker.
-6. **There is one server at a time.** It owns the open pages. A new one takes over after a short break.
+1. **Three durable homes only:** database, file store, or code host. No durable state lives solely on Controller or Worker local disks.
+2. **Controller-only storage access.** Only the Controller talks to the database and file store; a Worker needs only the Controller address and its Worker secret/key.
+3. **Outbound Worker connections.** Workers always initiate connections to the Controller so home/firewalled Workers need no inbound port.
+4. **Isolated ephemeral runs.** Every attempt uses its own workspace copy and sandbox, deleted once its result is persisted.
+5. **Runtime-supplied secrets.** The operator injects the database DSN, secret-encryption key, and agent credentials at startup. Factory never copies agent logins off a Worker.
+6. **Single active Controller.** One Controller owns open live-editing sessions at a time; a replacement takes over after a brief interruption.
 
-## Ways to deploy it
-
-The parts are always the same. Only their place differs.
+## Deployment topologies
 
 ![Three setups. One computer: server, Worker, database and a folder for files together. Workers on other computers: the server in one place, Workers on Linux or a Mac. Kubernetes: Pods without a volume, a database in the cluster or rented, and S3.](architecture/deployments.svg)
 
-| | One computer, Docker Compose | One computer, NixOS | Kubernetes |
-| --- | --- | --- | --- |
-| Choose it when | You want to start fast on Linux | You already manage computers with Nix | You already have a cluster |
-| Server | Container | Service | Pod |
-| Database | Container on that computer | Service on that computer | In the cluster, or your own PostgreSQL |
-| File storage | Folder, or S3 | Folder, or S3 | S3; a volume for a small setup |
-| Secrets | Private files on that computer | Private files outside the Nix store | Kubernetes Secrets |
-| Safe when the server's computer breaks | Only with a backup in another place | Only with a backup in another place | Yes, when the database and S3 do not depend on that node. A backup is still needed |
-
-In each of these, Workers can also run on other computers. A Worker does not have to run all day: work waits until one can take it.
-
-| Worker on | How |
-| --- | --- |
-| Linux | With Nix as a service. With Docker once [#982](https://github.com/leehosanganson/factory/issues/982) is done |
-| Mac | With Nix as a service |
-| Kubernetes | As a Pod |
-| Anything else | Your own Worker that meets the same description ([#1265](https://github.com/leehosanganson/factory/issues/1265)) |
-
-One computer cannot reach the whole goal, because its storage breaks with it. There you can throw away the programs, but not the disk.
-
-### Where each way stands today
-
-This is what each guide sets up by default.
-
-| | Docker Compose | NixOS | Kubernetes |
+| Dimension | Docker Compose (one host) | NixOS (one host) | Kubernetes |
 | --- | --- | --- | --- |
 | Guide | [Docker Compose](../features/docker-compose.md) | [NixOS](../guides/nixos-server.md) | [Kubernetes](../features/kubernetes.md) |
-| Sandbox for each run | Yes, a container | Only when turned on | No |
-| Accounts and settings | On the server's disk | On the server's disk | On the server's volume |
-| Notes | In folders on a Worker. Notes kept in PostgreSQL need no Worker, but moving there is not finished | The same | The same, on the Worker's volume |
-| Unfinished work | On a Worker | On a Worker | On the volume of a Worker in the cluster, or on the other computer |
-| Backup | By hand, with Factory stopped. The setup from the source code has a command for it | By hand, with Factory stopped | By hand, with Factory stopped |
+| Runtime | Container | Systemd service | Pod |
+| Database | Local container | Local service | In-cluster or external PostgreSQL |
+| File store | Folder or S3 | Folder or S3 | S3 (or PVC for small installs) |
+| Secrets | Private host files | Private files outside Nix store | Kubernetes Secrets |
+| Default job sandbox today | Container (Docker) | Off unless enabled (bubblewrap) | None (shared Worker Pod) |
+| Accounts/settings today | Server disk | Server disk | Server PVC |
+| Notes today | Worker folder (DB notes incomplete) | Worker folder (DB notes incomplete) | Worker PVC (DB notes incomplete) |
+| Unfinished work today | Worker disk (work copy uploaded, not resumable elsewhere) | Same | Worker PVC/host disk |
+| Backup today | Manual offline (script in checkout stack) | Manual offline | Manual offline |
+| Survives losing the host, after the move | Only with offsite backup | Only with offsite backup | Yes if DB and S3 are off-node (backup still required) |
 
-## The way there
+Until the move is finished, every setup also depends on the local disks and volumes named in the "today" rows.
 
-In this order. Each issue has its own stories and checks. [#1270](https://github.com/leehosanganson/factory/issues/1270) keeps them together.
+Workers run on any topology (offline Workers simply pause work) via [supported Workers](../../workers/README.md) (`Standard` Docker, `Kubernetes`, `Linux` Nix/systemd, `Mac` Nix/launchd) or custom Workers implementing the [Worker contract](../../workers/CONTRACT.md). A single-host deployment can replace binaries/containers freely, not its local storage.
 
-| Issue | What it does |
+## Ordered work ([#1270](https://github.com/leehosanganson/factory/issues/1270))
+
+| Issue | Scope |
 | --- | --- |
-| [#981](https://github.com/leehosanganson/factory/issues/981) | Notes in the database, their pictures in the file storage |
-| [#1271](https://github.com/leehosanganson/factory/issues/1271) | Accounts and settings in the database |
-| [#1272](https://github.com/leehosanganson/factory/issues/1272) | Continue a ticket on any Worker |
-| [#1273](https://github.com/leehosanganson/factory/issues/1273) | The server and Workers without a disk of their own, with a test that deletes them |
-| [#1276](https://github.com/leehosanganson/factory/issues/1276) | A sandbox for every run in every setup |
-| [#1275](https://github.com/leehosanganson/factory/issues/1275) | One kind of separate Worker, without access to the database |
-| [#1274](https://github.com/leehosanganson/factory/issues/1274) | A backup every night in another place, for people without a backup routine of their own |
+| [#981](https://github.com/leehosanganson/factory/issues/981) | Store notes in the database and their pictures/uploads in the file store |
+| [#1271](https://github.com/leehosanganson/factory/issues/1271) | Move accounts and settings from server disk to the database |
+| [#1272](https://github.com/leehosanganson/factory/issues/1272) | Resume a ticket on any Worker from saved work copies |
+| [#1273](https://github.com/leehosanganson/factory/issues/1273) | Remove local disk requirements from Controller and Workers; add deletion test |
+| [#1276](https://github.com/leehosanganson/factory/issues/1276) | Enforce a per-run sandbox across every deployment setup |
+| [#1275](https://github.com/leehosanganson/factory/issues/1275) | Converge on one standalone HTTP Worker with no direct database access |
+| [#1274](https://github.com/leehosanganson/factory/issues/1274) | Add scheduled offsite backup for operators without an external backup pipeline |
 
-Beside these, [#1265](https://github.com/leehosanganson/factory/issues/1265) describes the Workers to choose from, and [#1263](https://github.com/leehosanganson/factory/issues/1263) makes setup one command. How notes and files are stored is in the [storage design](storage-design.md).
+Beside these, in any order: [#1265](https://github.com/leehosanganson/factory/issues/1265) describes the Workers to choose from, [#982](https://github.com/leehosanganson/factory/issues/982) adds a second computer with Docker, and [#1263](https://github.com/leehosanganson/factory/issues/1263) makes setup one command.

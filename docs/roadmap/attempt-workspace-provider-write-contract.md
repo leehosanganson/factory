@@ -1,84 +1,70 @@
 # Attempt workspace and provider-write contract
 
-## Status and current boundary
+Status: planned. Last checked: 2 January 2027.
 
-This proposal separates publishing from the Worker and isolates successive attempts. Today an [HTTP Worker](../features/rest-worker.md) can publish a checked change. The Controller records the intended commit before publication and checks the reported outcome. The [server recovery commands](../features/rest-server-operations.md) and the ticket’s publication check are distinct. Neither a lease nor a database transaction can stop a provider request already in flight.
+Target protocol separating external publishing from Workers and isolating per-generation workspaces. Today an [HTTP Worker](../features/rest-worker.md) publishes checked changes while the Controller records the intended commit and verifies the outcome ([server operations](../features/rest-server-operations.md)).
 
-## Safety objective
+## Safety objective and non-guarantees
 
-For a future independent worker design, each attempt generation must have attempt-private mutable storage and a trusted path for validated results. These are correctness and lifecycle requirements to prevent stale generations or jobs from mixing workspace state or publication artifacts; they do not contain hostile repository/model/harness behavior or establish security isolation. Only a trusted, serialized publisher may perform external writes. Do not start a competing publisher operation for the same job/branch while an earlier operation could still complete. A database lease, generation check immediately before an HTTP/Git request, worker cancellation, or read-only lookup that finds no result does not fence an already accepted or delayed provider request.
+Each attempt generation gets exclusive mutable storage and returns bounded candidate artifacts to a trusted integrator and serialized publisher. These are lifecycle/correctness invariants, **not** hostile-code containment or a Factory security-isolation guarantee; operators own repo/model/harness threat risk, and Factory does not claim exactly-once effects.
 
-If a write may still complete, keep that provider operation unresolved, block retries and competing writes for its identity, and retain the job, attempt evidence, and workspace/artifacts. The uncertainty ends only when authoritative provider state proves the exact operation's outcome and the original request can no longer produce a conflicting later effect, or an operator follows an explicitly reviewed provider-specific resolution procedure with equivalent evidence. A single instantaneous absence lookup is not such proof. If the provider has no idempotency/conditional fencing primitive and non-completion cannot be established, remain blocked for operator investigation; do not trade this safety invariant for availability. Do not claim exactly-once arbitrary workflow execution or provider effects.
+Neither a DB lease, a pre-request generation check, worker cancellation, nor a single read-only absence lookup fences an accepted or delayed provider write. Whenever a write may still complete, keep it unresolved, block retries and competing writes for its identity, and retain job, attempt evidence, and workspace/artifacts until authoritative provider evidence proves both outcome and request quiescence (or an operator completes a reviewed provider-specific resolution). Never trade this invariant for availability.
 
 ## Attempt-private workspace and source identity
 
-- Allocate a fresh, exclusive workspace/scratch namespace per `(job_id, generation)` under a trusted storage supervisor. Factory's protocol and file handling must prevent another generation from using that workspace through supported paths. A suspect/expired generation retains ownership of its storage; do not reuse or clean it, or make it writable by a replacement attempt, until stop proof and side-effect disposition are complete. This separation protects lifecycle and artifact correctness; it does not guarantee that hostile code is contained or cannot access authority available to the execution account.
-- Record immutable source identity before execution: configured repository identity/alias, canonical repository identity, base branch/ref, exact commit/tree object, submodule/LFS policy and resolved object IDs, and snapshot construction version. A retry/recovery must not silently use a newer checkout HEAD or mutable shared Git object/config state.
-- Construct an attempt-private source snapshot. Do not mix another job's data or treat mutable shared source state as the attempt's result. Define submodules, LFS/filters, symlinks, ignored/untracked files, and Git hooks so source identity and resulting artifacts can be validated. For the current source capture/check-out path, Git-tracked symlinks (tree mode `120000`) are preserved with their link-target text; source validation does not dereference those targets. This defines source-reproducibility semantics, not a security boundary: workload processes may follow links under their normal operating-system authority. A worktree, container, or separate directory is not a Factory security boundary.
-- Keep worker authentication, database authority, signing keys, and provider credentials in trusted supervisor/control-plane/publisher components; do not intentionally pass them to the harness, job environment, filesystem snapshot, inherited descriptors, logs, or task data. The worker can return only bounded candidate artifacts through an authenticated generation-scoped handoff. Credential custody reduces deliberate exposure but does not guarantee hostile code cannot access authority available to the execution account.
-- Apply configured job bounds to workspace, scratch, logs, and staging as appropriate. Treat accounting or post-run size checks as observations, not proof of host-enforced resource limits. Operator-configured bounded job policy remains authoritative; this contract does not require a selected host profile or guarantee resource containment.
+- Allocate exclusive workspace/scratch per `(job_id, generation)` under a trusted storage supervisor; never reuse, clean, or expose a suspect/expired generation's workspace until stop proof and side-effect disposition finish.
+- Record immutable source identity before execution: repo alias, canonical repo ID, base ref, exact commit/tree SHA, submodule/LFS policy and object IDs, and snapshot version. Retries must never advance to a newer checkout HEAD or shared mutable Git state.
+- Build an attempt-private snapshot with defined rules for submodules, LFS/filters, symlinks, untracked files, and Git hooks. Current capture preserves tracked symlinks (mode `120000`) as link text without dereferencing during validation (reproducibility only, not OS containment).
+- Never pass Worker auth, DB authority, signing keys, or provider credentials into harness inputs, env, FDs, snapshots, logs, or task data. Treat post-run size checks as observation, not proof of host-enforced limits.
 
-## Artifact handoff and trusted integration
+## Hostile artifact handoff and trusted integration
 
-Treat all worker-produced artifacts and metadata as hostile even after a worker reports success. Before use, a trusted integrator must:
+Treat all Worker artifacts and metadata as hostile even after exit 0. The trusted integrator must:
 
-- bind each artifact manifest to the authenticated job, generation, source base identity, and expected output contract;
-- enforce aggregate file count, path length, per-file and total byte limits, and allowed file types;
-- reject absolute paths, `..`, traversal after normalization, duplicate/case-colliding names where relevant, symlinks, hardlinks, device/FIFO/socket entries, unexpected ownership/mode/setuid bits, path races, and writes outside a fresh staging root;
-- copy through safe file-descriptor-relative/no-follow operations into an isolated staging directory, revalidate source identities during transfer, and never trust archive extraction paths or worker-provided filesystem ownership;
-- verify that only allowed repository paths changed relative to the recorded base, and that no `.git` metadata, credential/config files, generated control metadata, or unapproved binary/special content is applied;
-- reconstruct/validate the final diff and commit in a trusted integration context, independently capture the exact commit/tree and evidence, then hand only that immutable result to the publisher;
-- reject stale-generation artifacts even if the database payload is otherwise valid; stale artifacts cannot overwrite a newer generation's result or publication branch.
-
-A failed validation leaves the job unresolved/failed for operator inspection and preserves bounded evidence; it does not auto-sanitize and publish. Integration itself must be generation-bound and transactional with durable artifact references, or be safely repeatable before any provider operation begins.
+- Bind the manifest to authenticated job, generation, base source identity, and output contract; unconditionally reject stale generations.
+- Enforce file-count, path-length, per-file byte, total byte, and file-type caps.
+- Reject absolute paths, `..`, normalized traversal, duplicate/case-colliding names, symlinks, hardlinks, devices/FIFOs/sockets, unexpected ownership/mode/setuid bits, path races, and writes outside fresh staging.
+- Copy via FD-relative/no-follow operations without trusting archive paths or Worker ownership; verify only allowed paths changed and reject `.git` metadata, secrets/config, or unapproved binaries.
+- Reconstruct the final diff/commit in a trusted context and hand only that immutable result to the publisher. Validation failures leave the job failed/unresolved with bounded evidence; never auto-sanitize and publish.
+- Bind integration to the current generation. Commit it in one transaction with durable artifact references, or make it safely repeatable before any provider operation.
 
 ## Trusted serialized publisher boundary
 
-Workers never receive provider tokens, Git push credentials, provider API sessions, or direct provider-write network access. The publisher is a trusted service with one serialization authority per stable external identity, at minimum `(provider, repository, job_id/branch)` and, where writes can conflict, the shared remote branch/ref. It accepts only a durable operation record bound to job, generation, exact source/base and commit, target repository, branch, and operation kind. It checks current ownership before accepting a new operation, but that check is not itself external fencing; the serialization authority must remain held until the result is conclusively classified.
+Workers receive zero provider tokens, Git push credentials, or direct provider-write access. One serialization authority owns each external identity—at minimum `(provider, repository, job_id/branch)` and conflicting shared remote refs. It accepts only a durable operation record naming the job, generation, source, commit, repository, branch and operation kind. It checks current ownership first, which is not fencing by itself, and holds serialization until the outcome is conclusive.
 
-Persist the operation identity and intent **before** initiating any external write. Record state transitions with a durable linearization point:
+Persist operation identity and intent **before** any external write:
 
-1. `prepared`: immutable operation ID, generation, repo/ref, expected base/commit, and request digest persisted; no external request started.
-2. `in_flight_or_unknown`: durably recorded before handing control to the transport. From this point, crash, timeout, disconnect, process exit, lost response, or uncertain database commit means the request may have reached or may later complete at the provider.
-3. `confirmed_applied`: an exact provider result and identity are visible and validated. Visibility alone does **not** release serialization or prove that the original request is quiescent; persist the observed state, but keep the operation blocked until provider-specific evidence establishes that the original request can no longer produce a conflicting later effect. Only then may the operation be closed and a later write considered.
-4. `conclusively_not_applied`: only with provider-specific evidence that the operation cannot still apply (not merely an immediate read showing absence), durably record why it is safe to close the operation. Only after that may a new operation be considered.
-5. `blocked_unknown`: outcome or request quiescence remains uncertain; keep serialization lock/ownership logically reserved, prohibit competing write/retry and automated reassignment, and surface an operator-visible recovery case.
+| State | Linearization rule |
+| --- | --- |
+| `prepared` | Immutable op ID, generation, repo/ref, expected base/commit, and request digest persisted; no network call started. |
+| `in_flight_or_unknown` | Persisted before transport send. Any crash, timeout, disconnect, lost response, or ambiguous DB commit keeps outcome unknown. |
+| `confirmed_applied` | Exact provider state observed and verified. **Visibility alone never releases serialization or proves quiescence**; stay blocked until provider evidence proves no later conflicting effect. |
+| `conclusively_not_applied` | Entered only with documented provider-specific proof (conditional idempotency/fencing bound) ruling out delayed completion—never from one absence lookup. |
+| `blocked_unknown` | Outcome or quiescence uncertain; retain logical serialization lock, block retries/reassignment, surface operator recovery. |
 
-Database write/acknowledgement uncertainty at any transition is itself unresolved. Do not assume a failed commit rolled back. Recover against the authoritative database and provider using the same operation identity; if it cannot be established, stop further side effects and remain blocked. A publisher process restart must rediscover and reconcile unresolved operation records before it serves writes. A lease expiring cannot transfer a publisher lock while an old request may remain active or be accepted later.
+Ambiguous DB commits remain unresolved (never assume rollback). Publisher restart must reconcile unresolved records before serving writes; lease expiry never transfers an active publisher lock.
 
-## Provider state and retry rules
+## Provider retry, cancellation, cleanup, and restore rules
 
-- A push timeout/error may mean the branch update succeeded, is still in flight, or did not apply. Verify exact remote ref/commit using a read-only provider operation and the selected provider's consistency guarantees. If lookup says absent once, keep blocked until the provider contract or an operation-specific fence proves delayed completion is impossible. Never overwrite a ref based on a generation check performed only before the push.
-- A PR create/update timeout/error may mean the request succeeded or may still complete. Read-only lookup can confirm an exact matching PR by provider/repository, stable Factory operation/job identity, source branch/head commit, base ref, and state. An immediate lookup absence does not prove non-completion; do not POST/PATCH again or allow another generation to do so while the first may still complete.
-- A provider lookup outage, partial/paginated result, duplicate/mismatched identities, eventual-consistency window, or ambiguous provider response leaves the operation blocked. Do not interpret malformed/empty/unavailable lookup as not applied.
-- A read-only exact match confirms only that the desired state was visible at lookup time. It does **not** by itself prove the original request has completed, cannot still complete again, or is safe to supersede. Keep the operation blocked until provider-specific evidence establishes both the exact outcome and quiescence/no future conflicting effect. If the provider cannot supply that evidence for the operation, retain `blocked_unknown` and require operator recovery; do not unlock because the desired state is visible. Never report `succeeded` until provider outcome and job outcome are both durably recorded. If provider confirmation succeeds but database outcome commit is ambiguous, do read-only recovery; do not republish.
-- `conclusively_not_applied` requires a documented provider-specific bound/acknowledgement or conditional idempotency/fencing primitive that rules out a delayed effect, together with an exact operation identity. If GitHub/provider offers no such proof for the particular failure, keep it blocked and require operator action. Operator disposition must record evidence and risk; it cannot truthfully convert uncertainty into provider non-occurrence or claim exactly-once.
-- Branch deletion/retry is itself a provider write and must be serialized/fenced against prior push or PR operations. Do not use cleanup as a way to clear uncertainty.
+- **Push & PR timeouts/errors:** verify exact remote ref/commit or matching PR (repo, op/job ID, branch/head, base, state) read-only. Absence lookup, outage, partial pagination, or mismatch keeps `blocked_unknown`; never mark `succeeded` until both provider and DB outcomes are durable.
+- **Branch deletion/retry is a write:** serialize and fence like push/PR; never use cleanup to clear uncertainty.
+- **Cancellation & cleanup:** stops new stages via supervisor, never rolls back accepted writes. Cleanup requires [stop proof](worker-recovery-cancellation-contract.md), durable evidence preservation, and retention policy; never clean suspect workspaces.
+- **Backup & restore:** keep job/attempt generations, source identity, artifact manifests/objects, provider ops, and publisher locks consistent. Restores may roll back generations and never prove a write did not occur or an old process stopped; fence old authority and workers before recovery ([PostgreSQL ownership](postgresql-ownership-deployment-contract.md)).
 
-## Cancellation, cleanup, backup, and restore
+## Required deterministic tests and gates
 
-Cancellation stops new stages and asks the trusted supervisor to stop the attempt; it does not cancel or roll back an external request already accepted by the provider. A stopped workload with an unresolved provider operation remains blocked. Cleanup requires exact generation stop proof from #260, durable preservation of required artifacts/evidence and provider operation history, and a retention-policy decision. Never clean suspect workspaces or discard the only recovery data.
+Use independent control-plane, supervisor and publisher processes, a disposable DB, barriers, and a fake provider that can delay.
 
-Backups must preserve the consistency relationship among job/attempt generations, immutable source identity, artifact manifest/objects, provider operation identity/state, and publisher serialization state. Restoring only the SQL database or only workspace data is not a complete recovery set. A restore may roll back generations or omit acknowledged operation records; it does not prove the provider write did not occur or the old process stopped. Follow #258's current test-only, single-primary/no-restore-guarantee boundary: no experimental restore may start workers or permit writes until old authority/processes are fenced and state is operator-reconciled.
+1. Concurrent generations: isolated workspaces, stale artifacts rejected.
+2. Source identity drift is detected.
+3. Adversarial artifacts cause no external write or provider call.
+4. A crash at every state transition causes no blind second write.
+5. Delayed provider acceptance with an absent read stays locked.
+6. A visible match while the original request is pending does not unlock without quiescence proof.
+7. Mismatch, duplicate, pagination, outage and lost DB acknowledgement lead to read-only recovery only.
+8. An ownership race after the DB check is serialized at the publisher.
+9. Killing a Worker with active children or writes blocks cleanup until stop proof and disposition.
+10. A restore with mismatched DB, workspace or operations blocks claims and writes, with diagnostics free of secrets.
+11. Credential custody: no secret or raw response leaks.
 
-## Required deterministic tests before implementation gate
-
-Use independent control-plane, worker/supervisor, and publisher processes; a disposable database; barrier hooks; isolated temporary filesystems; and a fake provider that can accept an operation then delay its response or make it visible only after a controlled interval. These are future acceptance tests, not current evidence:
-
-1. Two generations attempt concurrent workspace creation/use for one job. Assert paths are distinct, old generation cannot write new workspace, and stale artifacts are rejected.
-2. Exercise source identity drift (checkout HEAD, branch, submodule/LFS objects, `.git` indirection/config) and assert execution is bound to the recorded immutable snapshot or refused.
-3. Attack artifact ingest with traversal, absolute paths, symlink/hardlink escape, special files, duplicate names, oversized files/manifests, ownership/mode tricks, path races, stale generation, and `.git`/secret injection. Assert no outside write and no provider call.
-4. Crash before operation persistence, after `prepared`, after `in_flight_or_unknown` but before transport, during request, after provider acceptance but before response, after response before DB confirmation, and after confirmation before job success. Assert durable classification and no blind second write.
-5. Fake provider accepts a push/create/update, delays completion beyond client timeout, and reports no result on immediate read-only lookup. Assert no second request, branch deletion, new generation publication, or lock release occurs while unresolved; only controlled conclusive resolution unlocks it.
-6. Fake provider makes the exact desired state visible while the original request is still pending and later completes that request. Assert visible match alone does not release serialization, permit another write, or mark the operation fully resolved; only provider-specific quiescence evidence may do so.
-7. Test exact matching observation, mismatched commit/base/repo/job marker, duplicate PRs, incomplete pagination, unavailable provider, eventual visibility, and observed provider success with lost database acknowledgement. Assert read-only recovery only and no duplicate write.
-7. Race generation ownership change after the last database check but before provider request; assert serialization gate prevents the old operation from overlapping a new one, while acknowledging the generation check is not provider-side fencing.
-8. Cancel/kill the worker with child processes and provider request active; assert the attempt workspace remains distinct from other generations and retained, and no terminal success/cancel or cleanup is recorded without both stop proof and side-effect disposition. This verifies lifecycle/data-integrity behavior, not containment of hostile code.
-9. Restore deliberately mismatched database/workspace/provider-operation snapshots. Assert readiness/claims/writes remain blocked and operator diagnostics identify the mismatch without secrets or paths.
-10. Verify credentials are not intentionally passed through defined harness inputs, environment, descriptors, mounts, logs, or task data, and that operation logs/history redact credentials and raw provider responses. These checks establish only the designed custody/data-flow behavior; they do not prove hostile code cannot access authority available to its execution account or establish network isolation.
-
-CI protocol tests do not establish the provider's live consistency/fencing guarantees, host filesystem/kernel isolation or containment, production backup/restore, or exact-once effects. Factory makes no sandbox or security-isolation guarantee, and no host profile is required to satisfy this contract. Users/operators own repository and model/harness threat risk. Validate provider behavior separately before making provider-specific support claims.
-
-## Dependencies and gates
-
-Require [individual Worker identity](worker-identity-credential-contract.md), [proof of stop](worker-recovery-cancellation-contract.md) and evidence beyond the [ownership fixture](postgresql-ownership-deployment-contract.md). Separate user attribution from Worker and publisher authority. Kubernetes placement does not fence provider writes.
+Dependencies: [Worker identity](worker-identity-credential-contract.md), [Worker recovery](worker-recovery-cancellation-contract.md), and production validation beyond [PostgreSQL ownership](postgresql-ownership-deployment-contract.md). Validate live provider fencing separately; Kubernetes placement does not fence provider writes.
