@@ -1214,7 +1214,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 			return
 		}
 		var plan restjobs.HandInPlan
-		if err := h.takeHandIn(r.Context(), records, attempt, *request.HandIn, &plan); err != nil {
+		if err := h.takeHandIn(r.Context(), records, attempt, *request.HandIn, &evidence, &plan); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
