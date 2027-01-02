@@ -116,15 +116,6 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [GitHub issue poller](reference/issue-poller.md): the same without a webhook.
 - [Intake ownership](reference/intake-owner.md): one owner per repository and label.
 
-Local commands, without a server:
-
-- [Run a task with Pi](guides/primary-workflow.md): from setup to pull request.
-- [`factory implement`](reference/implementation.md): stages, options and recovery.
-- [`factory tidy`](reference/tidy.md): review and fix a whole repository.
-- [`factory monitor`](reference/monitor.md): follow an open pull request.
-- [`factory job`](reference/jobs.md): detached jobs.
-- [`factory work`](reference/work.md): record requests made from issues.
-
 ## Develop
 
 - [Contributing](../CONTRIBUTING.md): rules for features, issues, tests, documentation and pull requests.
