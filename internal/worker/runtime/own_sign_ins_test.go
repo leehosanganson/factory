@@ -551,6 +551,55 @@ func TestCutTextBesideAWholeSecret(t *testing.T) {
 	}
 }
 
+func TestDownloadNamesWhatItLeavesOut(t *testing.T) {
+	const known = "made-up-sign-in"
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	for _, unfinished := range []bool{false, true} {
+		root, git := newDownloadTestRepo(t)
+		mustWrite(t, filepath.Join(root, ".env"), "of another run", 0o600)
+		git("add", "-A")
+		base := strings.TrimSpace(git("rev-parse", "HEAD"))
+		mustWrite(t, filepath.Join(root, "keep.txt"), "changed", 0o600)
+		git("rm", "-qf", "--cached", ".env")
+		for _, name := range []string{"a-" + known + ".txt", "b-" + token + ".txt", "c\nline.txt"} {
+			mustWrite(t, filepath.Join(root, name), known, 0o600)
+		}
+		for n := range 20 {
+			mustWrite(t, filepath.Join(root, fmt.Sprintf("login-%02d.txt", n)), known, 0o600)
+		}
+		info := copyInfo{Base: base, Unfinished: unfinished}
+		data, err := buildDownload(secretscan.WithKnown(t.Context(), []string{known}), root, "update", &info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := readDownloadZip(t, data)["READ-ME.txt"]
+		for _, want := range []string{"   - a-[redacted].txt\n", "   - a file with a name that cannot be shown\n   - a file with a name that cannot be shown\n", "   - login-15.txt\n", fmt.Sprintf("\n   and %d more\n", info.LeftOut-20)} {
+			if !strings.Contains(got, want) {
+				t.Errorf("unfinished %t: %q is missing in %s", unfinished, want, got)
+			}
+		}
+		if strings.Contains(got, known) || strings.Contains(got, token) || strings.Contains(got, "login-17") || strings.Contains(got, "line.txt") {
+			t.Errorf("unfinished %t: %s", unfinished, got)
+		}
+	}
+	// A name from an earlier commit can belong to a run that this person may not open.
+	root, git := newDownloadTestRepo(t)
+	base := strings.TrimSpace(git("rev-parse", "HEAD"))
+	mustWrite(t, filepath.Join(root, "private/.env"), "x", 0o600)
+	git("add", "-A")
+	git("commit", "-qm", "one")
+	git("rm", "-qrf", "private")
+	git("commit", "-qm", "two")
+	info := copyInfo{Base: base, Commit: strings.TrimSpace(git("rev-parse", "HEAD"))}
+	data, err := buildDownload(t.Context(), root, "update", &info)
+	if err != nil || info.LeftOut != 1 {
+		t.Fatal(info.LeftOut, err)
+	}
+	if got := readDownloadZip(t, data)["READ-ME.txt"]; !strings.Contains(got, "Some files are not in this copy") || strings.Contains(got, "private") {
+		t.Errorf("names a file of an earlier commit: %s", got)
+	}
+}
+
 func TestHandedInNoteKeepsAnotherToken(t *testing.T) {
 	p := newReplyProject(t)
 	testHome(t)

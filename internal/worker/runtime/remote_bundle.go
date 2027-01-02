@@ -18,6 +18,7 @@ type copyInfo struct {
 	Base, Commit string
 	Unfinished   bool
 	LeftOut      int
+	leftOutNames []string // only names from this change, at most maxLeftOutNames
 	TooLarge     bool
 }
 
@@ -99,12 +100,16 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 			}
 		}
 		excluded[name] = true
+		if len(info.leftOutNames) < maxLeftOutNames {
+			info.leftOutNames = append(info.leftOutNames, leftOutName(ctx, name))
+		}
 		if _, err = git("--literal-pathspecs", "restore", "--staged", "--source="+base, "--", name); err != nil {
 			return err
 		}
 	}
 	if info.Commit != "" {
-		// Try again sends the original commits, so also count a secret that a later commit deleted.
+		// Try again sends the original commits, so also count a secret that a later commit deleted. Do not name it: the
+		// work can be of a run that this person may not open.
 		history, err := git("log", "--format=", "--full-history", "--root", "-m", "--no-renames", "--name-only", "-z", info.Commit, "^"+base)
 		if err != nil {
 			return err
@@ -132,6 +137,36 @@ func filterDownload(ctx context.Context, worktree string, env []string, base str
 	}
 	_, err = git("update-ref", "refs/heads/factory-change", strings.TrimSpace(commit))
 	return err
+}
+
+const maxLeftOutNames = 20
+
+// leftOutName is name for the README, without a secret in it.
+func leftOutName(ctx context.Context, name string) string {
+	var secrets []knownSecret
+	for _, known := range secretscan.Known(ctx) {
+		secrets = append(secrets, knownSecret{known, len(known)})
+	}
+	name = hideSecrets(name, secrets)
+	if !remoteDownloadValidPath(name) || !secretscan.Scan(ctx, []secretscan.Piece{{Path: "File name", Text: name}}).Clean() {
+		return "a file with a name that cannot be shown"
+	}
+	return name
+}
+
+// leftOutNote says which files are missing. It names as many as it can.
+func (info *copyInfo) leftOutNote() string {
+	if info.LeftOut == 0 {
+		return ""
+	}
+	if len(info.leftOutNames) == 0 {
+		return "\nSome files are not in this copy, because they can hold secrets.\n"
+	}
+	note := "\nNot in this copy, because they can hold secrets:\n   - " + strings.Join(info.leftOutNames, "\n   - ") + "\n"
+	if more := info.LeftOut - len(info.leftOutNames); more > 0 {
+		note += "   and " + strconv.Itoa(more) + " more\n"
+	}
+	return note
 }
 
 // knownBlobs are the blobs in the output of git diff --raw -z, old and new, that hold a known text.

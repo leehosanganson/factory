@@ -73,7 +73,7 @@ The Worker looks for secrets in everything that it is about to send, with the ru
 
 When a run or its publication fails, or it is stopped or times out, the Worker uploads a ZIP of the unfinished change, at most 8 MiB, within 30 seconds. Not for folder projects and notebooks. The Controller deletes it `work_copy_days` after the ticket is closed: 1–365, default 7.
 
-The ZIP leaves out files and lines that look like secrets, and says so. It can still hold secrets that were there before. **Try again sends the original commits, with what the ZIP left out.** To take the change into your own clone, which must have the base commit that the README of the ZIP names:
+The ZIP leaves out files and lines that look like secrets, and its README names up to 20 of those files. It can still hold secrets that were there before. **Try again sends the original commits, with what the ZIP left out.** To take the change into your own clone, which must have the base commit that the README of the ZIP names:
 
 ```sh
 git fetch change.bundle factory-change
