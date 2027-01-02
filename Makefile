@@ -610,8 +610,23 @@ STATICCHECK_VERSION ?= v0.8.2
 lint:
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
-CODE_MAP := nix --extra-experimental-features 'nix-command flakes' run .\#graphify --
-.PHONY: code-map code-users
+CODE_MAP_FLAKE := .
+CODE_MAP := nix --extra-experimental-features 'nix-command flakes' run '$(CODE_MAP_FLAKE)\#graphify' --
+.PHONY: code-map code-users test-code-map
+test-code-map:
+	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	cp Makefile "$$dir"; \
+	root=$$PWD; \
+	cd "$$dir"; \
+	printf 'package example\nfunc target() {}\nfunc first() { target() }\n' > example.go; \
+	$(MAKE) CODE_MAP_FLAKE="$$root" code-users NAME=target > result; \
+	grep -F 'first()' result; \
+	echo 'func second() { target() }' >> example.go; \
+	$(MAKE) CODE_MAP_FLAKE="$$root" code-users NAME=target > cached; \
+	grep -F 'first()' cached; if grep -F 'second()' cached; then exit 1; fi; \
+	$(MAKE) CODE_MAP_FLAKE="$$root" code-map; \
+	$(MAKE) CODE_MAP_FLAKE="$$root" code-users NAME=target | grep -F 'second()'
+
 code-map:
 	$(CODE_MAP) update .
 code-users:
