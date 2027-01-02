@@ -86,7 +86,7 @@ func TestTicketTasksOverHTTP(t *testing.T) {
 	} {
 		assertError(t, w.ask(bobHere, "POST", base, body), 400, code)
 	}
-	if res := w.ask(bobHere, "POST", base, `{"text":"A","person":"automatic"}`); res.Code != 400 || !strings.Contains(res.Body.String(), "An agent cannot do a task yet") {
+	if res := w.ask(bobHere, "POST", base, `{"text":"A","person":"automatic"}`); res.Code != 400 || !strings.Contains(res.Body.String(), "Use agent instead of person") {
 		t.Fatal(res.Code, res.Body)
 	}
 	for _, missing := range []struct {
@@ -153,7 +153,7 @@ func TestTicketTaskLimit(t *testing.T) {
 func TestConnectedAgentAddsTasks(t *testing.T) {
 	w := newListWorld(t)
 	base := "/v1/threads/" + w.todo("bob", "widget", "Paint the shed") + "/tasks"
-	if r := w.asAgent(bobHere, "POST", base, `{"text":"Sand","person":"automatic"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "An agent cannot do a task yet") {
+	if r := w.asAgent(bobHere, "POST", base, `{"text":"Sand","person":"automatic"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "Use agent instead of person") {
 		t.Fatalf("agent task: %d %s", r.Code, r.Body)
 	}
 	added := readTasks(t, w.asAgent(bobHere, "POST", base, `{"text":"Sand"}`), 201)
@@ -473,4 +473,48 @@ func TestKeptPagesLeaveTicketOpenForTasks(t *testing.T) {
 	}
 	b.must(alice, kept, "keep", "", 200)
 	b.expect(restjobs.ThreadStateReview, "")
+}
+
+func TestPostgresTaskActions(t *testing.T) {
+	s, _ := newPostgresAPIDatabase(t, 2, restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
+	h := newPostgresRemoteWorkerHandler(t, s)
+	h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}}
+	h.harness.agents = map[string]*agentHarness{"builder": {}}
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", restjobs.Ticket{Task: "Build", Repository: "widget", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/threads/" + ticket.Thread.ID + "/tasks"
+	post := func(action, body, key string, status int) ticketTasks {
+		t.Helper()
+		req := httptest.NewRequest("POST", path+action, strings.NewReader(body))
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("If-Match", `"1"`)
+		res := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(res, req, alice)
+		return readTasks(t, res, status)
+	}
+	added := post("", `{"text":"Build it","agent":"builder"}`, "add", 201)
+	post("/start", "", "start", 200)
+	if !post("/start", "", "start", 200).Replayed {
+		t.Fatal("start not replayed")
+	}
+	tasks := readTasks(t, teammateGet(t, h, path, alice), 200).Tasks
+	if len(tasks) != 1 || len(tasks[0].Runs) != 1 || tasks[0].Runs[0].WaitReason != "needs_task_worker" {
+		t.Fatalf("waiting: %+v", tasks)
+	}
+	claim, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "one", "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketTasks: true}, true, []string{"builder"}, []restjobs.HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{}); err != nil {
+		t.Fatal(err)
+	}
+	retry := "/" + added.TaskID + "/retry"
+	post(retry, "", "retry", 200)
+	if !post(retry, "", "retry", 200).Replayed {
+		t.Fatal("retry not replayed")
+	}
+	post("/stop", "", "stop", 200)
 }

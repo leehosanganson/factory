@@ -44,6 +44,7 @@ const (
 // TicketTask is one piece of work of a ticket. Lists of them are in the order the people chose.
 type TicketTask struct {
 	ID, Text, Person, Agent string
+	WaitReason              string
 	State                   string
 	// Result and the finisher stay when a finished task is opened again, until somebody finishes or skips it anew.
 	Result                     string

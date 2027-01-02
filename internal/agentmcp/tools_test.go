@@ -253,6 +253,11 @@ func TestPairTasks(t *testing.T) {
 	api.want("list_tasks", `{"id":"t1"}`, pair)
 }
 
+func TestTaskActions(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads/t1/tasks/start", 200, `{"tasks":[]}`)
+	api.want("run_tasks", `{"id":"t1","action":"start"}`, `{"tasks":[]}`)
+}
 func TestTicketTasks(t *testing.T) {
 	api := newFakeAPI(t)
 	const sand = `{"id":"k1","text":"Sand","state":"ready","waits_for":[],"open_waits":[]}`

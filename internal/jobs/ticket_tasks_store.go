@@ -21,8 +21,8 @@ func (s sqlAssetIDs) TicketTasks(ctx context.Context, id string) ([]TicketTask, 
 func readTasks(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, id string) ([]TicketTask, error) {
-	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.agent,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
- k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
+	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.agent,t.tasks_wait,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
+ k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k JOIN factory_threads t ON t.id=k.thread_id LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
  WHERE k.thread_id=$1 ORDER BY k.position,k.id`, id)
 	if err != nil {
 		return nil, errTasks
@@ -33,7 +33,7 @@ func readTasks(ctx context.Context, q interface {
 		var t TicketTask
 		var finished, added int64
 		var wait string
-		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.Agent, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
+		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.Agent, &t.WaitReason, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
 			return nil, errTasks
 		}
 		if n := len(tasks); n == 0 || tasks[n-1].ID != t.ID {
