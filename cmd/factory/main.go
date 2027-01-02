@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -16,14 +14,12 @@ import (
 	"syscall"
 	"unicode"
 
-	"github.com/leehosanganson/factory/internal/factory"
 	"github.com/leehosanganson/factory/internal/gateway"
 	"github.com/leehosanganson/factory/internal/issue/poller"
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/server"
 	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
 	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
-	"github.com/leehosanganson/factory/internal/workflow"
 )
 
 var version = "dev"
@@ -33,20 +29,34 @@ var versionCommands = []helpCommand{
 	{"factory server rollback [--yes]", "Go back to the previous version and data. Confirm with --yes to set later changes aside."},
 }
 
+const startFromTicket = "work starts from a ticket in the web app"
+
+var removedCommands = map[string]string{
+	"implement": startFromTicket,
+	"tidy":      startFromTicket,
+	"monitor":   startFromTicket,
+	"work":      startFromTicket,
+	"job":       startFromTicket,
+	"run":       startFromTicket,
+	"--gate":    startFromTicket,
+	"--detach":  startFromTicket,
+	"doctor":    "use factory server doctor for a server, or factory worker check for compute",
+}
+
 func main() {
-	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "factory:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, in io.Reader, out, errOut io.Writer) error {
+func run(args []string, in io.Reader, out io.Writer) error {
 	if err := validateImageRoleArgs(os.Getenv("FACTORY_IMAGE_ROLE"), args); err != nil {
 		return err
 	}
 	if len(args) > 0 {
-		if err := rejectRemovedAlias(args); err != nil {
-			return err
+		if instead, removed := removedCommands[args[0]]; removed {
+			return fmt.Errorf("factory %s was removed: %s", args[0], instead)
 		}
 		if err := validateNestedCommand(args); err != nil {
 			return err
@@ -54,19 +64,6 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		if commandHelpRequested(args) {
 			printCommandHelp(out, args)
 			return nil
-		}
-		if args[0] == "__job-worker" {
-			if len(args) != 3 {
-				return fmt.Errorf("invalid private worker invocation")
-			}
-			return factory.RunJobWorker(args[1], args[2])
-		}
-		if args[0] == "__monitor-worker" {
-			cfg, err := factory.LoadConfig("")
-			if err != nil {
-				return err
-			}
-			return factory.MonitorCommand(append([]string{"--worker"}, args[1:]...), cfg, "", in, out, errOut)
 		}
 		if len(args) > 1 && (args[0] == "version" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 			return fmt.Errorf("%s does not accept extra arguments", args[0])
@@ -95,11 +92,6 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			return runCompose(args[1:], out)
 		case "rest":
 			return runRESTClient(args[1:], out)
-		case "doctor":
-			if len(args) != 1 {
-				return fmt.Errorf("usage: factory doctor")
-			}
-			return runDoctor(out)
 		case "worker":
 			if len(args) > 1 && (args[1] == "install" || args[1] == "status" || args[1] == "uninstall") {
 				return runWorkerService(args[1:], out)
@@ -234,104 +226,15 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		case "-h", "--help":
 			printRootHelp(out)
 			return nil
-		case "run":
-			cfg, err := factory.LoadConfig("")
-			if err != nil {
-				return err
-			}
-			ctx, stop := foregroundContext()
-			defer stop()
-			return factory.RunCommand(ctx, args[1:], cfg, out)
-		case "job":
-			cfg, err := factory.LoadConfig("")
-			if err != nil {
-				return err
-			}
-			workdir, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("get target repository directory: %w", err)
-			}
-			ctx, stop := foregroundContext()
-			defer stop()
-			stdin, inputIsFile := inputFile(in)
-			stdout, outputIsFile := out.(*os.File)
-			watchTerminal := inputIsFile && outputIsFile && isTerminal(stdin) && isTerminal(stdout) && strings.TrimSpace(os.Getenv("TERM")) != "dumb"
-			return factory.JobCommandContextWithTerminal(ctx, args[1:], cfg, workdir, in, out, watchTerminal)
-		case "monitor":
-			cfg, err := factory.LoadConfig("")
-			if err != nil {
-				return err
-			}
-			workdir, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("get current directory: %w", err)
-			}
-			return factory.MonitorCommand(args[1:], cfg, workdir, in, out, errOut)
-		case "work":
-			cfg, err := factory.LoadConfig("")
-			if err != nil {
-				return err
-			}
-			ctx, stop := foregroundContext()
-			defer stop()
-			return factory.WorkCommand(ctx, args[1:], cfg, out)
-		case "implement":
-			gate, detached, task, err := parseWorkflowOptions(args[1:])
-			if err != nil {
-				return err
-			}
-			if gate && detached {
-				return fmt.Errorf("factory implement --gate cannot be combined with --detach")
-			}
-			if detached {
-				return startDetachedImplementation(strings.Join(task, " "), out)
-			}
-			ctx, stop := foregroundContext()
-			defer stop()
-			return runPipelineContext(ctx, task, gate, in, out)
-		case "tidy":
-			gate, detached, task, err := parseWorkflowOptions(args[1:])
-			if err != nil {
-				return err
-			}
-			if gate && detached {
-				return fmt.Errorf("factory tidy --gate cannot be combined with --detach")
-			}
-			if detached {
-				description := strings.TrimSpace(strings.Join(task, " "))
-				if description == "" {
-					description = "Review, fix, document, and verify the target repository without publishing changes."
-				}
-				return startDetachedTidy(description, out)
-			}
-			if len(task) != 0 {
-				return fmt.Errorf("factory tidy accepts only --gate; use --detach with a description for a detached job")
-			}
-			ctx, stop := foregroundContext()
-			defer stop()
-			return runCleanContext(ctx, gate, in, out, errOut)
 		default:
-			if args[0] == "--gate" {
-				gate, detached, task, err := parseWorkflowOptions(args)
-				if err != nil {
-					return err
-				}
-				if gate && detached {
-					return fmt.Errorf("factory implement --gate cannot be combined with --detach")
-				}
-				ctx, stop := foregroundContext()
-				defer stop()
-				return runPipelineContext(ctx, task, gate, in, out)
-			}
 			return fmt.Errorf("unknown command %q (try factory help)", args[0])
 		}
 	}
 	if launcherByDefault(in, out) {
 		return runDoubleClick(out)
 	}
-	ctx, stop := foregroundContext()
-	defer stop()
-	return runPipelineContext(ctx, nil, false, in, out)
+	printRootHelp(out)
+	return nil
 }
 
 func validateImageRoleArgs(role string, args []string) error {
@@ -418,27 +321,6 @@ func validateNestedCommand(args []string) error {
 	return nil
 }
 
-func rejectRemovedAlias(args []string) error {
-	if len(args) == 0 {
-		return nil
-	}
-	switch args[0] {
-	case "pipeline", "clean":
-		return fmt.Errorf("unknown command %q (try factory help)", args[0])
-	}
-	if len(args) > 1 {
-		if args[0] == "job" || args[0] == "run" {
-			if args[1] == "show" {
-				return fmt.Errorf("unknown %s subcommand %q (try factory %s help)", args[0], args[1], args[0])
-			}
-		}
-		if args[0] == "monitor" && args[1] == "describe" {
-			return fmt.Errorf("unknown monitor subcommand %q (try factory monitor help)", args[1])
-		}
-	}
-	return nil
-}
-
 func commandHelpRequested(args []string) bool {
 	if len(args) < 2 {
 		return false
@@ -453,7 +335,7 @@ func commandHelpRequested(args []string) bool {
 		return len(args) == 4 && args[1] == "bundle" && (args[2] == "create" || args[2] == "verify" || args[2] == "inspect" || args[2] == "restore") && (args[3] == "-h" || args[3] == "--help" || args[3] == "help")
 	}
 	switch args[0] {
-	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "gateway", "issue-poller", "intake-owner", "probe", "compose", "install", "start", "stop", "status":
+	case "rest", "worker", "gateway", "issue-poller", "intake-owner", "probe", "compose", "install", "start", "stop", "status":
 		for _, arg := range args[1:] {
 			if arg == "-h" || arg == "--help" || arg == "help" && len(args) == 2 {
 				return true
@@ -499,9 +381,6 @@ func printCommandHelp(out io.Writer, args []string) {
 			{"factory compose restore [--replace] <backup-file>", "Check a backup and restore it; --replace sets an existing Factory's data aside first."},
 			{"factory compose restore --recover", "Undo or finish a restore that was interrupted."}}
 		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs init for you.", "Run backup and restore in the folder that holds docker-compose.yaml. A backup waits for running jobs, then stops the Controller and Worker while it copies. It holds secrets, but not the coding agent's login. See docs/guides/compose-backup-restore.md."}
-	case "doctor":
-		title = "Setup diagnostics"
-		commands = []helpCommand{{"factory doctor", "Check config and required executables without starting work."}}
 	case "worker":
 		title = "REST job worker"
 		commands = []helpCommand{
@@ -512,28 +391,6 @@ func printCommandHelp(out io.Writer, args []string) {
 			{"factory worker uninstall", "Remove the user service, or what factory worker join wrote, not your projects or logins."},
 			{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
 		paragraphs = []string{"The direct worker uses a worker-mode server JSON config and shared PostgreSQL persistence. Worker mode supports PostgreSQL workers; caller API credentials are not required. The remote worker uses a separate strict config with a Controller URL, shared credential file, worker identity, trusted repository roots, and local harness profiles. Remote HTTP is restricted to localhost; use HTTPS for all other Controller URLs. The direct worker requires matching limits.workers."}
-	case "implement":
-		title = "Implement workflow"
-		commands = []helpCommand{
-			{"factory implement [-d|--detach] [--gate] [description...]", "Start an implementation workflow; --gate runs in the foreground."},
-		}
-	case "tidy":
-		title = "Tidy workflow"
-		commands = []helpCommand{
-			{"factory tidy [-d|--detach] [--gate] [description...]", "Review, fix, document, and verify; detached mode returns immediately."},
-		}
-	case "job":
-		title = "Detached jobs"
-		commands, paragraphs = jobHelp(subcommand)
-	case "run":
-		title = "Gated runs"
-		commands, paragraphs = runHelp(subcommand)
-	case "monitor":
-		title = "Monitor management"
-		commands, paragraphs = monitorHelp(subcommand)
-	case "work":
-		title = "Issue work requests"
-		commands, paragraphs = workHelp(subcommand)
 	case "gateway":
 		title = "Model gateway"
 		commands = []helpCommand{{"factory gateway --config <absolute-path>", "Start the model gateway that holds provider API keys for sandboxed jobs."}}
@@ -629,131 +486,6 @@ func printCommandHelp(out io.Writer, args []string) {
 	}
 }
 
-func jobHelp(subcommand string) ([]helpCommand, []string) {
-	all := []helpCommand{
-		{"factory job start implementation <description>", "Start an implementation job."},
-		{"factory job start tidy <description>", "Start a nonpublishing tidy job."},
-		{"factory job start monitor <description>", "Start a PR monitor."},
-		{"factory job list [--json] [--details] [--limit <n>] [--scan-limit <n>] [--status <status>] [--type <type>]", "List detached jobs; --json emits stable machine-readable inspection output and --details adds safe session metadata."},
-		{"Job list filters", "Status: queued, running, complete, closed, failed, stopped, cancelled, interrupted, recoverable_failure. Type: implementation, tidy, monitor. Filters affect listing only, not execution or recovery."},
-		{"Scan bound", "--scan-limit processes at most N valid job directories in filesystem iteration order before filtering/display limit; later records may be omitted. Omitted jobs remain addressable by ID. Omission does not protect a specific status; use an unbounded list to inspect all history."},
-		{"Example", "factory job list --scan-limit 100 --status failed"},
-		{"Full history", "factory job list without --scan-limit reconciles all records; use factory job get <id> for a known record and inspect interrupted/failed jobs before recovery."},
-		{"JSON output", "--details requires --json. JSON is a read-only inspection interface; errors are written to stderr. See docs/reference/jobs.md for schema version 1 and redaction."},
-
-		{"factory job get <id> [--json] [--details]", "Show job status; --json emits stable machine-readable inspection output and --details adds safe session metadata."},
-		{"factory job logs <id> [--session <id>] [--follow]", "Read or follow logs."},
-		{"factory job attach <id>", "Follow worker output."},
-		{"factory job stop <id>", "Request cancellation."},
-		{"factory job watch <id>...", "Refresh selected job status and latest activity, with monitor phase, check freshness, and recent events."},
-		{"Configuration: detached_job_max_concurrency", "Optional active detached-job cap (1–64) across shared state; omitted means unlimited. Independent of implementation subtask parallelism."},
-		{"Configuration: worktree_parent", "Parent path template for implementation and monitor worktrees; {repo} is the primary checkout name."},
-	}
-	return selectCommandHelp(all, subcommand, "")
-}
-
-func runHelp(subcommand string) ([]helpCommand, []string) {
-	all := []helpCommand{
-		{"factory run list [--limit <n>]", "List gated runs, optionally limited to the newest positive number of runs."},
-		{"factory run get <id> [--details]", "Show run status; --details includes metadata."},
-		{"factory run events <id> [--follow]", "Read or follow events."},
-		{"factory run stop <id>", "Request cancellation."},
-	}
-	return selectCommandHelp(all, subcommand, "")
-}
-
-func monitorHelp(subcommand string) ([]helpCommand, []string) {
-	all := []helpCommand{
-		{"factory monitor <description>", "Start monitoring an open PR."},
-		{"factory monitor list [--limit <n>]", "List monitor jobs, optionally limited to the newest positive number of jobs."},
-		{"factory monitor get <id> [--details]", "Show concise phase, latest PR check, and pending approval; --details includes proposals, recent events, and diagnostics."},
-		{"factory monitor approve <id>", "Approve a proposal with a scope."},
-		{"factory monitor reject <id>", "Reject a pending proposal."},
-		{"factory monitor stop <id>", "Stop monitoring."},
-		{"factory monitor reset <id>", "Reset a recoverable failure."},
-	}
-	return selectCommandHelp(all, subcommand, "")
-}
-
-func workHelp(subcommand string) ([]helpCommand, []string) {
-	all := []helpCommand{
-		{"factory work submit --tracker <provider> --issue <issue-ref> --code-host <provider> --repository <repo> [--dedup-key <key>]", "Queue a request only; providers and a worker are not configured."},
-		{"factory work list", "List persisted work request identities and states."},
-		{"factory work get <dedup-key>", "Show a persisted work request."},
-		{"factory work issue <dedup-key>", "Fetch and show one ephemeral GitHub issue snapshot for a queued request."},
-		{"factory work refresh <dedup-key>", "Fetch one GitHub issue snapshot and durably record it if its version is new."},
-		{"factory work history <dedup-key>", "List durable issue snapshots recorded by explicit refreshes or watches."},
-		{"factory work watch <dedup-key> [--interval <duration>]", "Poll a GitHub issue in the foreground and record each snapshot until it closes."},
-		{"factory work respond <dedup-key> --version <issue-version> --instruction <text>", "Record human direction for the exact latest open version while waiting; does not resume work."},
-		{"factory work directions <dedup-key>", "List locally persisted human directions without contacting a provider."},
-	}
-	return selectCommandHelp(all, subcommand, "Issue reads and direction records do not change the queue or start work. Respond records version-pinned input only; it does not approve or resume engineering. Watch is opt-in foreground polling, not an autonomous worker; no command performs PR engineering or writes to GitHub.")
-}
-
-func selectCommandHelp(all []helpCommand, subcommand, example string) ([]helpCommand, []string) {
-	if subcommand == "" || subcommand == "--help" || subcommand == "-h" || subcommand == "help" {
-		if example == "" {
-			return all, nil
-		}
-		return all, []string{example}
-	}
-	name := subcommand
-	var selected []helpCommand
-	for _, command := range all {
-		fields := strings.Fields(command.usage)
-		if len(fields) >= 3 && fields[2] == name {
-			selected = append(selected, command)
-		}
-	}
-	if len(selected) == 0 {
-		if example == "" {
-			return all, nil
-		}
-		return all, []string{example}
-	}
-	return selected, nil
-}
-
-func runDoctor(out io.Writer) error {
-	cfg, err := factory.LoadConfig("")
-	if err != nil {
-		fmt.Fprintln(out, "config: invalid")
-		return fmt.Errorf("doctor could not load a valid config")
-	}
-	fmt.Fprintln(out, "config: valid")
-	if cfg.DetachedJobMaxConcurrency == nil {
-		fmt.Fprintln(out, "detached job concurrency: unlimited (not configured)")
-	} else {
-		fmt.Fprintf(out, "detached job concurrency: %d\n", *cfg.DetachedJobMaxConcurrency)
-	}
-
-	failed := false
-	check := func(label, executable string) {
-		if _, err := exec.LookPath(executable); err != nil {
-			fmt.Fprintf(out, "%s: missing\n", label)
-			failed = true
-			return
-		}
-		fmt.Fprintf(out, "%s: available\n", label)
-	}
-	check("agent executable", cfg.Command)
-	check("git", "git")
-	if cfg.AutoPublish {
-		check("gh", "gh")
-	} else {
-		fmt.Fprintln(out, "gh: skipped (auto_publish is false)")
-	}
-	fmt.Fprintf(out, "pipeline checks: %d configured", len(cfg.PipelineChecks))
-	if len(cfg.PipelineChecks) == 0 && cfg.AutoPublish {
-		fmt.Fprint(out, " (advisory: verification confidence is incomplete with auto_publish enabled)")
-	}
-	fmt.Fprintln(out)
-	if failed {
-		return fmt.Errorf("doctor found missing required executables")
-	}
-	return nil
-}
-
 func parseServerDoctorOptions(args []string) (string, error) {
 	if len(args) != 2 || args[0] != "--config" || !filepath.IsAbs(args[1]) {
 		return "", fmt.Errorf("usage: factory server doctor --config <absolute-path>")
@@ -819,268 +551,6 @@ func foregroundContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-func parseGate(args []string) (bool, []string, error) {
-	gate, _, task, err := parseWorkflowOptions(args)
-	return gate, task, err
-}
-
-func parseWorkflowOptions(args []string) (bool, bool, []string, error) {
-	gate, detached := false, false
-	task := make([]string, 0, len(args))
-	for _, arg := range args {
-		switch arg {
-		case "--gate":
-			if gate {
-				return false, false, nil, fmt.Errorf("--gate may only be specified once")
-			}
-			gate = true
-		case "--detach", "-d":
-			if detached {
-				return false, false, nil, fmt.Errorf("--detach may only be specified once")
-			}
-			detached = true
-		default:
-			task = append(task, arg)
-		}
-	}
-	return gate, detached, task, nil
-}
-
-func runPipelineContext(ctx context.Context, args []string, gate bool, in io.Reader, out io.Writer) error {
-	return runPipelineContextWithTerminalCheck(ctx, args, gate, in, out, isTerminal)
-}
-
-func runPipelineContextWithTerminalCheck(ctx context.Context, args []string, gate bool, in io.Reader, out io.Writer, terminalCheck func(*os.File) bool) error {
-	if file, ok := in.(*os.File); ok {
-		in = &contextStdin{file: file, ctx: ctx}
-	}
-	stdout, outputIsFile := out.(*os.File)
-	stdin, inputIsFile := inputFile(in)
-	terminal := inputIsFile && outputIsFile && terminalCheck(stdin) && terminalCheck(stdout)
-	if gate && !terminal {
-		return fmt.Errorf("factory implement --gate requires an interactive terminal for approvals")
-	}
-	return runPipelineTask(args, in, out, func(task string, workflowIn io.Reader) error {
-		cfg, err := factory.LoadConfig("")
-		if err != nil {
-			return err
-		}
-		workdir, err := os.Getwd()
-		if err != nil {
-			return fmt.Errorf("get target repository directory: %w", err)
-		}
-		if gate && cfg.AutoPublish {
-			return factory.RunAutomaticImplementation(ctx, cfg, filepath.Clean(workdir), task, workflowIn, out, terminal, true)
-		}
-		if gate {
-			if err := factory.ValidateImplementationCheckout(filepath.Clean(workdir)); err != nil {
-				return err
-			}
-			workflow := workflow.Workflow{Agent: workflow.Runner{Config: cfg}, Config: cfg, In: workflowIn, Out: out, Workdir: filepath.Clean(workdir), Terminal: terminal, Gate: true, Managed: true}
-			return workflow.RunContext(ctx, task)
-		}
-		id, err := factory.StartImplementationJob(cfg, workdir, task)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Started pipeline job %s. Attach is active; Ctrl-C detaches without stopping the job.\n", id)
-		storeRoot, err := factory.JobStateRoot(cfg.StateDir)
-		if err != nil {
-			return err
-		}
-		store, err := factory.NewJobStore(storeRoot)
-		if err != nil {
-			return err
-		}
-		return factory.AttachImplementationJob(ctx, store, id, out)
-	})
-}
-
-func startDetachedImplementation(task string, out io.Writer) error {
-	if strings.TrimSpace(task) == "" {
-		return fmt.Errorf("detached implementation requires a description")
-	}
-	cfg, err := factory.LoadConfig("")
-	if err != nil {
-		return err
-	}
-	workdir, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("get target repository directory: %w", err)
-	}
-	id, err := factory.StartImplementationJob(cfg, workdir, task)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "Started implementation job %s. Use factory job attach %s to follow progress.\n", id, id)
-	return nil
-}
-
-func startDetachedTidy(task string, out io.Writer) error {
-	cfg, err := factory.LoadConfig("")
-	if err != nil {
-		return err
-	}
-	workdir, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("get target repository directory: %w", err)
-	}
-	id, err := factory.StartTidyJob(cfg, workdir, task)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "Started tidy job %s. Changes will remain unpublished; use factory job attach %s to follow progress.\n", id, id)
-	return nil
-}
-
-func runCleanContext(ctx context.Context, gate bool, in io.Reader, out, errOut io.Writer) error {
-	if file, ok := in.(*os.File); ok {
-		in = &contextStdin{file: file, ctx: ctx}
-	}
-	cfg, err := factory.LoadConfig("")
-	if err != nil {
-		return err
-	}
-	workdir, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("get target repository directory: %w", err)
-	}
-	stdout, outputIsFile := out.(*os.File)
-	stdin, inputIsFile := inputFile(in)
-	terminal := inputIsFile && outputIsFile && isTerminal(stdin) && isTerminal(stdout)
-	if gate && !terminal {
-		return fmt.Errorf("factory tidy --gate requires an interactive terminal for approvals")
-	}
-	return (factory.CleanWorkflow{Agent: foregroundAgent{ctx: ctx, agent: workflow.Runner{Config: cfg}}, Config: cfg, In: in, Out: out, Workdir: filepath.Clean(workdir), Terminal: terminal, Gate: gate}).RunContext(ctx, "")
-}
-
-type foregroundAgent struct {
-	ctx   context.Context
-	agent workflow.Agent
-}
-
-func (a foregroundAgent) Run(stage, prompt, task, workdir, logPath string) error {
-	return a.RunWithContext(a.ctx, stage, prompt, task, workdir, logPath)
-}
-
-func (a foregroundAgent) RunWithContext(ctx context.Context, stage, prompt, task, workdir, logPath string) error {
-	mergedCtx, cleanup := a.mergedContext(ctx)
-	defer cleanup()
-	if contextual, ok := a.agent.(interface {
-		RunWithContext(context.Context, string, string, string, string, string) error
-	}); ok {
-		return contextual.RunWithContext(mergedCtx, stage, prompt, task, workdir, logPath)
-	}
-	return fmt.Errorf("agent does not support context-aware execution")
-}
-
-func (a foregroundAgent) mergedContext(ctx context.Context) (context.Context, func()) {
-	mergedCtx, cancel := context.WithCancel(a.ctx)
-	stop := context.AfterFunc(ctx, cancel)
-	return mergedCtx, func() {
-		stop()
-		cancel()
-	}
-}
-
-func (a foregroundAgent) RunWithOutputContext(ctx context.Context, stage, prompt, task, workdir, logPath string) (string, error) {
-	mergedCtx, cleanup := a.mergedContext(ctx)
-	defer cleanup()
-	if contextual, ok := a.agent.(interface {
-		RunWithOutputContext(context.Context, string, string, string, string, string) (string, error)
-	}); ok {
-		return contextual.RunWithOutputContext(mergedCtx, stage, prompt, task, workdir, logPath)
-	}
-	return "", fmt.Errorf("agent does not provide stdout protocol output")
-}
-
-func runPipelineTask(args []string, in io.Reader, out io.Writer, run func(string, io.Reader) error) error {
-	var task string
-	workflowIn := in
-	if len(args) > 0 {
-		task = strings.Join(args, " ")
-	} else {
-		stdin, inputIsFile := inputFile(in)
-		stdout, outputIsFile := out.(*os.File)
-		if !inputIsFile || !outputIsFile || !isTerminal(stdin) || !isTerminal(stdout) {
-			return fmt.Errorf("an interactive terminal is required; run factory implement from a terminal")
-		}
-		fmt.Fprintln(out, "Factory task (enter one line per paragraph; a line containing only . ends input):")
-		if stdin, ok := in.(*contextStdin); ok {
-			var err error
-			task, err = readTaskContext(stdin, out)
-			if err != nil {
-				return err
-			}
-			workflowIn = stdin
-		} else {
-			reader := bufio.NewReader(in)
-			var err error
-			task, err = readTask(reader, out)
-			if err != nil {
-				return err
-			}
-			workflowIn = reader
-		}
-	}
-	if strings.TrimSpace(task) == "" {
-		return fmt.Errorf("task must not be empty")
-	}
-	return run(task, workflowIn)
-}
-
-func inputFile(in io.Reader) (*os.File, bool) {
-	if file, ok := in.(*os.File); ok {
-		return file, true
-	}
-	if stdin, ok := in.(*contextStdin); ok {
-		return stdin.file, true
-	}
-	return nil, false
-}
-
-func readTaskContext(reader *contextStdin, out io.Writer) (string, error) {
-	fmt.Fprintln(out, "Tip: describe the outcome you want and how it should be verified.")
-	var lines []string
-	for {
-		line, err := reader.ReadLineContext(reader.ctx)
-		trimmed := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-		if trimmed == "." {
-			return strings.Join(lines, "\n"), nil
-		}
-		if line != "" {
-			lines = append(lines, trimmed)
-		}
-		if err != nil {
-			if err == io.EOF {
-				return strings.Join(lines, "\n"), nil
-			}
-			return "", err
-		}
-	}
-}
-
-func readTask(reader *bufio.Reader, out io.Writer) (string, error) {
-	fmt.Fprintln(out, "Tip: describe the outcome you want and how it should be verified.")
-	var lines []string
-	for {
-		line, err := reader.ReadString('\n')
-		if strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") == "." {
-			return strings.Join(lines, "\n"), nil
-		}
-		if line != "" {
-			trimmed := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-			lines = append(lines, trimmed)
-		}
-		if err != nil {
-			if err == io.EOF {
-				return strings.Join(lines, "\n"), nil
-			}
-			return "", err
-		}
-	}
-}
-
 func printRootHelp(out io.Writer) {
 	_, noColor := os.LookupEnv("NO_COLOR")
 	printRootHelpWithOptions(out, detectHelpWidth(out), helpOutputIsTerminal(out), noColor)
@@ -1097,24 +567,15 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		}
 		return text
 	}
-	for _, line := range wrapHelpText("factory - software factory workflows", width) {
+	for _, line := range wrapHelpText("factory - a home for your projects, where people and AI agents work as one team", width) {
 		fmt.Fprintln(out, style(line))
 	}
 	fmt.Fprintln(out)
-	for _, line := range wrapHelpText("Usage: factory [--gate] [description...]", width) {
-		fmt.Fprintln(out, line)
-	}
-	for _, line := range wrapHelpText("       factory <command> [options]", width) {
+	for _, line := range wrapHelpText("Usage: factory <command> [options]", width) {
 		fmt.Fprintln(out, line)
 	}
 	fmt.Fprintln(out)
 	commands := []helpCommand{
-		{"factory implement [-d|--detach] [--gate] [description...]", "Run a bounded task locally in a Git checkout; see docs/guides/primary-workflow.md."},
-		{"factory tidy [-d|--detach] [--gate] [description...]", "Review, fix, document, and verify."},
-		{"factory monitor <description>", "Monitor an open pull request."},
-		{"factory work <command>", "Queue and inspect issue work requests; does not start engineering."},
-		{"factory job <command>", "Manage detached jobs."},
-		{"factory run <command>", "Manage gated runs."},
 		versionCommands[0], versionCommands[1],
 		{"factory server backup|restore", "Save or restore a server created by factory install."},
 		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
@@ -1128,7 +589,6 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory intake-owner register|inspect|transfer --config <absolute-path> --source <owner/repo> --label <exact-label> --kind webhook|poller [--attest <statement>]", "Register, inspect, or transfer ownership of one exact PostgreSQL issue-intake pair."},
 		{"factory issue-poller list|resolve --config <absolute-path>", "Inspect or resolve bounded issue-poller operator outcomes."},
 		{"factory rest <command>", "Submit and inspect jobs on a configured REST server."},
-		{"factory doctor", "Check local setup without starting work."},
 		{"factory start", "Start Factory in Docker and open the setup page; with no arguments, a double-click does the same."},
 		{"factory stop", "Stop Factory and keep its data."},
 		{"factory status", "Show the Factory address and whether it is running."},
@@ -1139,14 +599,6 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory help, -h, --help", "Show this concise help."},
 	}
 	printHelpCommands(out, commands, width)
-	for _, paragraph := range []string{
-		"For local coding tasks, start with `factory doctor`, then `factory implement <task>` from a named-branch Git checkout. Automatic PR publication also requires `gh`, an origin remote, and a clean checkout.",
-		"This local workflow is separate from the configured REST job service (`factory server` / `factory rest`). See docs/guides/primary-workflow.md.",
-	} {
-		for _, line := range wrapHelpText(paragraph, width) {
-			fmt.Fprintln(out, line)
-		}
-	}
 }
 
 func detectHelpWidth(out io.Writer) int {

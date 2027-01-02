@@ -30,7 +30,7 @@ pkgs.runCommand "worker-go-checks" { } ''
     export HOME=$TMPDIR CGO_ENABLED=0 GOPROXY=file://${factory.goModules} GOSUMDB=off GOFLAGS=-buildvcs=false
     command -v ps
     test "$(command -v ps)" = ${pkgs.procps}/bin/ps
-    go test -count=1 -v ./cmd/factory -run '^TestDetached(ImplementCrashIsInspectableAndNotReplayed|TidyCLIUsesDefaultDescriptionAndNeverPublishes)$'
+    go test -count=1 -v ./internal/workflow -run '^TestRunner(BoundsProtocolCaptureAndPreservesFirstNonemptyLine|DrainsProcessOutputAfterSharedCaptureLimit)$'
   )
   touch "$out"
 ''

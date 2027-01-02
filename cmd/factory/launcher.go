@@ -92,7 +92,7 @@ var runStatusPage = launcher.RunStatusPage
 
 // launcherByDefault reports whether a run with no arguments is a double-click:
 // both standard streams are files that are not terminals, and no container
-// image role is set. A terminal keeps the interactive default.
+// image role is set. In a terminal it prints the help.
 func launcherByDefault(in io.Reader, out io.Writer) bool {
 	if os.Getenv("FACTORY_IMAGE_ROLE") != "" {
 		return false

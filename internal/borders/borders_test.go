@@ -31,7 +31,6 @@ var allowed = map[string][]string{
 	"checkoutput":        {"jobs", "workflow"},
 	"client":             {"jobs"},
 	"coveragegate":       {},
-	"factory":            {"issue", "workflow"},
 	"filestore":          {},
 	"gateway":            {},
 	"harness":            {"modelusage"},
