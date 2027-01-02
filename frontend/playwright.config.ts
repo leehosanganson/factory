@@ -25,7 +25,8 @@ export default defineConfig({
   testDir: './e2e',
   // The *.test.mjs files there test scripts, and run with Node in `make check`.
   testMatch: '**/*.spec.ts',
-  fullyParallel: false,
+  // Also the tests of one file run side by side, each worker on its own server. A file whose tests build on each other says so.
+  fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   // A test that fails and then passes on retry fails the run, so a flaky test is reported rather than hidden.

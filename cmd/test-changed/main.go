@@ -240,6 +240,7 @@ func testGo(files []string, module bool) bool {
 	}
 	var regular, buildOnly []string
 	args := []string{"test", "-buildvcs=false", "-short", "-json", "-skip", "^TestDockerIntegration|^TestGarage$"}
+	var cores []string
 	tested := false
 	for _, dir := range slices.Sorted(maps.Keys(packages)) {
 		p := packages[dir]
@@ -265,7 +266,10 @@ func testGo(files []string, module bool) bool {
 			buildOnly = append(buildOnly, p.ImportPath)
 			continue
 		}
-		tested = run("go", append(args, "-run", "^("+strings.Join(names, "|")+")$", p.ImportPath)...) || tested
+		if cores == nil {
+			cores = useAllCores()
+		}
+		tested = run("go", append(append(args, cores...), "-run", "^("+strings.Join(names, "|")+")$", p.ImportPath)...) || tested
 	}
 	if len(buildOnly) > 0 {
 		run("go", append([]string{"test", "-buildvcs=false", "-json", "-run", "^$"}, buildOnly...)...)
@@ -274,6 +278,21 @@ func testGo(files []string, module bool) bool {
 		tested = run("go", append(args, regular...)...) || tested
 	}
 	return tested
+}
+
+// useAllCores builds the helper that divides the tests of one package over the cores, beside this program. Without it
+// they run one after another.
+func useAllCores() []string {
+	program, err := os.Executable()
+	if err != nil {
+		log.Fatal(err)
+	}
+	helper := program + "-cores"
+	if _, err := os.Stat("cmd/test-cores"); err != nil {
+		return []string{}
+	}
+	run("go", "build", "-buildvcs=false", "-o", helper, "./cmd/test-cores")
+	return []string{"-exec", helper}
 }
 
 func checkVariant(file string, source []byte) {

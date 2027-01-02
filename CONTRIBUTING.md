@@ -109,6 +109,7 @@ A picture proves that a requirement was met once. A test keeps it true after lat
 
 - **Each check of a user story has an automated test** that does what the person does and looks for what the check promises. Use a [journey](frontend/journeys) for the story. Use a browser test in `frontend/e2e/` for details such as layout, focus and awkward cases.
 - **Mark a journey with its issue**, when there is one. Put `@issue-<number>` above the scenario, or above the feature when all its scenarios belong to one issue. From `frontend/`, `npx bddgen -c playwright.journeys.config.ts && npx playwright test -c playwright.journeys.config.ts --grep "@issue-1140(?![0-9])"` runs the journeys of one issue.
+- **Prefer one journey over many small screen tests.** For a new feature, test the person's whole path in a journey and the rules in quick unit tests. Add a browser test only for what neither can see. Tests for access, lost data and accessibility always stay.
 - **Do not weaken or remove such a test to make a change pass.** If the requirement itself changed, say so in the issue first, then change the test in the same pull request and name both there.
 - **If a test cannot check it**, such as whether a colour looks calm, say why in the pull request. The picture is then the proof.
 
@@ -117,6 +118,8 @@ A picture proves that a requirement was met once. A test keeps it true after lat
 Follow the [style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.
 
 Git does not keep the built dashboard. `make build` and `make test` build it into `internal/web/assets/` when it is missing or older than its source, which needs Node.js 24. Plain `go build ./...` and `go test ./...` work without it: that `factory` shows a message instead of the dashboard, and the tests of the built files are skipped.
+
+The Make targets divide the Go tests over your processor cores and leave one core free for your other work. In CI they use all cores. `FACTORY_TEST_PROCESSES=2 make test` keeps it smaller.
 
 ## Pull requests
 
