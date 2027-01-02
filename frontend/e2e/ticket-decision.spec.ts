@@ -527,6 +527,8 @@ test('on a short screen the row scrolls away and the draft stays', async ({ page
     if (place === 'page') { await fullPage(page); await field.focus(); }
     for (const [width, height] of [[844, 390], [390, 844], [844, 390]]) {
       await page.setViewportSize({ width, height });
+      // The viewport resize handler scrolls the focused field into view. Let it finish before scrolling away.
+      await expect(page.locator(place === 'pop-up' ? '.request-peek' : '.ticket-page')).toHaveCSS('--visible-height', `${height}px`);
       await expect(field).toBeFocused();
       await expect(field).toHaveValue('Say it shorter');
       await scrollTo(page, .3);

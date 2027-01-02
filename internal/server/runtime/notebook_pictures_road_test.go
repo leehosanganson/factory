@@ -67,6 +67,10 @@ func TestAPictureGoesFromTheBrowserToTheFolderAndBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.bootID = "boot-a"
+	// The Controller refuses uploads until the Worker has reported in.
+	if _, err := client.notebookSync(t.Context(), notebookSyncRequest{WorkerID: client.workerID, BootID: client.bootID}); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan struct{})
 	go func() {
