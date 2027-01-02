@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	MaxTasks      = 30
-	maxTaskResult = 2000
+	MaxTasks            = 30
+	maxAgentAssignments = 10
+	maxTaskResult       = 2000
 )
 
 var (
@@ -89,7 +90,7 @@ type TaskChange struct {
 	WaitsFor     *[]string
 	Above, Below string
 	Result       *string
-	// Agent is the connected agent acting for the authorized person, if any.
+	// Agent is the agent acting for the authorized person, if any.
 	Agent string
 	Key   string `json:"-"`
 	// Own is for the person of a task who may read its ticket but not change it. They finish the task and take that back.
@@ -116,6 +117,8 @@ type TaskList struct {
 	TaskID   string
 	Replayed bool
 }
+
+func (c TaskChange) agentAddition() bool { return c.Do == TaskAdd && c.Agent != "" }
 
 func (c TaskChange) changer(person string) Changer {
 	return CriterionChange{Agent: c.Agent}.changer(person)
@@ -285,7 +288,7 @@ func setWaits(tasks []TicketTask, task *TicketTask, ids []string) error {
 }
 
 // apply works on a private copy while the store holds the ticket lock, and returns the new list and the changed task.
-func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, string, error) {
+func (c TaskChange) apply(tasks []TicketTask, person string, agentTasksAdded int) ([]TicketTask, string, error) {
 	if c.Do == TaskStart || c.Do == TaskStop {
 		return tasks, "", nil
 	}
@@ -300,6 +303,9 @@ func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, stri
 			return nil, "", err
 		}
 		task := TicketTask{ID: id, Text: *c.Text, State: TaskOpen, AddedBy: by.ID, AddedByKind: by.Kind, AddedAt: now, Revision: 1}
+		if c.agentAddition() && agentTasksAdded >= maxAgentAssignments {
+			c.Person, c.TaskAgent = nil, nil
+		}
 		if c.TaskAgent != nil {
 			task.Agent = *c.TaskAgent
 		}
@@ -512,11 +518,14 @@ func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, chang
 	if t.paired && change.Do == TaskAdd {
 		return TaskList{}, ErrTasksAndCheck
 	}
-	next, taskID, err := change.apply(slices.Clone(t.tasks), actor)
+	next, taskID, err := change.apply(slices.Clone(t.tasks), actor, t.agentTasksAdded)
 	if err != nil {
 		return TaskList{Tasks: slices.Clone(t.tasks)}, err
 	}
 	if !sameTasks(next, t.tasks) {
+		if change.agentAddition() {
+			t.agentTasksAdded++
+		}
 		t.tasks = next
 		t.mark(change.changer(actor))
 		m.touchThreadLocked(id)

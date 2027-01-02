@@ -123,53 +123,67 @@ func changeTask(actor, hash string, change TaskChange, result *TaskList) func(co
 		case !errors.Is(err, sql.ErrNoRows):
 			return errTasks
 		}
-		if change.Do == TaskRetry || change.Do == TaskRemove {
-			var linked bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE task_id=$1 AND ($2 OR revision=$3 AND j.status IN ('failed','succeeded','canceled')))`, change.ID, change.Do == TaskRemove, change.Revision).Scan(&linked); err != nil {
-				return errTasks
-			}
-			if linked == (change.Do == TaskRemove) {
-				return ErrInvalidTransition
-			}
-		}
-		if change.BadPerson {
-			return ErrTaskPerson
-		}
-		var closed bool
-		if err := tx.QueryRowContext(ctx, `SELECT completed_at IS NOT NULL FROM factory_threads WHERE id=$1`, id).Scan(&closed); err != nil {
-			return errTasks
-		}
-		if closed {
-			return ErrThreadClosed
-		}
-		if change.Do == TaskAdd {
-			var paired bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_ticket_steps s LEFT JOIN factory_thread_jobs m ON m.job_id=s.job_id WHERE m.thread_id=$1 OR s.withdrawn_thread=$1)`, id).Scan(&paired); err != nil {
-				return errTasks
-			}
-			if paired {
-				return ErrTasksAndCheck
-			}
-		}
-		next, taskID, err := change.apply(slices.Clone(tasks), actor)
-		if err != nil {
-			*result = TaskList{Tasks: tasks}
+		if err := applyTaskTx(ctx, tx, id, actor, change, tasks, result); err != nil {
 			return err
 		}
-		if !sameTasks(next, tasks) {
-			if err := writeTasks(ctx, tx, id, tasks, next); err != nil {
-				return err
-			}
-			if err := markThreadChanged(ctx, tx, id, change.changer(actor)); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_ticket_task_idempotency(principal_id,thread_id,key,request_hash,task_id) VALUES($1,$2,$3,$4,$5)`, actor, id, change.Key, hash, taskID); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_ticket_task_idempotency(principal_id,thread_id,key,request_hash,task_id) VALUES($1,$2,$3,$4,$5)`, actor, id, change.Key, hash, result.TaskID); err != nil {
 			return errTasks
 		}
-		*result = TaskList{Tasks: next, TaskID: taskID}
 		return nil
 	}
+}
+
+// The ticket is locked. A direct change and a Worker finish have separate retry receipts.
+func applyTaskTx(ctx context.Context, tx *sql.Tx, id, actor string, change TaskChange, tasks []TicketTask, result *TaskList) error {
+	if change.Do == TaskRetry || change.Do == TaskRemove {
+		var linked bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE task_id=$1 AND ($2 OR revision=$3 AND j.status IN ('failed','succeeded','canceled')))`, change.ID, change.Do == TaskRemove, change.Revision).Scan(&linked); err != nil {
+			return errTasks
+		}
+		if linked == (change.Do == TaskRemove) {
+			return ErrInvalidTransition
+		}
+	}
+	if change.BadPerson {
+		return ErrTaskPerson
+	}
+	var closed bool
+	var added int
+	if err := tx.QueryRowContext(ctx, `SELECT completed_at IS NOT NULL,agent_tasks_added FROM factory_threads WHERE id=$1`, id).Scan(&closed, &added); err != nil {
+		return errTasks
+	}
+	if closed {
+		return ErrThreadClosed
+	}
+	if change.Do == TaskAdd {
+		var paired bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_ticket_steps s LEFT JOIN factory_thread_jobs m ON m.job_id=s.job_id WHERE m.thread_id=$1 OR s.withdrawn_thread=$1)`, id).Scan(&paired); err != nil {
+			return errTasks
+		}
+		if paired {
+			return ErrTasksAndCheck
+		}
+	}
+	next, taskID, err := change.apply(slices.Clone(tasks), actor, added)
+	if err != nil {
+		*result = TaskList{Tasks: tasks}
+		return err
+	}
+	if !sameTasks(next, tasks) {
+		if err := writeTasks(ctx, tx, id, tasks, next); err != nil {
+			return err
+		}
+		if change.agentAddition() {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent_tasks_added=agent_tasks_added+1 WHERE id=$1`, id); err != nil {
+				return errTasks
+			}
+		}
+		if err := markThreadChanged(ctx, tx, id, change.changer(actor)); err != nil {
+			return err
+		}
+	}
+	*result = TaskList{Tasks: next, TaskID: taskID}
+	return nil
 }
 
 func changeTaskIn(actor string, change TaskChange, run func(actor string, change func(context.Context, *sql.Tx, string) error) error) (TaskList, error) {

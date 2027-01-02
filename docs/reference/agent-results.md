@@ -63,6 +63,7 @@ An agent can add, never change or delete: the files go to the Controller, which 
 | --- | --- |
 | `hand-in/notes/*.md` | At most 5. The first line is the title. `type: decision` or `type: research` in front matter sets the type |
 | `hand-in/tickets/*.md` | At most 10. Without `ticket` the file is a new ticket and its first line the title. With `ticket` it is a comment on that one. `assign` names an agent from the list in its prompt, **which then starts** |
+| `hand-in/tasks.md` | Up to 10 lines on this ticket, including in a mention reply. Use `- [Name] Do this` with one listed person or agent, or `- [] Do this` for nobody. Each task waits for those above it. No tasks on goal planning tickets |
 | Together | 512 KiB of text. No links |
 
 ```text

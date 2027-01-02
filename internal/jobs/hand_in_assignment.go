@@ -12,6 +12,7 @@ type HandInPlan struct {
 	Results     []string
 	AddList     func(*VerificationEvidence, []string)
 	Assignments []HandInAssignment
+	Tasks       *HandInTaskFile
 	Notebook    bool
 }
 

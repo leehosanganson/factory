@@ -215,6 +215,7 @@ type remoteWorkerClaim struct {
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteWorkerProjectReply `json:"project_reply,omitempty"`
 	ReturnFiles  bool                      `json:"return_files,omitempty"`
+	HandInTasks  bool                      `json:"hand_in_tasks,omitempty"`
 	// HandIn says that the agent may leave new notes and new tickets, which the finish carries.
 	HandIn  bool                `json:"hand_in,omitempty"`
 	Job     remoteWorkerJob     `json:"job"`
@@ -379,6 +380,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-No-Publish", "1")
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Return-Files", "1")
+		req.Header.Set("Factory-Hand-In-Tasks", "1")
 		req.Header.Set("Factory-Criteria", "2")
 		req.Header.Set("Factory-Ticket-Tasks", "1")
 		if c.sandbox == nil {

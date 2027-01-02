@@ -1113,7 +1113,7 @@ var handInKinds = []string{"notes", "tickets"}
 // maxHandInEntries is far more than the Worker names, and keeps a folder full of files from costing the state.
 const maxHandInEntries = 200
 
-// handIn reads the new notes and tickets that the agent left. They are for people and not for its next run, so a secret
+// handIn reads the tasks, notes and tickets that the agent left. They are for people and not for its next run, so a secret
 // in one is taken out instead of withholding the file. Nothing else leaves the folder but names, for the person to see
 // what was refused: a link, also a hard one, is an empty file under HandInLinks, a folder or special file in notes or
 // tickets is a folder, and what is outside them is an empty file.
@@ -1142,6 +1142,15 @@ func (r *result) handIn(root *os.Root) []resultFile {
 		return entries[:min(len(entries), maxHandInEntries)]
 	}
 	for _, entry := range list(sandbox.HandInDir) {
+		if entry.Name() == "tasks.md" {
+			data, link := readHandInFile(root, sandbox.HandInDir+"/tasks.md")
+			if link {
+				add(sandbox.HandInLinks+"/tasks.md", nil)
+			} else {
+				add("tasks.md", data)
+			}
+			continue
+		}
 		if entry.Name() != "evidence" && entry.Name() != "files" && entry.Name() != sandbox.PullRequestFile && entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
 			add(entry.Name(), nil)
 		}

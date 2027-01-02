@@ -41,6 +41,41 @@ func testHandIn(t *testing.T) *handInFolder {
 	return folder
 }
 
+func TestTaskHandInFolder(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		claim := remoteWorkerClaim{HandIn: true, HandInTasks: allowed}
+		f := prepareHandIn(claim, resolvedTempDir(t), false)
+		if strings.Contains(f.prompt(false), "tasks.md") != allowed {
+			t.Fatal("wrong instructions")
+		}
+		p := filepath.Join(f.dir(), "tasks.md")
+		if err := os.WriteFile(p, []byte("- [] hide sample-secret"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		left := f.read(func(s string) string {
+			return redactWholeSecrets(s, &remoteWorkerClient{secret: "sample-secret"}, claim)
+		})
+		if !allowed {
+			if left != nil {
+				t.Fatal("sent tasks to an older server")
+			}
+			continue
+		}
+		if left == nil || left.Files[0].Kind != "tasks" || !strings.HasPrefix(left.Files[0].Text, "- [] hide ") || strings.Contains(left.Files[0].Text, "sample-secret") {
+			t.Fatal("missing or unclean task")
+		}
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("missing", p); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.read(plainText).Files[0]; got.Refused != restjobs.HandInLink || got.Text != "" {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestPullRequestHandIn(t *testing.T) {
 	for _, sandboxed := range []bool{true, false} {
 		for _, publish := range []bool{true, false} {
@@ -180,7 +215,7 @@ func TestARunHandsInWhatItsAgentLeft(t *testing.T) {
 	results := resolvedTempDir(t)
 	run := func(position int, alias string, allowed bool, end error, work func(harness.Task)) remoteWorkerFinish {
 		claim := notesClaim(alias, position)
-		claim.HandIn = allowed
+		claim.HandIn, claim.HandInTasks = allowed, allowed
 		return runNotesClaim(t, root, results, claim, runnerFunc(func(task harness.Task) error {
 			if told := strings.Contains(task.Prompt, "hand-in folder"); told != allowed || (task.HandInDir != "") != allowed {
 				t.Errorf("run %d: told %v, folder %q, want %v", position, told, task.HandInDir, allowed)
@@ -197,8 +232,9 @@ func TestARunHandsInWhatItsAgentLeft(t *testing.T) {
 			t.Errorf("the folder holds %q", left)
 		}
 		mustWrite(t, task.HandInDir+"/notes/a.md", "Decision", 0o600)
+		mustWrite(t, task.HandInDir+"/tasks.md", "- [] Build", 0600)
 	}
-	if got := run(1, site, true, nil, leave); got.Status != restjobs.StatusSucceeded || !reflect.DeepEqual(handInFiles(got.HandIn), []string{"note/a.md: Decision"}) {
+	if got := run(1, site, true, nil, leave); got.Status != restjobs.StatusSucceeded || !reflect.DeepEqual(handInFiles(got.HandIn), []string{"note/a.md: Decision", "tasks/tasks.md: - [] Build"}) {
 		t.Errorf("finish = %+v", got)
 	}
 	if got := run(2, site, true, context.DeadlineExceeded, leave); got.Status != restjobs.StatusFailed || got.HandIn != nil {

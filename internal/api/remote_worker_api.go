@@ -151,6 +151,7 @@ type remoteClaimResponse struct {
 	ProjectReply *remoteProjectReplyDTO `json:"project_reply,omitempty"`
 	// HandIn allows the run to leave new notes and tickets. takeHandIn decides about each of them.
 	ReturnFiles bool             `json:"return_files,omitempty"`
+	HandInTasks bool             `json:"hand_in_tasks,omitempty"`
 	HandIn      bool             `json:"hand_in,omitempty"`
 	Job         remoteJobDTO     `json:"job"`
 	Attempt     remoteAttemptDTO `json:"attempt"`
@@ -956,6 +957,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		PastTickets:      pastTickets,
 		ProjectReply:     projectReply,
 		HandIn:           handIn,
+		HandInTasks:      handIn && !planning && r.Header.Get("Factory-Hand-In-Tasks") == "1",
 		ReturnFiles:      handIn && !planning && h.config.FileStore != nil && r.Header.Get("Factory-Return-Files") == "1",
 		AgentPrompt:      agentPrompt,
 		Job:              job,

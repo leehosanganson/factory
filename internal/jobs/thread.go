@@ -448,6 +448,7 @@ type threadRecord struct {
 	criteria        []Criterion
 	initialCriteria []string
 	tasks           []TicketTask
+	agentTasksAdded int
 	taskReplays     map[taskReplayKey]taskReplay
 	doneCycle       int64
 	// task, repository and agent are the ticket fields; see Thread.

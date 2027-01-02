@@ -24,6 +24,10 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 	return len(files)
 }
 
+func rewindAgentTaskCount(ledger string) []string {
+	return []string{`ALTER TABLE factory_threads DROP COLUMN agent_tasks_added`, `DELETE FROM ` + ledger + ` WHERE name LIKE '%agent_tasks_added.sql'`}
+}
+
 func rewindTicketSteps(postgres bool) []string {
 	ledger := "factory_schema_migrations"
 	if postgres {
@@ -67,13 +71,13 @@ func rewindTicketSteps(postgres bool) []string {
 			`ALTER TABLE factory_threads DROP COLUMN personal_step`,
 			`ALTER TABLE factory_threads ADD CONSTRAINT factory_threads_check CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL))`)
 	}
-	return append([]string{
+	return append(append(rewindAgentTaskCount(ledger),
 		`DROP TABLE factory_ticket_task_runs`,
 		`ALTER TABLE factory_threads DROP COLUMN tasks_wait`,
 		`ALTER TABLE factory_threads DROP COLUMN tasks_stopped`,
 		`ALTER TABLE factory_threads DROP COLUMN tasks_started_by`,
-		`DELETE FROM ` + ledger + ` WHERE name LIKE '%task_runs.sql' OR name LIKE '%task_answers.sql'`,
-	}, stmts...)
+		`DELETE FROM `+ledger+` WHERE name LIKE '%task_runs.sql' OR name LIKE '%task_answers.sql'`,
+	), stmts...)
 }
 
 func rewindReviews(postgres bool) []string {
@@ -558,6 +562,38 @@ func runBoardMigration(t *testing.T, store ThreadStore, db *sql.DB, postgres boo
 	if top := boardTicket(t, store, "after"); boardIDs(t, store)[0] != top {
 		t.Fatal("a ticket created after the migration is not on top")
 	}
+}
+
+func TestPostgresAgentTaskMigration(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		var db *sql.DB
+		var migrate func(context.Context) error
+		ledger := "factory_schema_migrations"
+		switch store := s.(type) {
+		case *PostgresStore:
+			db, migrate, ledger = store.db, store.migrate, "factory_rest_schema_migrations"
+		case *SQLiteStore:
+			db, migrate = store.db, store.migrate
+		default:
+			return
+		}
+		b := newTaskBook(t, s, "before-counter")
+		b.add("person", nil)
+		text := "agent"
+		for range 9 {
+			b.try("alice", TaskChange{Do: TaskAdd, Text: &text, Agent: "planner"}, nil)
+		}
+		for _, stmt := range rewindAgentTaskCount(ledger) {
+			_, err := db.Exec(stmt)
+			must(t, err)
+		}
+		must(t, migrate(t.Context()))
+		var count int
+		must(t, db.QueryRow("SELECT agent_tasks_added FROM factory_threads WHERE id=$1", b.id).Scan(&count))
+		if count != 9 {
+			t.Fatalf("counted %d agent tasks", count)
+		}
+	})
 }
 
 func TestThreadBoardSQLiteMigration(t *testing.T) {

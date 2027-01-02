@@ -41,6 +41,7 @@ func (test *handInTest) claimWithAgentPrompt() remoteClaimResponse {
 	handler := test.h
 	req := remoteRequest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Factory-Agent-Prompt", "1")
+		r.Header.Set("Factory-Hand-In-Tasks", "1")
 		handler.ServeHTTP(w, r)
 	}), "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true`+handInWorker+"}", remoteTestSecret)
 	if req.Code != http.StatusOK {
@@ -63,10 +64,13 @@ func TestPostgresHandInAssignPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, legacy := test.claim(handInWorker)
-	if strings.Contains(legacy, "assign:") || strings.Contains(legacy, "Writer") {
+	if strings.Contains(legacy, "hand_in_tasks") || strings.Contains(legacy, "assign:") || strings.Contains(legacy, "Writer") {
 		t.Error("old Worker received names")
 	}
 	claim := test.claimWithAgentPrompt()
+	if !claim.HandInTasks {
+		t.Fatal("missing tasks permission")
+	}
 	body := claim.AgentPrompt
 	task := claim.Job.Request.Task
 	if task != "Decide" || webresearch.RequestQuery(task) != "Decide" || (restprovider.Change{Task: task}).Summary() != (restprovider.Change{Task: "Decide"}).Summary() {
