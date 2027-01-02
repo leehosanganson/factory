@@ -438,9 +438,6 @@ func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result
 		if count >= projectsfolder.MaxNotebookPages {
 			return ErrNoteResult
 		}
-		if err := preventImportUndo(ctx, tx, notebook); err != nil {
-			return err
-		}
 		return addProposal(ctx, tx, a, *c)
 	})
 }

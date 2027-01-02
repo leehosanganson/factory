@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +20,8 @@ type transferStore struct {
 	// failing is the step that fails once. With lost its work is done and only the answer fails.
 	failing string
 	lost    bool
+	// other is true while another server moves a notebook.
+	other bool
 }
 
 func (s *transferStore) step(name string, work func()) error {
@@ -34,11 +35,18 @@ func (s *transferStore) step(name string, work func()) error {
 	}
 	return errors.New("connection lost")
 }
+func (s *transferStore) LockNotebookMoves(context.Context) (func(), bool, error) {
+	if err := s.step("lock", func() {}); err != nil || s.other {
+		return nil, false, err
+	}
+	s.other = true
+	return func() { s.other = false }, true, nil
+}
 func (s *transferStore) NotebookHomes(context.Context, ...string) ([]restjobs.NotebookHome, error) {
 	if s.home == "" {
 		return nil, nil
 	}
-	return []restjobs.NotebookHome{{Notebook: "plan", Title: "Plan", Copying: s.home != "database"}}, nil
+	return []restjobs.NotebookHome{{Notebook: "plan", Title: "Plan", Copying: s.home != "database", Moved: s.home == "database", Worker: "worker-one"}}, nil
 }
 func (s *transferStore) GuardWorkerWrite(_ context.Context, _ string, enqueue func()) error {
 	enqueue()
@@ -64,13 +72,8 @@ func (s *transferStore) FreezeNotebookImport(context.Context, string) error {
 func (s *transferStore) SwitchNotebookImport(_ context.Context, _ string, list projectsfolder.MoveList, _ map[int]string) error {
 	return s.step("switch", func() { s.home, s.origin = "database", list.Head+":"+list.Fingerprint })
 }
-func (s *transferStore) ImportOrigin(context.Context, string) (string, bool, error) {
-	err := s.step("origin", func() {})
-	return s.origin, s.origin != "", err
-}
-func (s *transferStore) UndoNotebookImport(context.Context, string) (keys []string, err error) {
-	err = s.step("undo", func() { s.origin, keys = "", s.leave() })
-	return keys, err
+func (s *transferStore) ImportOrigin(context.Context, string) (string, error) {
+	return s.origin, nil
 }
 func (s *transferStore) UnfinishedNotebookImports(context.Context) ([]string, error) {
 	if s.home != "worker" {
@@ -108,9 +111,10 @@ func newMemoryTransfer(t *testing.T) (*transferFixture, *transferStore) {
 // or a row were left behind, it works after the clean-up.
 func TestNotebookTransferStepFails(t *testing.T) {
 	for _, tt := range []struct {
-		step, action, state, message string
-		lost                         bool
+		step, state, message string
+		lost                 bool
 	}{
+		{step: "lock", state: "folder", message: moveDatabaseAway},
 		{step: "begin", state: "folder", message: moveStopped},
 		{step: "begin", lost: true, state: "copying", message: moveStopped},
 		{step: "reserve", state: "folder", message: moveFileError},
@@ -118,9 +122,6 @@ func TestNotebookTransferStepFails(t *testing.T) {
 		{step: "freeze", state: "folder", message: moveStopped},
 		{step: "switch", state: "folder", message: moveStopped},
 		{step: "switch", lost: true, state: "database"},
-		{step: "undo", action: "/undo", state: "database", message: moveStopped},
-		{step: "undo", lost: true, action: "/undo", state: "copying"},
-		{step: "cleanup", action: "/undo", state: "copying"},
 	} {
 		name := tt.step
 		if tt.lost {
@@ -128,41 +129,33 @@ func TestNotebookTransferStepFails(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			x, store := newMemoryTransfer(t)
-			if tt.action != "" {
-				x.run("", "database", "")
-			}
 			store.failing, store.lost = tt.step, tt.lost
-			x.run(tt.action, tt.state, tt.message)
+			x.run(tt.state, tt.message)
 			if store.failing != "" {
 				t.Fatal("the step was never reached")
 			}
-			x.handler.recoverTransfers()
 			if tt.state == "database" {
-				x.run("/undo", "folder", "")
+				return
 			}
+			x.handler.recoverTransfers()
 			if store.home != "" || len(store.files) != 0 {
 				t.Fatalf("left behind: home %q, %d files", store.home, len(store.files))
 			}
-			x.run("", "database", "")
+			x.run("database", "")
 		})
 	}
 }
 
 func TestNotebookTransferRefusals(t *testing.T) {
-	x, store := newMemoryTransfer(t)
+	x, _ := newMemoryTransfer(t)
 	files := x.handler.config.FileStore
 	x.handler.config.FileStore = nil
-	x.run("", "folder", moveStorage)
+	x.run("folder", moveStorage)
 	x.handler.config.FileStore = files
 	x.alter = func(page *projectsfolder.MoveList) { page.Waiting = []string{"0123456789abcdef"} }
-	x.run("", "folder", "Review the waiting changes first.")
+	x.run("folder", "Review the waiting changes first.")
 	x.alter = func(page *projectsfolder.MoveList) { page.Fingerprint = "" }
-	x.run("", "folder", moveUpdate)
+	x.run("folder", moveUpdate)
 	x.alter = nil
-	x.run("", "database", "")
-	store.origin = "another:folder"
-	x.run("/undo", "database", moveUndoRefused)
-	if body := x.want(200, "", "GET", transferPath, ""); !strings.Contains(body, moveUndoRefused) {
-		t.Fatal(body)
-	}
+	x.run("database", "")
 }

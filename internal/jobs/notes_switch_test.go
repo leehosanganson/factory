@@ -49,8 +49,6 @@ func TestPostgresImportRestart(t *testing.T) {
 			if moves, err := s.UnfinishedNotebookImports(ctx); err != nil || !slices.Equal(moves, []string{"move"}) {
 				t.Fatal(moves, err)
 			}
-			var files []string
-			var err error
 			if stop == "switch" {
 				noticeCheck(t, s.SwitchNotebookImport(ctx, "move", list, keys))
 				if _, err := s.AbortNotebookImport(ctx, "move"); err == nil {
@@ -59,10 +57,10 @@ func TestPostgresImportRestart(t *testing.T) {
 				if moves, err := s.UnfinishedNotebookImports(ctx); err != nil || len(moves) > 0 {
 					t.Fatal(moves, err)
 				}
-				files, err = s.UndoNotebookImport(ctx, "move")
-			} else {
-				files, err = s.AbortNotebookImport(ctx, "move")
+				wantError(t, s.GuardWorkerWrite(ctx, "move", func() {}), ErrNotebookNotOnWorker)
+				return
 			}
+			files, err := s.AbortNotebookImport(ctx, "move")
 			noticeCheck(t, err)
 			noticeCheck(t, s.GuardWorkerWrite(ctx, "move", func() {}))
 			if stop != "begin" {
@@ -96,86 +94,28 @@ func claimImportRun(ctx context.Context, s *PostgresStore) (AttemptClaim, error)
 	return s.ClaimRemoteAttemptWithFolders(ctx, "claim", "worker", "boot", []string{"plan"}, FolderEligibility{WorkingNotes: true, Sandboxed: true}, true, nil, []HarnessSelection{{}})
 }
 
-func TestPostgresImportUndo(t *testing.T) {
-	for _, change := range []string{"none", "save", "create", "upload", "purged", "proposal", "step", "discarded", "running", "remove"} {
-		t.Run(change, func(t *testing.T) {
-			s := postgresTicketStore(t)
-			ctx := t.Context()
-			list := importList(moveItem(importPage, "first"))
-			noticeCheck(t, s.SaveLivePageState("plan", importPage, 0, []byte(`{"saved_rev":0}`)))
-			noticeCheck(t, s.SaveLivePageComment("plan", importPage, "id", []byte(`{"text":"comment"}`)))
-			importStart(t, s, list)
-			noticeCheck(t, s.AppendLivePageStep("plan", importPage, 1, liveStep(1)))
-			noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
-			importFinish(t, s, list, nil)
-			n, _, err := s.ReadNote(ctx, "plan", importPage)
-			noticeCheck(t, err)
-			key := "notes/" + n.ID
-			check := func(here, away string) {
-				t.Helper()
-				if page, ok, err := s.LoadLivePage("plan", here); err != nil || !ok || len(page.Steps) != 1 {
-					t.Fatal(page, ok, err)
-				}
-				if _, ok, err := s.LoadLivePage("plan", away); err != nil || ok {
-					t.Fatal(ok, err)
-				}
-				if comments, err := s.ListLivePageComments("plan", here); err != nil || len(comments) != 1 {
-					t.Fatal(comments, err)
-				}
-				if comments, err := s.ListLivePageComments("plan", away); err != nil || len(comments) != 0 {
-					t.Fatal(comments, err)
-				}
-			}
-			check(key, importPage)
-			if path, again, err := s.CarryLivePage(ctx, n.NoteRef); err != nil || again || path != importPage {
-				t.Fatal(path, again, err)
-			}
-			switch change {
-			case "save":
-				_, err = s.SaveNote(ctx, n.NoteRef, "after", n.Hash, byYou)
-			case "remove":
-				err = s.RemoveNote(ctx, n.NoteRef, n.Hash, byYou)
-			case "create":
-				_, err = s.CreateNote(ctx, "plan", "pages/new.md", "new", byYou)
-			case "upload", "purged":
-				beginPicture(t, s, "plan", "key", "new.png")
-				err = s.PublishNoteFile(ctx, "key")
-				if change == "purged" {
-					noticeCheck(t, err)
-					noticeCheck(t, s.DeleteNoteFile(ctx, "plan", "key"))
-					err = s.ForgetNoteFile(ctx, "key")
-				}
-			case "step", "discarded":
-				err = s.AppendLivePageStep("plan", key, 2, liveStep(2))
-				if change == "discarded" {
-					noticeCheck(t, err)
-					err = s.DeleteLivePage("plan", key)
-				}
-			case "running", "proposal":
-				queueImportRun(t, s)
-				claim, e := claimImportRun(ctx, s)
-				noticeCheck(t, e)
-				if change == "proposal" {
-					_, _, _, e = s.WorkingCopy(ctx, claim.Attempt, "")
-					noticeCheck(t, e)
-					noticeCheck(t, s.SubmitNotes(ctx, claim.Attempt, NoteResult{Change: &ProposedNote{Operation: "create", Path: "pages/new.md", Text: []byte("proposal")}}))
-					_, err = s.db.Exec(`UPDATE factory_jobs SET status='succeeded' WHERE id=$1`, claim.Job.ID)
-				}
-			}
-			noticeCheck(t, err)
-			_, err = s.UndoNotebookImport(ctx, "plan")
-			if change == "none" {
-				noticeCheck(t, err)
-				check(importPage, key)
-				if err := s.SaveLivePageState("plan", key, 1, []byte(`{}`)); err == nil {
-					t.Fatal("accepted retired key")
-				}
-			} else if err == nil {
-				t.Fatal("undo discarded", change)
-			} else if _, ok, err := s.NotebookTitle(ctx, "plan"); err != nil || !ok {
-				t.Fatal(ok, err)
-			}
-		})
+func TestPostgresImportCarriesLive(t *testing.T) {
+	s := postgresTicketStore(t)
+	ctx := t.Context()
+	list := importList(moveItem(importPage, "first"))
+	noticeCheck(t, s.SaveLivePageState("plan", importPage, 0, []byte(`{"saved_rev":0}`)))
+	noticeCheck(t, s.SaveLivePageComment("plan", importPage, "id", []byte(`{"text":"comment"}`)))
+	importStart(t, s, list)
+	noticeCheck(t, s.AppendLivePageStep("plan", importPage, 1, liveStep(1)))
+	noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
+	importFinish(t, s, list, nil)
+	n, _, err := s.ReadNote(ctx, "plan", importPage)
+	noticeCheck(t, err)
+	for key, want := range map[string]int{"notes/" + n.ID: 1, importPage: 0} {
+		if page, ok, err := s.LoadLivePage("plan", key); err != nil || ok != (want == 1) || len(page.Steps) != want {
+			t.Fatal(key, page, ok, err)
+		}
+		if comments, err := s.ListLivePageComments("plan", key); err != nil || len(comments) != want {
+			t.Fatal(key, comments, err)
+		}
+	}
+	if path, again, err := s.CarryLivePage(ctx, n.NoteRef); err != nil || again || path != importPage {
+		t.Fatal(path, again, err)
 	}
 }
 
@@ -275,49 +215,26 @@ func TestPostgresImportRace(t *testing.T) {
 	}
 }
 
-// Typing takes the notebook's lock only while an undo is still possible.
+// Nothing can take a notebook out of the database, so typing in it waits for no other change of the notebook.
 func TestPostgresImportTyping(t *testing.T) {
-	moved := func(t *testing.T) (*PostgresStore, string) {
-		s := postgresTicketStore(t)
-		list := importList(moveItem(importPage, "first"))
-		noticeCheck(t, s.SaveLivePageState("plan", importPage, 0, []byte(`{}`)))
-		importStart(t, s, list)
-		noticeCheck(t, s.ImportNotebookBatch(t.Context(), "plan", list, 0, nil))
-		importFinish(t, s, list, nil)
-		id, err := s.NoteID(t.Context(), "plan", importPage)
-		noticeCheck(t, err)
-		return s, "notes/" + id
-	}
-	race := func(t *testing.T, s *PostgresStore, trigger, when string, write func(context.Context) error) error {
-		gate := pauseNotes(t, s, trigger, when)
-		wrote := gate.mustPause(write)
-		undone := gate.start(2, func(ctx context.Context) error { _, err := s.UndoNotebookImport(ctx, "plan"); return err })
-		gate.open()
-		noticeCheck(t, <-wrote)
-		return <-undone
-	}
-	t.Run("an undo takes a saved state along", func(t *testing.T) {
-		s, key := moved(t)
-		noticeCheck(t, race(t, s, "AFTER UPDATE ON factory_live_pages", "NEW.rev=7", func(context.Context) error { return s.SaveLivePageState("plan", key, 7, []byte(`{}`)) }))
-		if page, ok, err := s.LoadLivePage("plan", importPage); err != nil || !ok || page.Rev != 7 {
-			t.Fatal(page, ok, err)
-		}
-		list := importList(moveItem(importPage, "first"))
-		importStart(t, s, list)
-		noticeCheck(t, s.ImportNotebookBatch(t.Context(), "plan", list, 0, nil))
-		importFinish(t, s, list, nil)
-		wantError(t, s.SaveLivePageState("plan", key, 8, []byte(`{}`)), ErrNotebookNotInDatabase)
-		wantError(t, s.SaveLivePageComment("plan", key, "late", []byte(`{"text":"lost"}`)), ErrNotebookNotInDatabase)
-	})
-	t.Run("typing refuses an undo, and then waits for nobody", func(t *testing.T) {
-		s, key := moved(t)
-		ctx := t.Context()
-		wantError(t, race(t, s, "AFTER INSERT ON factory_live_page_steps", "NEW.rev=1", func(context.Context) error { return s.AppendLivePageStep("plan", key, 1, liveStep(1)) }), ErrNotebookImport)
-		tx, err := s.db.BeginTx(ctx, nil)
-		noticeCheck(t, err)
-		defer tx.Rollback()
-		_, err = tx.ExecContext(ctx, `SELECT FROM factory_notebook_homes WHERE notebook='plan' FOR UPDATE`)
-		noticeCheck(t, err)
-		noticeCheck(t, s.AppendLivePageStep("plan", key, 2, liveStep(2)))
-	})
+	s := postgresTicketStore(t)
+	s.db.SetMaxOpenConns(4)
+	ctx := t.Context()
+	list := importList(moveItem(importPage, "first"))
+	importStart(t, s, list)
+	noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
+	importFinish(t, s, list, nil)
+	id, err := s.NoteID(ctx, "plan", importPage)
+	noticeCheck(t, err)
+	tx, err := s.db.BeginTx(ctx, nil)
+	noticeCheck(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `LOCK TABLE factory_notebook_homes IN SHARE ROW EXCLUSIVE MODE`)
+	noticeCheck(t, err)
+	_, err = tx.ExecContext(ctx, `SELECT FROM factory_notebook_homes WHERE notebook='plan' FOR UPDATE`)
+	noticeCheck(t, err)
+	noticeCheck(t, s.SaveLivePageState("plan", "notes/"+id, 0, []byte(`{}`)))
+	noticeCheck(t, s.AppendLivePageStep("plan", "notes/"+id, 1, liveStep(1)))
+	wantError(t, s.SaveLivePageState("plan", "notes/gone", 1, []byte(`{}`)), ErrNotebookNotInDatabase)
+	wantError(t, s.SaveLivePageComment("plan", "notes/gone", "late", []byte(`{"text":"lost"}`)), ErrNotebookNotInDatabase)
 }

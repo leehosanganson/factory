@@ -18,16 +18,6 @@ import (
 
 const transferPath = "/v1/folder/notebooks/plan/move"
 
-func TestNotebookTransferNeedsPostgres(t *testing.T) {
-	now := time.Now()
-	h := notebookTestHandler(t, &now)
-	h.folders.sync(moveReport("worker-one", "boot-one"))
-	w := operatorRequest(h, "POST", transferPath, "")
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "requires PostgreSQL") {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
-}
-
 type transferFixture struct {
 	*noteServer
 	folder *projectsfolder.Folder
@@ -35,6 +25,8 @@ type transferFixture struct {
 	reader projectsfolder.MoveReader
 	before func(projectsfolder.MoveRequest)
 	alter  func(*projectsfolder.MoveList)
+	// refuse makes the Worker say that the folder holds no notebook.
+	refuse bool
 }
 
 func newTransfer(t *testing.T) *transferFixture {
@@ -73,6 +65,10 @@ func (x *transferFixture) answer(op notebookOpDeliver) (any, bool) {
 		if x.before != nil {
 			x.before(q)
 		}
+		if x.refuse {
+			notebookWorkerSync(x.handler, notebookResultDTO{ID: op.ID, Code: "not_found"})
+			return nil, false
+		}
 		if op.Kind == "move_list" {
 			page, e := x.reader.List(ctx, x.folder, "plan", q)
 			if x.alter != nil {
@@ -95,6 +91,8 @@ func (x *transferFixture) answer(op notebookOpDeliver) (any, bool) {
 			break
 		}
 		result, err = x.folder.SavePage(ctx, "plan", welcomePath, in.Content, in.Base, projectsfolder.ActorYou, "Save")
+	case "discard":
+		result = map[string]any{}
 	default:
 		x.t.Errorf("unexpected call %s", op.Kind)
 	}
@@ -113,12 +111,24 @@ func (x *transferFixture) settle() {
 	x.handler.notebooks.move.Lock()
 	defer x.handler.notebooks.move.Unlock()
 }
-func (x *transferFixture) run(action, state, reason string) {
+
+// run lets the server look at the folder as if its next try were due.
+func (x *transferFixture) run(state, reason string) {
 	x.t.Helper()
-	x.want(202, "", "POST", transferPath+action, "")
+	f, n := x.handler.folders, x.handler.notebooks
+	f.mu.Lock()
+	f.settling = time.Time{}
+	f.mu.Unlock()
+	n.mu.Lock()
+	n.tries = nil
+	n.mu.Unlock()
+	x.handler.moveFolders()
 	x.settle()
+	x.shows(state, reason)
+}
+func (x *transferFixture) shows(state, reason string) {
+	x.t.Helper()
 	body := x.want(200, "", "GET", transferPath, "")
-	x.t.Log(body)
 	var result transferStatus
 	x.check(json.Unmarshal([]byte(body), &result))
 	if result.State != state || result.Message != reason {
@@ -165,15 +175,16 @@ func TestPostgresNotebookTransfer(t *testing.T) {
 		starts++
 		if starts == 2 {
 			live.mustStep("alice", snap, 1, "during", `[4,[0,"?"]]`)
-			if w := operatorRequest(x.handler, "POST", transferPath, ""); w.Code != 409 {
-				t.Errorf("second move %d", w.Code)
-			}
+			x.handler.moveFolders() // the next report of the Worker
 			if _, err := x.handler.pages.Save(t.Context(), "plan", welcomePath, "wrong", "", ""); !errors.Is(err, errNotebookMoving) {
 				t.Errorf("write: %v", err)
 			}
 		}
 	}
-	x.run("", "database", "")
+	x.run("folder", moveTyping)
+	live.clock.Advance(liveTypingQuiet)
+	snap = live.open("alice")
+	x.run("database", "")
 	if starts != 3 {
 		t.Fatal(starts)
 	}
@@ -203,17 +214,14 @@ func TestPostgresNotebookTransfer(t *testing.T) {
 	if count != 1 {
 		t.Fatal(count)
 	}
-	x.write("sources/menu.txt", "new")
-	x.run("/undo", "database", moveUndoRefused)
-	x.write("sources/menu.txt", "lunch")
-	x.run("/undo", "folder", "")
-	if back := live.open("alice"); back.Text != "abc!?" {
-		t.Fatal(back.Text)
-	}
-	comments, err = x.store.ListLivePageComments("plan", "pages/a.md")
-	x.check(err)
-	if len(comments) != 1 {
-		t.Fatal(comments)
+	// The folder stays, and what happens there never reaches the database again.
+	x.write("pages/a.md", "old compute")
+	x.handler.folders.sync(moveReport("worker-one", "boot-after"))
+	x.run("database", "")
+	x.saved("pages/a.md", "outside")
+	wantError := x.store.GuardWorkerWrite(t.Context(), "plan", func() { t.Error("the folder took a save") })
+	if !errors.Is(wantError, restjobs.ErrNotebookNotOnWorker) {
+		t.Fatal(wantError)
 	}
 }
 
@@ -230,12 +238,12 @@ func TestPostgresNotebookTransferBlockers(t *testing.T) {
 				page.Blockers = []string{reason}
 			}
 		}
-		x.run("", "folder", reason)
+		x.run("folder", reason)
 		x.check(x.store.GuardWorkerWrite(t.Context(), "plan", func() {}))
 	}
 	x.alter = nil
 	x.handler.folders.sync(moveReport("other", "boot-two"))
-	x.run("", "folder", moveDuplicate)
+	x.run("folder", moveDuplicate)
 }
 
 func TestPostgresNotebookTransferChanges(t *testing.T) {
@@ -277,18 +285,18 @@ func TestPostgresNotebookTransferChanges(t *testing.T) {
 			}
 			switch step {
 			case "copy":
-				x.run("", "database", "")
+				x.run("database", "")
 				x.saved("pages/a.md", "drained")
 			case "outside":
-				x.run("", "folder", "Save or remove your changes to these files first.")
+				x.run("folder", "Save or remove your changes to these files first.")
 			case "late", "late away":
-				x.run("", "database", moveLate)
+				x.run("database", moveLate)
 			case "duplicate":
-				x.run("", "folder", moveDuplicate)
+				x.run("folder", moveDuplicate)
 			case "away", "first away", "verify away", "read away":
-				x.run("", "folder", moveAway)
+				x.run("folder", moveAway)
 			default:
-				x.run("", "folder", moveChanged)
+				x.run("folder", moveChanged)
 			}
 			if step != "copy" && step != "late" && step != "late away" {
 				x.check(x.store.GuardWorkerWrite(t.Context(), "plan", func() {}))
