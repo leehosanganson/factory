@@ -64,7 +64,7 @@ link "Board" 76x44 right 4 15/400 --muted r12
 button "New ticket" 76x44 right 4 15/600 --accent r12
 link "Assets" chosen 76x44 right 4 15/400 --accent on --accent-tint r12
 button "More" 76x44 right 4 15/600 --muted r12
-link .note-project "garden-i7lrba" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
+link .note-project "Garden" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
 span "Note" 32x18 right 0 14/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x44 right 4 14/400 --muted r7
 button .icon-action "Page options" 44x44 right 0 15/500 --ink-soft r7
@@ -79,7 +79,7 @@ colours --accent=rgb(48,76,174) --accent-tint=rgb(234,240,252) --ink=rgb(15,25,4
 ## I add the line "Water the basil every day."
 picture 04.png
 # page "Welcome"
-link .note-project "garden-i7lrba" (Back to pages) 269x44 at 16,2 15/500 --ink-soft
+link .note-project "Garden" (Back to pages) 269x44 at 16,2 15/500 --ink-soft
 span "Note" 32x18 right 0 14/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x44 right 4 14/400 --muted r7
 button .icon-action "Page options" 44x44 right 0 15/500 --ink-soft r7
@@ -98,7 +98,7 @@ link "Board" 76x44 right 4 15/400 --muted r12
 button "New ticket" 76x44 right 4 15/600 --accent r12
 link "Assets" chosen 76x44 right 4 15/400 --accent on --accent-tint r12
 button "More" 76x44 right 4 15/600 --muted r12
-link .note-project "garden-i7lrba" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
+link .note-project "Garden" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
 span "Note" 32x18 right 0 14/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x44 right 4 14/400 --muted r7
 button .icon-action "Page options" 44x44 right 0 15/500 --ink-soft r7
@@ -112,6 +112,9 @@ colours --accent=rgb(48,76,174) --accent-tint=rgb(234,240,252) --ink=rgb(15,25,4
 ## the note says "Water the basil every day."
 same screen
 
+## the note is in "Garden"
+same screen
+
 ## "Garden" is in the list of projects
 presses "More"
 picture 06.png
@@ -121,7 +124,7 @@ link "Board" 76x44 right 4 15/400 --muted r12
 button "New ticket" 76x44 right 4 15/600 --accent r12
 link "Assets" chosen 76x44 right 4 15/400 --accent on --accent-tint r12
 button "More" 76x44 right 4 15/600 --muted on --hover r12
-link .note-project "garden-i7lrba" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
+link .note-project "Garden" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
 span "Note" 32x18 right 0 14/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x44 right 4 14/400 --muted r7
 button .icon-action "Page options" 44x44 right 0 15/500 --ink-soft r7
@@ -173,7 +176,7 @@ link "Board" 76x44 right 4 15/400 --muted r12
 button "New ticket" 76x44 right 4 15/600 --accent r12
 link "Assets" chosen 76x44 right 4 15/400 --accent on --accent-tint r12
 button "More" 76x44 right 4 15/600 --muted r12
-link .note-project "garden-i7lrba" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
+link .note-project "Garden" (Back to pages) 269x44 over x16 y-789 15/500 --ink-soft
 span "Note" 32x18 right 0 14/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x44 right 4 14/400 --muted r7
 button .icon-action "Page options" 44x44 right 0 15/500 --ink-soft r7

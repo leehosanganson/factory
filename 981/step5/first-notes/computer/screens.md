@@ -91,7 +91,7 @@ button .icon-action "New project" 30x30 right 89 14/500 --ink-soft r7
 link "Garden" 181x30 below 4 x12 14/400 --ink-soft r7
 link "Settings" 181x30 below 286 x12 14/400 --ink-soft r7
 button .quiet "Your account" 181x30 below 0 x12 14/400 --ink-soft r7
-link .note-project "garden-77c7y3" (Back to pages) 892x30 right 32 y-667 14/500 --ink-soft
+link .note-project "Garden" (Back to pages) 892x30 right 32 y-667 14/500 --ink-soft
 span "Note" 29x18 right 4 13/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x30 right 4 13/400 --muted r7
 link .icon-action "History" 30x30 right 4 14/500 --ink-soft r7
@@ -122,7 +122,7 @@ button .icon-action "New project" 30x30 right 89 14/500 --ink-soft r7
 link "Garden" 181x30 below 4 x12 14/400 --ink-soft r7
 link "Settings" 181x30 below 286 x12 14/400 --ink-soft r7
 button .quiet "Your account" 181x30 below 0 x12 14/400 --ink-soft r7
-link .note-project "garden-77c7y3" (Back to pages) 892x30 right 32 y-667 14/500 --ink-soft
+link .note-project "Garden" (Back to pages) 892x30 right 32 y-667 14/500 --ink-soft
 span "Note" 29x18 right 4 13/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x30 right 4 13/400 --muted r7
 link .icon-action "History" 30x30 right 4 14/500 --ink-soft r7
@@ -138,6 +138,9 @@ colours --accent=rgb(48,76,174) --hover=rgb(221,229,242) --ink=rgb(15,25,41) --i
 same screen
 
 ## the note says "Water the basil every day."
+same screen
+
+## the note is in "Garden"
 same screen
 
 ## "Garden" is in the list of projects
@@ -203,7 +206,7 @@ button .icon-action "New project" 30x30 right 89 14/500 --ink-soft r7
 link "Garden" 181x30 below 4 x12 14/400 --ink-soft r7
 link "Settings" 181x30 below 286 x12 14/400 --ink-soft r7
 button .quiet "Your account" 181x30 below 0 x12 14/400 --ink-soft r7
-link .note-project "garden-77c7y3" (Back to pages) 892x30 right 32 y-667 14/500 --ink-soft
+link .note-project "Garden" (Back to pages) 892x30 right 32 y-667 14/500 --ink-soft
 span "Note" 29x18 right 4 13/400 --muted
 button .asset-tag-id "A-2" (Copy A-2) 31x30 right 4 13/400 --muted r7
 link .icon-action "History" 30x30 right 4 14/500 --ink-soft r7
