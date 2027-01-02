@@ -140,8 +140,7 @@ func TestPostgresNotebookTransferSkippedVersions(t *testing.T) {
 		}
 	}
 	x.want(202, "", "POST", transferPath, "")
-	x.handler.notebooks.move.Lock()
-	x.handler.notebooks.move.Unlock()
+	x.settle()
 	if body := x.want(200, "", "GET", transferPath, ""); !strings.Contains(body, `"state":"database"`) || !strings.Contains(body, `"skipped":1`) {
 		t.Fatal(body)
 	}

@@ -40,6 +40,11 @@ type transferFixture struct {
 func newTransfer(t *testing.T) *transferFixture {
 	store, db := newPostgresAPIDatabase(t, 5, restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
 	s := &noteServer{t: t, store: store, db: db, handler: newPostgresRemoteWorkerHandler(t, store)}
+	return newTransferOn(s)
+}
+
+func newTransferOn(s *noteServer) *transferFixture {
+	t := s.t
 	s.report("plan")
 	s.handler.config.FileStore = filestore.NewFolder(t.TempDir())
 	root := t.TempDir()
@@ -102,11 +107,16 @@ func (x *transferFixture) answer(op notebookOpDeliver) (any, bool) {
 	}
 	return result, true
 }
+
+// settle waits for the move at work.
+func (x *transferFixture) settle() {
+	x.handler.notebooks.move.Lock()
+	defer x.handler.notebooks.move.Unlock()
+}
 func (x *transferFixture) run(action, state, reason string) {
 	x.t.Helper()
 	x.want(202, "", "POST", transferPath+action, "")
-	x.handler.notebooks.move.Lock()
-	x.handler.notebooks.move.Unlock()
+	x.settle()
 	body := x.want(200, "", "GET", transferPath, "")
 	x.t.Log(body)
 	var result transferStatus
