@@ -11,11 +11,11 @@ import (
 	"testing"
 )
 
-// rawReads reach stored work or a notebook without asking who wants it. access.go asks.
+// rawReads reach stored work or a notebook without asking who wants it. accessGateFiles ask.
 //
 // The guard only compares names, so these need a reviewer: a store kept under another name, a new read in a place
 // rawReadsAllowed already lists (above all a route in notebook_projects.go before its check), and a method of
-// access.go that forgets CanOpen, unless access_test.go calls it.
+// accessGateFiles that forgets CanOpen, unless access_test.go calls it.
 var rawReads = []string{
 	"manager", "pages", "backend", "notes", "workerOnly",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
@@ -24,8 +24,18 @@ var rawReads = []string{
 	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }
 
-// rawReadsAllowed lists the only places outside access.go that may use rawReads, and why. A key is a whole
-// file, or one function of a file. Prefer a viewer method in access.go to a new line here.
+// accessGateFiles are the only files of the access gate: access.go and its subject files.
+var accessGateFiles = []string{
+	"access.go",
+	"access_events.go",
+	"access_notes.go",
+	"access_projects.go",
+	"access_runs.go",
+	"access_tickets.go",
+}
+
+// rawReadsAllowed lists the only places outside accessGateFiles that may use rawReads, and why. A key is a whole
+// file, or one function of a file. Prefer a viewer method in accessGateFiles to a new line here.
 var rawReadsAllowed = map[string]string{
 	// No person asks: work the server does on its own.
 	"phone_alerts.go":                    "builds the operator's alerts",
@@ -107,9 +117,14 @@ func TestOnlyTheGateReadsStoredWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, gate := range accessGateFiles {
+		if !slices.Contains(paths, gate) {
+			t.Errorf("accessGateFiles lists %q, which does not exist: remove the line", gate)
+		}
+	}
 	used := map[string]bool{}
 	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") || path == "access.go" {
+		if strings.HasSuffix(path, "_test.go") || slices.Contains(accessGateFiles, path) {
 			continue
 		}
 		source, err := os.ReadFile(path)

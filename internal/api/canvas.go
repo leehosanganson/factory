@@ -10,7 +10,7 @@ import (
 )
 
 // Where the cards on a project's canvas stand. A card is a folder of the project, or a page, picture or request in one.
-// Who sees the project page moves its cards. What they see of it is decided by canvasGate of access.go, and no answer
+// Who sees the project page moves its cards. What they see of it is decided by canvasGate of access_projects.go, and no answer
 // may tell of anything else.
 
 // canvasAddress is the project page a canvas is on: a project, or a folder that stands alone. One of the two is set.
