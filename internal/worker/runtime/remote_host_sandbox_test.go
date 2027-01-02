@@ -621,7 +621,7 @@ func TestHostSandboxedClaudeSaysHowToSignIn(t *testing.T) {
 	var output strings.Builder
 	log.SetOutput(&output)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	client := &remoteWorkerClient{requireCredentials: true, host: host, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude", host: host}})}
+	client := &remoteWorkerClient{requireCredentials: true, host: host, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {executable: "/bin/sh", adapter: "claude", host: host}})}
 	client.applyAgentReplyLocked(restapi.WorkerHarnessReply{Agents: map[string]restapi.WorkerAgentReply{"claude": {HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "some-model"}}}})
 	client.validateRun(context.Background(), "claude")
 	if reason := client.harnessRuns["claude"].reason; reason != harness.ReasonCredentialsUnavailable {

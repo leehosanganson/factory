@@ -1731,7 +1731,7 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 		t.Fatal(err)
 	}
 	client.bootID = "boot-a"
-	client.harnessRuns = map[string]*harnessAgentRun{"pi": {native: nativeHarness{adapter: "pi"}}}
+	client.harnessRuns = map[string]*harnessAgentRun{"pi": {native: nativeHarness{executable: "/bin/sh", adapter: "pi"}}}
 	// This Controller refused the newer fields just now; TestRemoteWorkerSaysItIsSandboxed has them all.
 	client.agentBriefsRejected.Store(time.Now().Unix())
 	client.handInRejected.Store(time.Now().Unix())
@@ -1782,7 +1782,7 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 				defer server.Close()
 				client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client(), workerID: "worker-a", bootID: "boot-a", folderProjects: true, formerWorkerIDs: []string{"local-worker"},
 					research:    func(context.Context, string) ([]webresearch.Page, error) { return nil, nil },
-					harnessRuns: map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}}}}
+					harnessRuns: map[string]*harnessAgentRun{"claude": {native: nativeHarness{executable: "/bin/sh", adapter: "claude"}}}}
 				if sandboxed {
 					client.sandbox = &sandboxExecutor{}
 				}
@@ -1860,11 +1860,11 @@ func TestRemoteWorkerSendsTheFormerIDsOfItsConfig(t *testing.T) {
 
 // A Worker whose agents cannot resume, or that runs in a sandbox, never asks for live notes.
 func TestRemoteWorkerOffersLiveNotesOnlyForResumableAgents(t *testing.T) {
-	client := &remoteWorkerClient{harnessRuns: map[string]*harnessAgentRun{"gemini": {native: nativeHarness{adapter: "gemini"}}}}
+	client := &remoteWorkerClient{harnessRuns: map[string]*harnessAgentRun{"gemini": {native: nativeHarness{executable: "/bin/sh", adapter: "gemini"}}}}
 	if client.offersLiveNotes() {
 		t.Fatal("a Gemini-only Worker offers live notes")
 	}
-	client.harnessRuns = map[string]*harnessAgentRun{"pi": {native: nativeHarness{adapter: "pi"}}}
+	client.harnessRuns = map[string]*harnessAgentRun{"pi": {native: nativeHarness{executable: "/bin/sh", adapter: "pi"}}}
 	if !client.offersLiveNotes() {
 		t.Fatal("a Worker with a resumable agent does not offer live notes")
 	}
@@ -1908,7 +1908,7 @@ func TestRemoteWorkerClaimLearnsBothRefusalsFromOneClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.bootID = "boot-a"
-	client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{adapter: "claude"}}}
+	client.harnessRuns = map[string]*harnessAgentRun{"claude": {native: nativeHarness{executable: "/bin/sh", adapter: "claude"}}}
 	if first, err := client.claim(context.Background(), "claim-first"); err != nil || first == nil || first.Job.ID != jobID {
 		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
 	}

@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -143,8 +142,12 @@ func (c *remoteWorkerClient) useSandbox(executor *sandboxExecutor) {
 	c.harnessMu.Lock()
 	defer c.harnessMu.Unlock()
 	c.sandbox = executor
+	warnings := newVersionWarnings(true)
 	for _, run := range c.harnessRuns {
 		run.native.sandbox = executor
+		if version := executor.agentVersions[strings.TrimPrefix(run.native.adapter, "a2a-")]; version != "" {
+			warnings.check(run.native.name(), version)
+		}
 	}
 }
 
@@ -461,7 +464,7 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 	defer c.harnessMu.Unlock()
 	ready := false
 	for _, run := range c.harnessRuns {
-		ready = ready || c.runCredentialsReadyLocked(run)
+		ready = ready || (run.native.adapter == "" || run.native.programAvailable()) && c.runCredentialsReadyLocked(run)
 	}
 	return &ready
 }
@@ -1173,11 +1176,18 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
 		if !sandboxed {
+			var missing []string
 			for _, name := range sortedNativeNames(natives) {
 				native := natives[name]
-				if _, err := exec.LookPath(native.executable); err != nil {
-					return fmt.Errorf("configured %s executable is unavailable", native.name())
+				if !native.programAvailable() {
+					missing = append(missing, fmt.Sprintf("%s (%s)", name, native.name()))
 				}
+			}
+			if len(missing) == len(natives) {
+				return fmt.Errorf("no agent program available: %s. %s", strings.Join(missing, ", "), installAgent)
+			}
+			for _, agent := range missing {
+				log.Printf("agent %s is not ready: program not found. %s", agent, installAgent)
 			}
 		}
 		lock, err := lockNativeWorker()
@@ -1244,7 +1254,10 @@ func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	}
 	var programs []string
 	for _, profile := range config.HarnessProfiles {
-		programs = append(programs, profile.Executable)
+		// A missing agent has no folder to probe. Each launch checks its mounts again.
+		if _, err := agentPath(profile.Executable); err == nil {
+			programs = append(programs, profile.Executable)
+		}
 	}
 	return hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: hostProtectedPaths(config, results), Programs: programs})
 }

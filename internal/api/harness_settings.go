@@ -107,9 +107,10 @@ type agentHarness struct {
 // workerCheck is one Worker's own check of an agent. The settings above are what the admin sees: they pass with the
 // first Worker that passes, and fail only when no other Worker passed or still checks.
 type workerCheck struct {
-	models       []HarnessModel
-	keyProviders []string
-	needsModel   bool
+	programMissing bool // independent of the saved model check
+	models         []HarnessModel
+	keyProviders   []string
+	needsModel     bool
 	// revision and base are the agent's choice and check that this belongs to. validation is the number this Worker is
 	// asked for; it differs from base when only this Worker checks again.
 	revision, base, validation uint64
@@ -122,7 +123,7 @@ type workerCheck struct {
 func (a *agentHarness) check(workerID string) *workerCheck {
 	c, s := a.checks[workerID], a.settings
 	if c != nil && (c.status == "" || c.revision != s.Revision || c.base != s.Validation) {
-		*c = workerCheck{models: c.models, keyProviders: c.keyProviders, needsModel: c.needsModel, revision: s.Revision, base: s.Validation, validation: s.Validation, status: "pending"}
+		*c = workerCheck{programMissing: c.programMissing, models: c.models, keyProviders: c.keyProviders, needsModel: c.needsModel, revision: s.Revision, base: s.Validation, validation: s.Validation, status: "pending"}
 	}
 	return c
 }
@@ -414,7 +415,11 @@ func validHarnessReport(report harnessReport) bool {
 	seen := make(map[string]bool, len(report.Agents))
 	for _, agent := range report.Agents {
 		_, known := harnessAgentLabels[agent.Adapter]
-		if !validCapabilities(agent) || agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(agent.Reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) || agent.Harness != "" && !agentNamePattern.MatchString(agent.Harness) {
+		reason := agent.Reason
+		if agent.Result == "idle" && reason == harness.ReasonProgramMissing {
+			reason = ""
+		}
+		if !validCapabilities(agent) || agent.Name == "" || !validAgentName(agent.Name) || seen[agent.Name] || !known || !harnessResults[agent.Result] || !validHarnessFields(reason, agent.Models, agent.APIKeyProviders) || !validReportedIsolation(agent.Isolation) || agent.Harness != "" && !agentNamePattern.MatchString(agent.Harness) {
 			return false
 		}
 		seen[agent.Name] = true
@@ -520,7 +525,15 @@ func (h *Handler) agentReadyLocked(agent *agentHarness) bool {
 		return false
 	}
 	if agent.settings.Revision == 0 {
-		return h.config.HarnessSettingsFile == ""
+		if h.config.HarnessSettingsFile != "" {
+			return false
+		}
+		for _, c := range agent.checks {
+			if !c.programMissing {
+				return true
+			}
+		}
+		return len(agent.checks) == 0
 	}
 	return agent.settings.Confirmed && h.checkedLocked(agent)
 }
@@ -537,7 +550,7 @@ func (h *Handler) checkedLocked(agent *agentHarness) bool {
 
 func (h *Handler) checkedOnLocked(workerID string, agent *agentHarness) bool {
 	c := agent.check(workerID)
-	return c != nil && c.status == "passed" && agent.settings.Status == "passed" && h.now().Sub(h.harness.isolation[workerID].agreed) < workerFreshness
+	return c != nil && !c.programMissing && c.status == "passed" && agent.settings.Status == "passed" && h.now().Sub(h.harness.isolation[workerID].agreed) < workerFreshness
 }
 
 // harnessReady reports whether any agent may run work. Without a configured agent, only a server with no settings file is ready.
@@ -558,6 +571,9 @@ func (h *Handler) harnessReady() bool {
 
 // readyOnLocked checks the choice in use on this Worker, not a check passed elsewhere.
 func (h *Handler) readyOnLocked(workerID string, agent *agentHarness) bool {
+	if c := agent.checks[workerID]; c != nil && c.programMissing {
+		return false
+	}
 	if h.needsWorkerUpdateLocked(agent) {
 		return false
 	}
@@ -1318,6 +1334,7 @@ func (h *Handler) recordOfferedLocked(workerID string, choice *agentHarness, ada
 		}
 	}
 	c := choice.checks[workerID]
+	c.programMissing = r.Reason == harness.ReasonProgramMissing
 	c.models, c.keyProviders, c.needsModel = r.Models, r.APIKeyProviders, r.NeedsModel
 }
 

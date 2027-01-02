@@ -88,6 +88,7 @@ const (
 	ReasonModelUnavailable       = "model_unavailable"
 	ReasonProviderUnreachable    = "provider_unreachable"
 	ReasonQuotaExhausted         = "quota_exhausted"
+	ReasonProgramMissing         = "program_missing"
 	ReasonTimeout                = "timeout"
 	ReasonUnknown                = "unknown"
 )

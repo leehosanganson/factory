@@ -177,6 +177,29 @@ func TestTwoWorkersDoNotRestartEachOthersChecks(t *testing.T) {
 	b.wantOffered("claude")
 }
 
+func TestAgentProgramMissingStopsMentionUntilRestored(t *testing.T) {
+	f, a, _ := twoWorkers(t, map[string]string{"pi": "passed", "codex": "passed"})
+	for _, missing := range []bool{true, false} {
+		r := a.reports["pi"]
+		if missing {
+			r.Result, r.Reason = "idle", "program_missing"
+		} else {
+			r.Result, r.Reason = "passed", ""
+		}
+		a.report()
+		policy := &restjobs.ReplyPolicy{}
+		f.h.mentionDirectory(httptest.NewRequest("GET", "/", nil), restjobs.ThreadSnapshot{}, policy)
+		if slices.Contains(policy.ReadyAgents, "pi") == missing {
+			t.Errorf("missing %t, reply agents %v", missing, policy.ReadyAgents)
+		}
+		if missing {
+			a.wantOffered("codex")
+		} else {
+			a.wantOffered("codex", "pi")
+		}
+	}
+}
+
 func TestMentionNeedsOneReadyReplyWorker(t *testing.T) {
 	for _, tc := range []struct {
 		name, passed, failed string

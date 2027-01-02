@@ -296,15 +296,29 @@ func (c *workerChecker) checkAgents(ctx context.Context, agents []*checkedAgent,
 	}
 }
 
+const installAgent = "Install it, or correct its path in the configuration."
+
+func agentPath(executable string) (string, error) {
+	return exec.LookPath(executable)
+}
+
+func (native nativeHarness) programAvailable() bool {
+	if native.sandbox != nil {
+		return true
+	}
+	_, err := agentPath(native.executable)
+	return err == nil
+}
+
 func (c *workerChecker) checkAgent(ctx context.Context, native nativeHarness, sandboxReady bool) CheckPoint {
 	point := CheckPoint{Part: "agents", State: CheckOK}
 	if c.docker {
 		point.Words = "in the image of the sandbox. Its version is not checked here"
 		return point
 	}
-	path, err := exec.LookPath(native.executable)
+	path, err := agentPath(native.executable)
 	if err != nil {
-		point.State, point.Words, point.Fix = CheckProblem, "not found", "Install it, or correct its path in the configuration."
+		point.State, point.Words, point.Fix = CheckProblem, "not found", installAgent
 		return point
 	}
 	if !isNativeAdapter(native.adapter) {
@@ -324,12 +338,17 @@ func (c *workerChecker) checkAgent(ctx context.Context, native nativeHarness, sa
 	if err == nil {
 		point.Found = workers.AgentVersion(native.name(), output)
 	}
+	return versionDecision(point, c.in.Image)
+}
+
+// Older versions only warn in this release.
+func versionDecision(point CheckPoint, image bool) CheckPoint {
 	switch {
 	case point.Found == "":
 		point.State, point.Words, point.Fix = CheckWarning, "its version cannot be read", "Run it yourself with --version. The oldest that Factory was tried with is "+point.Required+"."
 	case workers.Older(point.Found, point.Required):
 		point.State, point.Words, point.Fix = CheckWarning, fmt.Sprintf("version %s is older than %s, the oldest that Factory was tried with", point.Found, point.Required), "Update it: a later release may not use it."
-		if c.in.Image {
+		if image {
 			point.Fix = "Update the image of the Worker: a later release may not use it."
 		}
 	default:
