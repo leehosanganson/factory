@@ -119,7 +119,7 @@ When('I approve once without scrolling', async ({ page }) => {
   const box = (await button.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 });
-Then('the ticket is done', ({ page }) => expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible());
+Then('the ticket is done', ({ page }) => expect(review(page).locator('.ticket-state').getByText('Done', { exact: true })).toBeVisible());
 
 const lane = (page: Page, name: string) => page.getByRole('region', { name, exact: true }).getByRole('article');
 

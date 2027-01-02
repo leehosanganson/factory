@@ -39,10 +39,10 @@ function moveLinks(links: DraftLink[], before: string, after: string, caret: num
   return kept;
 }
 
-type Props = { placeholder: string; project: string; links: DraftLink[]; value: string; change: (value: string, links: DraftLink[]) => void; choices: Mention[]; answering: boolean; pending: boolean; ready: boolean; optional?: boolean };
+type Props = { placeholder?: string; project: string; links: DraftLink[]; value: string; change: (value: string, links: DraftLink[]) => void; choices: Mention[]; pending: boolean; ready: boolean; optional?: boolean };
 
 // ready says that the button would send what is typed.
-export function CommentField({ placeholder, project, links, value, change, choices, answering, pending, ready, optional = false }: Props) {
+export function CommentField({ placeholder, project, links, value, change, choices, pending, ready, optional = false }: Props) {
   const roles = useContext(AgentRoles);
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -130,7 +130,7 @@ export function CommentField({ placeholder, project, links, value, change, choic
 
   return <>
     <div className="comment-input">
-      <textarea id="thread-comment" ref={input} placeholder={answering ? undefined : placeholder}
+      <textarea id="thread-comment" ref={input} placeholder={placeholder}
         rows={1} data-kept required={!optional} value={value} readOnly={pending} aria-autocomplete="list"
         aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
         onBlur={close} onClick={close} onChange={event => {

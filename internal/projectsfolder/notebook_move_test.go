@@ -92,6 +92,9 @@ func TestMoveHistory(t *testing.T) {
 		pages++
 		req.Head = list.Head
 		for _, item := range list.Items {
+			if item.Path == page && (item.Version == nil || item.Version.Time.IsZero() || item.Version.ID != item.Commit || item.Commit != "" && item.Version.Description != "version") {
+				t.Fatalf("history metadata: %+v", item.Version)
+			}
 			if item.Removed {
 				if item.Path == page {
 					texts = append(texts, "removed")

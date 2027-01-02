@@ -13,7 +13,8 @@ import (
 // ignores global configuration, so the tests do not depend on the machine.
 func testGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	full := append([]string{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgSign=false"}, args...)
+	// Without the last setting Git tidies up in the background after a commit, while a test reads the folder.
+	full := append([]string{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgSign=false", "-c", "maintenance.auto=false"}, args...)
 	cmd := exec.Command("git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(gitEnvironment(), "HOME="+t.TempDir())

@@ -38,13 +38,14 @@ type MoveRequest struct {
 }
 
 type MoveItem struct {
-	Path    string `json:"path"`
-	Commit  string `json:"commit,omitempty"`
-	Removed bool   `json:"removed,omitempty"`
-	Skipped bool   `json:"skipped,omitempty"`
-	Size    int    `json:"size"`
-	SHA256  string `json:"sha256,omitempty"`
-	Data    []byte `json:"data,omitempty"`
+	Path    string   `json:"path"`
+	Commit  string   `json:"commit,omitempty"`
+	Version *Version `json:"version,omitempty"`
+	Removed bool     `json:"removed,omitempty"`
+	Skipped bool     `json:"skipped,omitempty"`
+	Size    int      `json:"size"`
+	SHA256  string   `json:"sha256,omitempty"`
+	Data    []byte   `json:"data,omitempty"`
 	blob    string
 }
 
@@ -314,7 +315,8 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 	if len(page.Waiting) > 0 {
 		page.Blockers = append(page.Blockers, "Review the waiting changes first.")
 	}
-	if err := r.history(ctx, head); err != nil {
+	headVersion, err := r.history(ctx, head)
+	if err != nil {
 		return err
 	}
 	// A combined diff omits a result inherited from one parent. Reconcile
@@ -330,7 +332,7 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 		item := last[path]
 		id, present := tracked[path]
 		if present && (item.Removed || id != item.blob) || !present && !item.Removed {
-			r.items = append(r.items, MoveItem{Path: path, Commit: head, blob: id, Removed: !present})
+			r.items = append(r.items, MoveItem{Path: path, Commit: head, Version: headVersion, blob: id, Removed: !present})
 		}
 	}
 	r.head, r.tracked = head, tracked
@@ -360,12 +362,12 @@ func (r *MoveReader) addWorking(page *MoveList) {
 
 // Combined diffs show a merge only where its result differs from all parents. No path filter:
 // history simplification must not drop a side branch. -z keeps tabs, quotes and newlines literal.
-func (r *MoveReader) history(ctx context.Context, head string) error {
-	log, err := moveGit(ctx, r.dir, 8<<20, "log", "--reverse", "--topo-order", "--raw", "-c", "--no-renames", "--no-abbrev", "-z", "--format=%H", head, "--")
+func (r *MoveReader) history(ctx context.Context, head string) (*Version, error) {
+	log, err := moveGit(ctx, r.dir, 8<<20, "log", "--reverse", "--topo-order", "--raw", "-c", "--no-renames", "--no-abbrev", "-z", historyLogFormat, head, "--")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var commit string
+	var version, headVersion *Version
 	for log != "" {
 		var line string
 		line, log, _ = strings.Cut(log, "\x00")
@@ -373,13 +375,20 @@ func (r *MoveReader) history(ctx context.Context, head string) error {
 		if line == "" {
 			continue
 		}
-		if ValidVersionID(line) {
-			commit = line
+		if !strings.HasPrefix(line, ":") {
+			v, err := parseVersionRecord(line)
+			if err != nil || !ValidVersionID(v.ID) {
+				return nil, ErrUnsupportedLayout
+			}
+			version = &v
+			if v.ID == head {
+				headVersion = version
+			}
 			continue
 		}
 		fields := strings.Fields(line)
-		if commit == "" || !strings.HasPrefix(line, ":") || len(fields) < 5 || len(fields)%2 != 1 {
-			return ErrUnsupportedLayout
+		if version == nil || len(fields) < 5 || len(fields)%2 != 1 {
+			return nil, ErrUnsupportedLayout
 		}
 		var path string
 		path, log, _ = strings.Cut(log, "\x00")
@@ -388,21 +397,21 @@ func (r *MoveReader) history(ctx context.Context, head string) error {
 		}
 		mode, id := fields[len(fields)/2-1], fields[len(fields)-2]
 		if len(path) > 1024 {
-			return ErrTooLarge
+			return nil, ErrTooLarge
 		}
 		if !ValidVersionID(id) {
-			return ErrUnsupportedLayout
+			return nil, ErrUnsupportedLayout
 		}
-		item := MoveItem{Path: path, Commit: commit, blob: id, Removed: mode == "000000"}
+		item := MoveItem{Path: path, Commit: version.ID, Version: version, blob: id, Removed: mode == "000000"}
 		if !item.Removed && !strings.HasPrefix(mode, "100") {
 			item.blob = ""
 		}
 		r.items = append(r.items, item)
 		if len(r.items) > MaxMoveItems {
-			return ErrTooLarge
+			return nil, ErrTooLarge
 		}
 	}
-	return nil
+	return headVersion, nil
 }
 
 // Both passes yield to the serial Worker loop between batches. A single
@@ -461,6 +470,13 @@ func (s *moveScan) advance(ctx context.Context, dir string) error {
 		}
 		read += len(data)
 		item := MoveItem{Path: path, Size: len(data), SHA256: moveHash(data)}
+		if ValidPagePath(path) {
+			info, err := os.Lstat(filepath.Join(dir, path))
+			if err != nil {
+				return err
+			}
+			item.Version = &Version{Time: info.ModTime().UTC()}
+		}
 		if strings.HasPrefix(path, "pages/") {
 			// Compare with Git's blob ID only to avoid counting unchanged files twice.
 			h := sha1.New()

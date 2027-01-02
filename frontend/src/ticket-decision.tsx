@@ -271,13 +271,14 @@ export function TeammateReview({ review, frame }: { review: OwnerProps; frame: F
       {checks.below}
     </section>
   );
+  if (frame.taskTurn) return <Discussion {...review} {...frame} answering={false}/>;
   return <Discussion {...review} {...frame} answering={false} actionable={job}
     run={row => <TeammateJob job={row} review={review} decision={row === job && decision}/>}
     decision={job && (({ earlier }) => <DecisionRow thread={thread} job={job} earlier={earlier} approval={waiting ? approval : {}} checks={checks}/>)} />;
 }
 
 // Personal work uses the same controls before and after an agent handoff.
-export function TodoTicket({ review }: { review: ReviewProps }) {
+export function TodoTicket({ review, controls }: { review: ReviewProps; controls?: ReactNode }) {
   const { thread, threadPending, completeThread, assign } = review;
   const started = personWorking(thread);
   const start = (!thread.github_issue || (thread.github_issue.state === 'open' && thread.github_issue.version)) && !started && assign.work && (!thread.owner || thread.owner_mine);
@@ -288,12 +289,12 @@ export function TodoTicket({ review }: { review: ReviewProps }) {
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {thread.github_issue ? null : text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
-        {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
+        {thread.github_issue ? null : text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !controls && !thread.task && <p className="muted">No description.</p>}
+        {controls ?? ((started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
           <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>
           {start && <button type="button" disabled={busy} onClick={() => { if (assign.reviewIssue?.() !== false) void assign.work?.(thread, true); }}>Start</button>}
-        </div>}
+        </div>)}
       </section>
     </article>
   );
@@ -444,7 +445,7 @@ export function Decision({ review, frame, job, agent, todo }: { review: OwnerPro
   const missingCommit = pull && !pull.commit && !pull.can_merge && !['merged', 'closed', 'changes_requested'].includes(pull.review?.state ?? '') ? result : undefined;
   const instructions = <p className="check-next">Factory cannot show the recorded commit. Merge on GitHub and ask an operator to close the ticket.</p>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
-  if (todo || !job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
+  if (todo || !job) return <Discussion {...review} {...frame} answering={frame.taskTurn && review.answering} agent={agent} todo={todo}/>;
   const previousCheck = !earlierChange && skippedUnchanged(job) && (thread.check === 'check_failed' || thread.check === 'not_checked')
     ? threadJobs.filter(run => run.status === 'succeeded' && !skippedUnchanged(run)).at(-1) : undefined;
   const current = <>

@@ -16,7 +16,7 @@ import { RunPlace, type RunDetails } from './trust-line';
 import type { AgentStep } from './live-step';
 import { AgentChip, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
-import { answerPending, personWorking, requestStatus, StateMark, StatusChip } from './status';
+import { statusEntry, answerPending, personWorking, requestStatus, StateMark, StatusChip } from './status';
 import { userHref } from './route';
 import { ownerLabel } from './thread-owner';
 import { assignedAgentLabel, ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
@@ -28,7 +28,9 @@ import { useFolderLabel } from './folder-names';
 import type { GivenNote } from './given-notes';
 import { personTurn, TurnFace } from './turn';
 import type { DiscussionProps } from './discussion';
-import { threadAgentLabel, type AgentChoice } from './agent-field';
+import { TaskControls, TicketTaskList } from './ticket-tasks';
+import { useTicketTasks } from './use-ticket-tasks';
+import { agentLabel, threadAgentLabel, type AgentChoice } from './agent-field';
 import type { FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-setup';
@@ -309,6 +311,12 @@ export function RequestReview(props: ReviewProps) {
     sendInstruction: async (...args) => reviewIssue() && props.sendInstruction(...args),
     sendFollowup: async (...args) => reviewIssue() && props.sendFollowup(...args),
   } satisfies OwnerProps;
+  const tasks = useTicketTasks(review);
+  const taskTicket = tasks.hasList && !tasks.pair;
+  const taskTurn = taskTicket && !thread.completed_at && (tasks.open > 0 || !(pullURL || latest?.folder_result || notes?.waits));
+  const waitingForStart = taskTurn && status.key === 'todo' && tasks.tasks.some(t => t.agent && t.state === 'ready');
+  const shownStatus = taskTurn && (tasks.mineNow || !tasks.open && !threadReadOnly) ? statusEntry('needs_you')
+    : waitingForStart ? { ...status, word: 'Waiting to start' } : status;
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -380,9 +388,9 @@ export function RequestReview(props: ReviewProps) {
       <div className="ticket-about">
         <div className="ticket-facts">
           <div className="request-context">
-            <span ref={outcome} tabIndex={-1} className="ticket-state" data-approved={finished || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
-            {(canAssign || !thread.steps?.length) && assignment}
-            {turn && !ownerTurn && <TurnFace turn={turn}/>}
+            <span ref={outcome} tabIndex={-1} className="ticket-state" data-approved={finished || undefined}><StateMark state={shownStatus.key} still={started}/><StatusChip status={shownStatus} className="status"/></span>
+            {!taskTicket && (canAssign || !thread.steps?.length) && assignment}
+            {!taskTicket && turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
           <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged} pullURL={[...threadJobs].reverse().find(job => job.pull_request)?.pull_request?.url}/>
           <div className="ticket-properties">
@@ -412,6 +420,7 @@ export function RequestReview(props: ReviewProps) {
         {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>
+      <TicketTaskList model={tasks} review={review}/>
       {criteria.section}
       {thread.github_issue && <section className="issue-related"><h3>Related</h3>
         <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">GitHub #{thread.github_issue.number}</a>
@@ -422,7 +431,8 @@ export function RequestReview(props: ReviewProps) {
       {ticketAssets.section}
     </div>
   );
-  const frame = { heading: <>{heading}{updated}</>, side, details };
+  const asked = tasks.tasks.find(t => t.runs?.some(run => run.job_id === latest?.id));
+  const frame = { taskTurn, asking: asked?.agent && `${agentLabel(assign.agents, asked.agent)} · ${asked.text}`, heading: <>{heading}{updated}</>, side, details };
   return (
     <div className="thread-result" ref={ticket}>
       <TicketHeader>
@@ -430,19 +440,20 @@ export function RequestReview(props: ReviewProps) {
         {criteria.jump}
         <AssetTag type="Ticket" id={thread.asset_id}/>
       </TicketHeader>
-      {started && canAssign && <MoreMenu captureOnOpen disabled={props.threadPending || assign.pending?.has(thread.id)}>
+      {!taskTicket && started && canAssign && <MoreMenu captureOnOpen disabled={props.threadPending || assign.pending?.has(thread.id)}>
         <button type="button" onClick={() => void assign.work?.(thread, false)}>Move to Todo</button>
       </MoreMenu>}
       <ShownResults value={shown}>
         {threadReadOnly ? <TeammateReview review={review} frame={frame}/>
-          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={todo && <TodoTicket key="todo" review={review}/>}/>}
+          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={(taskTurn || todo) && <TodoTicket key="todo" review={review}
+            controls={taskTurn ? <TaskControls model={tasks} review={review}/> : tasks.loading ? false : undefined}/>}/>}
       </ShownResults>
     </div>
   );
 }
 
 // Frame is what stands around the discussion on every ticket.
-export type Frame = { heading: ReactNode; side: ReactNode; details: ReactNode };
+export type Frame = { taskTurn: boolean; asking?: string; heading: ReactNode; side: ReactNode; details: ReactNode };
 // NotesResult is the newest change to notes: whether it stands in the discussion, and whether it waits for a decision.
 export type NotesResult = { job: Job; decision: NotebookDecision; shown: boolean; waits: boolean };
 export type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; notes?: NotesResult };
