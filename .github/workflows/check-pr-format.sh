@@ -115,7 +115,7 @@ if os.environ.get('PR_SCREENS', '').strip() and re.match(r'(feat|fix|style)\b', 
     exception = any((m := re.match(r'(?:[-*]\s+)?No design:(.*)', line, re.I)) and not empty(m[1]) for line in design)
     kinds = r'\.(?:png|jpe?g|gif|webp)\b'
     attached = r'https://github\.com/user-attachments/assets/[\w-]+'
-    picture = r'!\[[^]]*\]\(https://[^)\s]+\)|<img\s[^>]*\bsrc=["\']https://|https://\S+' + kinds + '|' + attached
+    picture = r'https://\S+' + kinds + '|' + attached
     fixed = r'https://\S+/[0-9a-f]{40}/\S+' + kinds + '|' + attached
     columns = ['screen and state', 'agreed', 'built', 'what differs and why']
     table = False
@@ -124,6 +124,8 @@ if os.environ.get('PR_SCREENS', '').strip() and re.match(r'(feat|fix|style)\b', 
         if cells(line) == columns and i+1 < len(design):
             rule = cells(design[i+1])
             table = len(rule) == len(columns) and all(re.fullmatch(':?-+:?', c) for c in rule)
+            if not table:
+                errors.append("A table in '## Design compared' needs '| --- | --- | --- | --- |' below its heading.")
             continue
         if not table or '|' not in line:
             table = False
