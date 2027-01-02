@@ -16,7 +16,14 @@ import (
 
 // Replay each path on a fresh ticket. The table models the choices independently
 // of the server, including changing the future check before touching Build.
-func TestPostgresTicketStepOrders(t *testing.T) {
+// Every order has a ticket of its own, so the long list runs in four tests, side by side.
+func TestPostgresTicketStepOrders1(t *testing.T) { ticketStepOrders(t, 0) }
+func TestPostgresTicketStepOrders2(t *testing.T) { ticketStepOrders(t, 1) }
+func TestPostgresTicketStepOrders3(t *testing.T) { ticketStepOrders(t, 2) }
+func TestPostgresTicketStepOrders4(t *testing.T) { ticketStepOrders(t, 3) }
+
+func ticketStepOrders(t *testing.T, quarter int) {
+	t.Helper()
 	s, _ := newPostgresRemoteWorkerHTTPFixture(t)
 	alice := restserver.Principal{ID: "alice", Role: "submitter"}
 	type state struct {
@@ -242,7 +249,10 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 	defer func() {
 		t.Logf("%d orders selected, %d extra prefixes and Update paths; %d comparisons, %d jobs prepared (%d Checks), %d approvals", selected, len(orders)-selected, compared, prepared, checks, approvals)
 	}()
-	for _, v := range orders {
+	for i, v := range orders {
+		if i%4 != quarter {
+			continue
+		}
 		pairedDecision := v.paired && (v.report || v.stopped)
 		wantBack := pairedDecision && v.criteria > 0
 		wantComment := v.criteria == 0 && !v.question && (v.turn == "review" || v.stopped && v.turn == "tester")

@@ -212,16 +212,18 @@ func tooManySignIns(w http.ResponseWriter, wait time.Duration) {
 	http.Error(w, fmt.Sprintf("Too many sign-in attempts. Try again in %d %s.", minutes, unit), http.StatusTooManyRequests)
 }
 
-// clientAddress names the client a sign-in limit applies to. It is the
+func (h *Handler) clientAddress(r *http.Request) string { return h.front.ClientAddress(r) }
+
+// ClientAddress names the client a limit applies to. It is the
 // connection's address, or, for a connection from the trusted web proxy, the
 // right-most X-Forwarded-For entry, which the proxy itself added. An IPv6
 // client is its /64, since one host usually holds a whole /64.
-func (h *Handler) clientAddress(r *http.Request) string {
+func (f *LocalFront) ClientAddress(r *http.Request) string {
 	address := r.RemoteAddr
 	if host, _, err := net.SplitHostPort(address); err == nil {
 		address = host
 	}
-	if h.front.fromProxy(r) {
+	if f.fromProxy(r) {
 		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 		last := strings.TrimSpace(forwarded[strings.LastIndex(forwarded, ",")+1:])
 		if net.ParseIP(last) != nil {

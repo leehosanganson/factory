@@ -480,9 +480,15 @@ func TestRemoteWorkerAPIRequiresExplicitPostgresSecretConfiguration(t *testing.T
 	if err != nil || valid.RemoteWorkerAPI == nil || !valid.RemoteWorkerAPI.Enabled || valid.RemoteWorkerAPI.SecretFile != "/run/secrets/worker-api" {
 		t.Fatalf("valid remote worker config=(%+v,%v)", valid.RemoteWorkerAPI, err)
 	}
+	named, err := LoadConfig(writeConfig(t, `{`+base+`,"remote_worker_api":{"enabled":true,"secret_file":"/run/secrets/worker-api","certificate_file":"/run/server.crt"}}`))
+	if err != nil || named.RemoteWorkerAPI.CertificateFile != "/run/server.crt" {
+		t.Fatalf("remote worker config with a certificate=(%+v,%v)", named.RemoteWorkerAPI, err)
+	}
 	for _, document := range []string{
 		`{"enabled":true}`,
 		`{"enabled":true,"secret_file":"relative"}`,
+		`{"enabled":true,"secret_file":"/run/secrets/worker-api","certificate_file":"relative"}`,
+		`{"enabled":false,"certificate_file":"/run/server.crt"}`,
 		`{"enabled":false,"secret_file":"/run/secrets/worker-api"}`,
 		`{"enabled":true,"secret_file":"/run/secrets/worker-api","extra":true}`,
 		`{"enabled":"yes","secret_file":"/run/secrets/worker-api"}`,

@@ -112,9 +112,18 @@ type RemoteWorkerAPIConfig struct {
 	Secret              []byte
 	Authenticate        func(string) bool
 	Store               RemoteWorkerStore
+	// HashCode hashes the code of a new computer under a key that the store does not have. Without it, Secret is that key.
+	HashCode func(string) string
+	// Certificate returns the fingerprint that a new computer must see, such as "sha256:…". It is nil for a server whose
+	// certificate every computer trusts.
+	Certificate func() (string, error)
+	// ClientAddress names whom the wrong codes of a request count for. Without it, that is the connection's address.
+	ClientAddress func(*http.Request) string
 }
 
 type Handler struct {
+	// joins limits how many computers join at the same moment.
+	joins       chan struct{}
 	commentRate commentLimiter
 	// combineMu serializes combine admissions, so the run count and the admission of a new run
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
@@ -227,6 +236,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	config.RepositoryAliases = aliases
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1), checkTimes: defaultCheckTimes}
 	h.reviewWake = make(chan string, 32)
+	h.joins = make(chan struct{}, maxWorkerJoinsAtOnce)
 	h.folders.settling = h.now().Add(folderSettle)
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)

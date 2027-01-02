@@ -320,10 +320,12 @@ func isRemoteWorkerPath(path string) bool {
 }
 
 func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) {
-	config := h.config.RemoteWorkerAPI
-	if config == nil || config.Store == nil || !authenticateRemoteWorker(r, config.Secret, config.Authenticate) {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "Worker authentication is required.")
-		return
+	if r.URL.Path != workerJoinPath {
+		known, ok := h.authenticateWorker(w, r)
+		if !ok {
+			return
+		}
+		r = known
 	}
 	if r.URL.EscapedPath() != r.URL.Path || r.URL.RawQuery != "" {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
@@ -333,7 +335,7 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	route, params, ok := findRoute(r.URL.Path)
-	if !ok || route.callers&workerToken == 0 {
+	if !ok || route.callers&workerToken == 0 && route.path != workerJoinPath {
 		writeNotFound(w)
 		return
 	}
@@ -379,6 +381,9 @@ func decodeRemoteWorkerJSON(w http.ResponseWriter, r *http.Request, destination 
 	contentTypes := r.Header.Values("Content-Type")
 	if len(contentTypes) != 1 || contentTypes[0] != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json.")
+		return false
+	}
+	if !workerMaySay(w, r, body) {
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))

@@ -59,6 +59,11 @@ func CheckLocalPrerequisites(config Config) []string {
 		if _, err := LoadRemoteWorkerSecret(config.RemoteWorkerAPI.SecretFile); err != nil {
 			issues = append(issues, "remote_worker_api.secret_file: unavailable or invalid")
 		}
+		if file := config.RemoteWorkerAPI.CertificateFile; file != "" {
+			if _, err := CertificateFingerprint(file); err != nil {
+				issues = append(issues, "remote_worker_api.certificate_file: unavailable or invalid")
+			}
+		}
 	}
 	if config.Persistence.Backend == PersistenceBackendSQLite {
 		if err := checkSQLitePathMetadata(config.Persistence.Path); err != nil {
