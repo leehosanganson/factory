@@ -566,7 +566,7 @@ fmt-check:
 # Everything quick to run before a pull request. Tests take longer and stay on their own: make test, make e2e-spec.
 check:
 	$(MAKE) --no-print-directory fmt-check
-	go test ./internal/borders
+	go test ./internal/borders ./internal/docscheck
 	$(MAKE) --no-print-directory vet
 	$(MAKE) --no-print-directory lint
 	$(MAKE) --no-print-directory frontend-check
@@ -655,7 +655,7 @@ help:
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
 		desktop-check 'Check desktop formatting, lint and tests' \
 		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
-		check 'Run the quick checks before a pull request: formatting, borders, vet, lint and the dashboard' \
+		check 'Run the quick checks before a pull request: formatting, borders, documentation, vet, lint and the dashboard' \
 		code-map 'Make a map of which code uses which, in bin/code-map (needs Nix)' \
 		code-users 'List what uses a function, from that map: NAME=followupStep' \
 		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, check that the build gives the expected files and that Git keeps none of them' \
