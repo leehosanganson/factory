@@ -41,6 +41,7 @@
         dashboard = factory.passthru.dashboard;
         graphify = pkgs.writeShellApplication {
           name = "graphify";
+          runtimeInputs = [ pkgs.ripgrep ];
           runtimeEnv = {
             GRAPHIFY_BACKEND = "none";
             GRAPHIFY_QUERY_LOG_DISABLE = "1";
@@ -49,6 +50,21 @@
           text = ''exec ${lib.getExe pkgs.graphify} "$@"'';
         };
         default = factory;
+      });
+
+      # Go has the version of CI: another one formats some files differently.
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            self.packages.${pkgs.stdenv.hostPlatform.system}.graphify
+            pkgs.go_1_26
+            pkgs.gopls
+            pkgs.jq
+            pkgs.nodejs_24
+            pkgs.pnpm
+            pkgs.ripgrep
+          ];
+        };
       });
 
       overlays.default = final: _prev: { factory = factoryFor final; };

@@ -610,29 +610,55 @@ STATICCHECK_VERSION ?= v0.8.2
 lint:
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
+# flake.nix pins the tools. An index of its own tells when files changed, so the map is made again only then.
 CODE_MAP_FLAKE := .
-CODE_MAP := nix --extra-experimental-features 'nix-command flakes' run '$(CODE_MAP_FLAKE)\#graphify' --
-.PHONY: code-map code-users test-code-map
-test-code-map:
-	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
-	cp Makefile "$$dir"; \
-	root=$$PWD; \
-	cd "$$dir"; \
-	printf 'package example\nfunc target() {}\nfunc first() { target() }\n' > example.go; \
-	$(MAKE) CODE_MAP_FLAKE="$$root" code-users NAME=target > result; \
-	grep -F 'first()' result; \
-	echo 'func second() { target() }' >> example.go; \
-	$(MAKE) CODE_MAP_FLAKE="$$root" code-users NAME=target > cached; \
-	grep -F 'first()' cached; if grep -F 'second()' cached; then exit 1; fi; \
-	$(MAKE) CODE_MAP_FLAKE="$$root" code-map; \
-	$(MAKE) CODE_MAP_FLAKE="$$root" code-users NAME=target | grep -F 'second()'
-
+CODE_MAP := nix --extra-experimental-features 'nix-command flakes' develop --no-warn-dirty '$(CODE_MAP_FLAKE)' -c
+CODE_MAP_FILES := -- . ':!*.json' ':!*.md' ':!*.sql' ':!*.svg'
+IMPACT_BASE ?= origin/main
+.PHONY: code-map code-users code-impact test-code-map
+# Without --force, graphify 0.9.128 drops imports and some calls when it refreshes a map.
 code-map:
-	$(CODE_MAP) update .
+	@set -e; mkdir -p bin/code-map; \
+	GIT_INDEX_FILE=bin/code-map/index git add -A .; \
+	state=$$(GIT_INDEX_FILE=bin/code-map/index git ls-files -s $(CODE_MAP_FILES) | git hash-object --stdin); \
+	if [ ! -f bin/code-map/graph.json ] || [ "$$(cat bin/code-map/state 2>/dev/null)" != "$$state" ]; then \
+	  $(CODE_MAP) true; echo 'Making the code map (about 20 seconds)' >&2; \
+	  $(CODE_MAP) graphify update . --no-cluster --force > bin/code-map/log 2>&1 || { cat bin/code-map/log >&2; exit 1; }; \
+	  echo "$$state" > bin/code-map/state; \
+	fi
+
 code-users:
 	@test -n "$${NAME}" || { echo 'Give a name: make code-users NAME=followupStep' >&2; exit 2; }
-	@test -f bin/code-map/graph.json || $(MAKE) code-map
-	@$(CODE_MAP) affected "$${NAME}" --depth 1 --graph bin/code-map/graph.json
+	@$(MAKE) --no-print-directory code-map
+	@$(CODE_MAP) graphify callers "$${NAME}" --graph bin/code-map/graph.json
+
+code-impact: code-map
+	@set -e; base=$$(git merge-base '$(IMPACT_BASE)' HEAD); \
+	git -c core.quotePath=false diff -U0 --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ "$$base" $(CODE_MAP_FILES) | \
+	$(CODE_MAP) jq -r --rawfile diff /dev/stdin -f '$(CODE_MAP_FLAKE)/nix/code-impact.jq' bin/code-map/graph.json
+
+test-code-map:
+	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; root=$$PWD; cp Makefile "$$dir"; cd "$$dir"; \
+	git init -q; echo bin/ > .gitignore; \
+	run() { $(MAKE) --no-print-directory CODE_MAP_FLAKE="$$root" IMPACT_BASE=HEAD "$$@"; }; \
+	printf 'package example\n\nfunc target() {\n}\n\nfunc first() { target() }\n\nfunc outer() { first() }\n' > example.go; \
+	run code-users NAME=target | grep -F 'first()'; \
+	git add .; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --no-verify -qm start; \
+	printf 'package example\n\nfunc second() { target() }\n' > second.go; \
+	run code-users NAME=target | grep -F 'second()'; \
+	rm second.go; \
+	run code-users NAME=target > users; grep -F 'first()' users; \
+	if grep -F 'second()' users; then echo 'A deleted function is still in the map' >&2; exit 1; fi; \
+	run code-impact | grep -F 'No changed function'; \
+	printf 'package example\n\nfunc target() {\n\tprintln()\n}\n\nfunc first() { target() }\n\nfunc outer() { first() }\n' > example.go; \
+	run code-impact > impact; cat impact; \
+	grep -Fx 'target()  example.go:3' impact; grep -Fx '  first()  example.go:7' impact; grep -Fx '  one step further: . 1' impact; \
+	if grep -E '^(first|outer)\(\)' impact; then echo 'An unchanged function is listed' >&2; exit 1; fi; \
+	git add .; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --no-verify -qm go; \
+	printf 'export function Page() {\n  const row = () => 1;\n  const a = 1;\n  return row();\n}\n' > 'my page.tsx'; \
+	git add .; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --no-verify -qm page; \
+	printf 'export function Page() {\n  const row = () => 1;\n  const a = 1;\n  return row() + a;\n}\n' > 'my page.tsx'; \
+	run code-impact > impact; cat impact; grep -F 'Page()  my page.tsx:1' impact
 
 # govulncheck is the Go team's scanner (BSD-3); it reports only vulnerabilities the code can reach.
 GOVULNCHECK_VERSION ?= v1.11.0
@@ -700,8 +726,8 @@ help:
 		desktop-check 'Check desktop formatting, lint and tests' \
 		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
 		check 'Run the quick checks before a pull request: formatting, borders, documentation, vet, lint and the dashboard' \
-		code-map 'Make a map of which code uses which, in bin/code-map (needs Nix)' \
-		code-users 'List callers of NAME=followupStep (builds the map if missing)' \
+		code-impact 'List who uses each function that differs from IMPACT_BASE=origin/main (needs Nix)' \
+		code-users 'List who calls a function: NAME=followupStep (needs Nix)' \
 		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, check that the build gives the expected files and that Git keeps none of them' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
