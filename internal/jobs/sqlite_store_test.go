@@ -1663,22 +1663,24 @@ func TestSQLiteServerRejectsPathReplacementWhileOwnerLive(t *testing.T) {
 		t.Fatalf("start owner process: %v", err)
 	}
 	ownerDone := make(chan error, 1)
-	go func() { ownerDone <- owner.Wait() }()
+	go func() {
+		ownerDone <- owner.Wait()
+		close(ownerDone)
+	}()
 	t.Cleanup(func() {
-		if owner.ProcessState == nil {
-			_ = owner.Process.Kill()
-			<-ownerDone
-		}
+		_ = owner.Process.Kill()
+		<-ownerDone
 	})
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(ready); err == nil {
 			break
 		}
-		if owner.ProcessState != nil {
-			t.Fatalf("owner process exited before readiness: %v", <-ownerDone)
+		select {
+		case err := <-ownerDone:
+			t.Fatalf("owner process exited before readiness: %v", err)
+		case <-time.After(10 * time.Millisecond):
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	jobID, err := os.ReadFile(ready)
 	if err != nil {
