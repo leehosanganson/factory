@@ -118,7 +118,7 @@ The chosen segment is `--accent` text with a 2px underline and no track; it and 
 - Chat or an "ask the agent" feature of any kind ([product brief](../roadmap/product-brief.md#design-principles)).
 - Code review inside Factory, line by line or file by file; the host reviews the lines.
 - Channels and message threads; a conversation lives on a note or a ticket.
-- Folders people make; assets have a fixed type ([notes](../features/notebooks.md)).
+- Folders people make; assets have a fixed type ([notes](../features/notes.md)).
 - Helper sentences under controls, introductions and instructions.
 - A model picker when making an agent: it starts on the harness default ([web app](../features/rest-web-ui.md)).
 - Settings that do not help the main job, such as an accent colour picker.

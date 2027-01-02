@@ -19,7 +19,10 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 ## Use
 
 - [Web app](features/rest-web-ui.md): sign-in, tickets, people, agents and projects.
-- [Notes](features/notebooks.md): edit together, save, and review agent changes.
+- [Notes](features/notes.md): shared pages, page types, pictures, search and limits.
+- [Note history](features/note-history.md): versions, restore, and results that clash.
+- [Notes and agents](features/agent-notes.md): hand over work, project memory, review a result.
+- [Dated notes](features/dated-notes.md): dates in a note, weekly digest, phone reminders.
 - [Tickets](features/thread-model.md): runs, tasks and waiting for other tickets.
 - [Comments](features/ticket-comments.md): mentions, steer notes and agent replies.
 - [Goals](features/goals.md): group tickets and plan them with an agent.
@@ -45,7 +48,13 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [REST client](reference/rest-client.md): `factory rest` commands.
 - [PostgreSQL store](reference/postgres-store.md): what it keeps and guarantees.
 - [Three-service stack](reference/three-service-compose.md): optional images for `make up`.
-- [Live editing](reference/live-editing-contract.md): protocol for notes and delegation.
+- [Note storage](reference/note-storage.md): database notes, folder notes, pictures, sync.
+- [Note downloads](reference/note-downloads.md): ZIP, Word, CSV and print.
+- [Note results](reference/note-results.md): review and decide what an agent changed.
+- [Note sources](reference/note-sources.md): uploads, text extraction, web research.
+- [Live editing](reference/live-editing.md): sessions, changes, limits, recovery.
+- [Live editing API](reference/live-editing-api.md): events, shapes, endpoints, errors.
+- [Stored data](reference/stored-data.md): what the server and the browser keep.
 - [Steer notes](reference/live-steer.md): delivery to a running agent.
 - [A2A Pi adapter](reference/a2a-pi.md): experimental bridge in a Worker.
 - [GitHub webhook](reference/github-issue-webhook.md): start work from a label.
@@ -69,6 +78,7 @@ Local commands, without a server:
 - [User journeys](../frontend/journeys): plain-language tests of the web app.
 - [End-to-end tests](../e2e/README.md): the whole system in Docker.
 - [GitHub App test](development/github-app-live-test.md): a manual check against GitHub.
+- [Live editing internals](development/live-editing.md): source map, write path, fixture tests.
 
 ## Direction
 

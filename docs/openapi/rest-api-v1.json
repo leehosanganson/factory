@@ -1574,7 +1574,7 @@
             }
           }
         },
-        "description": "Always send client_id. Supply epoch and optionally from_seq (default 0), or one Last-Event-ID header. The header replaces both query values. On resync reopen the page and use the new snapshot. See docs/reference/live-editing-contract.md for event payloads."
+        "description": "Always send client_id. Supply epoch and optionally from_seq (default 0), or one Last-Event-ID header. The header replaces both query values. On resync reopen the page and use the new snapshot. See docs/reference/live-editing-api.md for event payloads."
       }
     },
     "/v1/folder/notebooks/{name}/pages/{file}/live/steps": {

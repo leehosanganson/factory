@@ -36,7 +36,6 @@ var ceilings = map[string]int{
 	"docs/features/docker-compose.md":              829,
 	"docs/features/docker-sandbox-execution.md":    10934,
 	"docs/features/kubernetes.md":                  2685,
-	"docs/features/notebooks.md":                   24776,
 	"docs/features/rest-server-config.md":          4737,
 	"docs/features/rest-server-operations.md":      14788,
 	"docs/features/rest-web-ui.md":                 49827,
@@ -44,7 +43,6 @@ var ceilings = map[string]int{
 	"docs/features/start.md":                       821,
 	"docs/features/thread-model.md":                3068,
 	"docs/features/ticket-comments.md":             5148,
-	"docs/features/your-data.md":                   1579,
 	"docs/guides/add-a-computer.md":                1914,
 	"docs/guides/compose-backup-restore.md":        1532,
 	"docs/guides/connected-agents.md":              2986,
@@ -55,7 +53,6 @@ var ceilings = map[string]int{
 	"docs/guides/rest-server-systemd.md":           1104,
 	"docs/guides/server-install.md":                2021,
 	"docs/reference/jobs.md":                       1610,
-	"docs/reference/live-editing-contract.md":      4888,
 	"docs/reference/rest-client.md":                2261,
 }
 

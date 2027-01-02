@@ -9,7 +9,7 @@ Self-hosting comes first. This is a proposal for hosting independent customers o
 1. **Primary: open-source self-hosting.** People host their own Factory on their own machines or servers. Factory is MIT-licensed (see [LICENSE](../../LICENSE)). Self-hosting is the product that must work first and best.
 2. **Only if there is demand: managed hosting.** People sign up and start using Factory with no setup. Factory runs it for them. It is not part of the first release and may never be built.
 3. **LLM providers.** Developers either bring their own LLM provider, as the Worker AI service settings do today, or use a Factory-managed LLM provider.
-4. **Expected everyday users.** Many users are not developers. They do product research, keep a diary, or run simple project management, such as a house renovation or a property purchase. They want to write things down and have agents work on them in parallel, with easy access. They can already work with [notes](../features/notebooks.md) without a code host.
+4. **Expected everyday users.** Many users are not developers. They do product research, keep a diary, or run simple project management, such as a house renovation or a property purchase. They want to write things down and have agents work on them in parallel, with easy access. They can already work with [notes](../features/notes.md) without a code host.
 5. **Scope of this step.** The user chose a design document only for now. Self-hosted features continue to be built, and they must not block managed hosting later.
 
 ## Two deployment shapes

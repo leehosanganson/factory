@@ -100,7 +100,7 @@ This is an agent with **Read and write** for all projects.
 | Goals | List, read, make and change goals | Delete a goal |
 | Calendar | Read the calendar, make events, change or delete the ones you may change | Change only one day of an event that repeats |
 | Schedules | For the admin only: list and read schedules with their last 5 runs, make, change, pause, resume and delete them, and start a run now | Read what a run answered, or stop it, when it is from before runs made tickets |
-| Notebooks | List, search, read, make a notebook, add a new page with its [type](../features/notebooks.md#page-types), see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
+| Notebooks | List, search, read, make a notebook, add a new page with its [type](../features/notes.md#page-types), see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.

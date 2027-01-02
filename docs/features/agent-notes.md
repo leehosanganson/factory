@@ -4,7 +4,6 @@ Agents can edit notebooks on request, read a project's notes and finished ticket
 
 ## Handing work to an agent
 
-
 - **Whole-page or folder ticket (`POST /v1/threads`):** Creates a Thread job on the notebook. For folder notebooks, the Worker identifies a notebook from its metadata file (never from request fields), prepends a notebook preamble, skips all project checks (`checks_skipped: true`), and stores the result on branch `factory/<8-char job id>`. New material goes in `pages/<8-char job id>-<short-name>.md` (short name up to 60 chars of `[a-z0-9-]`); edits to existing text happen in place.
 - **Live-page delegation (`POST /v1/folder/notebooks/{notebook}/delegations`):** Edits a selected passage or section on a live page and returns tracked suggestions directly in the editor. Everyone who can open the page can see the delegation and its instructions. Any editor can cancel unfinished work. See [Live editing](../reference/live-editing.md).
 
