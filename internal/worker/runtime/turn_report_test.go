@@ -126,8 +126,9 @@ func TestTurnReportOfAnEarlierTurn(t *testing.T) {
 func TestTurnReportOfAnEarlierTurnLocked(t *testing.T) {
 	for name, tc := range map[string]struct {
 		locked string
+		mode   os.FileMode
 		report bool
-	}{"the hand-in folder": {"hand-in", true}, "the state": {"", false}} {
+	}{"the hand-in folder": {"hand-in", 0o500, true}, "the state": {"", 0, false}, "the state, which still lists its names": {"", 0o400, false}} {
 		state := resolvedTempDir(t)
 		folder := prepareHandIn(remoteWorkerClaim{HandInReport: true}, state, false)
 		locked := filepath.Join(state, tc.locked)
@@ -149,11 +150,7 @@ func TestTurnReportOfAnEarlierTurnLocked(t *testing.T) {
 		}
 		lock := func() {
 			t.Helper()
-			mode := os.FileMode(0o500)
-			if tc.locked == "" {
-				mode = 0
-			}
-			if err := os.Chmod(locked, mode); err != nil {
+			if err := os.Chmod(locked, tc.mode); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -176,7 +176,11 @@ func dropTurnReport(task harness.Task) error {
 	}
 	defer root.Close()
 	name = filepath.ToSlash(name)
-	if info, err := root.Lstat(name); err != nil || !info.IsDir() {
+	info, err := root.Lstat(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err != nil || !info.IsDir() {
 		// Nothing is read from what is not a folder.
 		return nil
 	}
