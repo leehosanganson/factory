@@ -23,7 +23,7 @@
         "x86_64-linux"
         "aarch64-linux"
         "aarch64-darwin"
-        # nixos-unstable dropped x86_64-darwin in 26.11; see docs/guides/nix-worker.md.
+        # nixos-unstable dropped x86_64-darwin in 26.11; see docs/reference/nix-worker.md.
       ];
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       version = self.shortRev or self.dirtyShortRev or "dev";

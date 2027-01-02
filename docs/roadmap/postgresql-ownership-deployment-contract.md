@@ -2,13 +2,13 @@
 
 ## Status
 
-The isolated `PostgresOwnership` fixture tests a protocol on a single PostgreSQL primary. It does not coordinate production Workers or guarantee failover. See the [PostgreSQL store](../reference/postgres-store.md) for persistence and [Worker processes](../features/rest-worker.md) for the HTTP protocol and the older direct database connection.
+The isolated `PostgresOwnership` fixture tests a protocol on a single PostgreSQL primary. It does not coordinate production Workers or guarantee failover. See the [PostgreSQL store](../reference/server-storage.md#database) for persistence and [Worker processes](../reference/worker.md) for the HTTP protocol and the older direct database connection.
 
 ## Supported topology for the protocol tests
 
 - PostgreSQL 18, one writable primary, one process/test harness at a time except where independent clients are deliberately used to test concurrency.
 - The PostgreSQL test fixture uses the server's default `READ COMMITTED` isolation. Claims and lifecycle mutations use transactions, row locks and conditional writes; lease checks use the database clock. Claim, heartbeat, and terminal finish update job/ownership/history records atomically within their transactions.
-- The isolated protocol fixture's CI and local Compose tests exercise a PostgreSQL 18 primary. They do not test replication, failover, promotion, proxy routing, backup/restore, or production HA. Separate current Store/runtime coverage is documented in the [PostgreSQL Store feature](../reference/postgres-store.md) and [REST worker feature](../features/rest-worker.md).
+- The isolated protocol fixture's CI and local Compose tests exercise a PostgreSQL 18 primary. They do not test replication, failover, promotion, proxy routing, backup/restore, or production HA. Separate current Store/runtime coverage is documented in the [PostgreSQL Store feature](../reference/server-storage.md#database) and [REST worker feature](../reference/worker.md).
 - No connection pooler/proxy behavior is included in the supported protocol-test contract. Any deployment integration requires its own reviewed assumptions and tests.
 
 ## Explicitly prohibited deployment assumptions

@@ -1,3 +1,3 @@
 # Tickets and runs
 
-See the [implemented Thread model](../features/thread-model.md) and [ticket comments](../features/ticket-comments.md).
+See the [implemented Thread model](../features/tickets.md) and [ticket comments](../features/comments.md).

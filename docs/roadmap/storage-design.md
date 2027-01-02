@@ -2,7 +2,7 @@
 
 Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, and PostgreSQL note tables/proposals exist; DB notebook creation/migration, cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
 
-Companion to [target architecture](architecture.md). Shipped file-store settings are in [server configuration](../features/rest-server-config.md#job-downloads).
+Companion to [target architecture](architecture.md). Shipped file-store settings are in [server configuration](../reference/server-storage.md#files).
 
 ## Rule and three durable homes
 

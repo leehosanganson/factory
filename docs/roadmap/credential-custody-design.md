@@ -2,7 +2,7 @@
 
 Status: planned. Last checked: 2 January 2027.
 
-Proposal for delegated per-user GitHub App OAuth grants. Distinct from the existing [GitHub web connection](../features/rest-web-ui.md) and [GitHub App publisher](../development/github-app-live-test.md).
+Proposal for delegated per-user GitHub App OAuth grants. Distinct from the existing [GitHub web connection](../reference/project-connections.md#github) and [GitHub App publisher](../development/github-app-live-test.md).
 
 ## Identity and authorization rules
 

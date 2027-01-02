@@ -2,7 +2,7 @@
 
 Status: planned. Last checked: 2 January 2027.
 
-Target protocol requiring verified stop proof and side-effect disposition before reassigning interrupted remote work. Today the [HTTP Worker](../features/rest-worker.md) claims jobs, retries transient heartbeats, handles cancellations, and reports results, while the [server](../features/rest-server-operations.md) never blindly replays interrupted runs.
+Target protocol requiring verified stop proof and side-effect disposition before reassigning interrupted remote work. Today the [HTTP Worker](../reference/worker.md) claims jobs, retries transient heartbeats, handles cancellations, and reports results, while the [server](../guides/interrupted-work.md) never blindly replays interrupted runs.
 
 ## Safety objective and invariants
 

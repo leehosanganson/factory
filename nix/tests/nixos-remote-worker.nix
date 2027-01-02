@@ -3,9 +3,15 @@
 { self, pkgs }:
 let
   inherit (pkgs) lib;
-  # Run the actual commands from the guide, not a second copy.
-  blocks = lib.splitString "```sh\n" (builtins.readFile ../../docs/guides/nixos-server.md);
-  command = n: builtins.toJSON (builtins.head (lib.splitString "```" (builtins.elemAt blocks n)));
+  # Run the actual commands from the guides, not a second copy.
+  command =
+    guide: n:
+    let
+      blocks = lib.splitString "```sh\n" (builtins.readFile guide);
+    in
+    builtins.toJSON (builtins.head (lib.splitString "```" (builtins.elemAt blocks n)));
+  worker = command ../../docs/guides/nixos-worker.md;
+  backup = command ../../docs/guides/nixos-backup.md;
 
   # Test fixture only. Caddy uses an authority that is already in its folder, so both machines can know it early.
   ca = pkgs.runCommand "factory-test-ca" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -119,13 +125,13 @@ pkgs.testers.runNixOSTest {
         # Without its secret the Worker uses up its starts, as it does for anyone who follows the guide.
         worker.wait_until_succeeds('systemctl is-failed factory-worker-main', timeout=120)
         value = server.succeed('cat /var/lib/factory-secrets/remote-worker-secret')
-        source, install = ${command 1}.split(' | sudo ', 1)
+        source, install = ${worker 1}.split(' | sudo ', 1)
         assert source == 'ssh root@factory.home.arpa cat /var/lib/factory-secrets/remote-worker-secret'
         worker.succeed(f'printf %s {value} | {install}')
         assert worker.succeed(f'stat -c "%U %a" {secret} /var/lib/factory-worker-secret').split() == ['factory-worker', '600', 'root', '755']
         worker.succeed(f'su -s /bin/sh factory-worker -c "mkdir -p {state}/projects && git init -q -b main {state}/checkouts/local && cd {state}/checkouts/local && git -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m First"')
         worker.fail('systemctl restart factory-worker-main')
-        worker.succeed(${command 2}.replace('sudo ', ""))
+        worker.succeed(${worker 2}.replace('sudo ', ""))
 
     with subtest('only the Worker secret opens the Worker routes'):
         worker.wait_until_succeeds(f'curl -sSf {url}/ui/', timeout=40)
@@ -192,7 +198,7 @@ pkgs.testers.runNixOSTest {
         server.fail('test -e /var/lib/factory-worker')
 
     with subtest('back up and restore a server without a local Worker'):
-        for block in [${command 3}, ${command 4}]:
+        for block in [${backup 1}, ${backup 2}]:
             server.succeed(block.replace('factory-worker-local ', "").replace(' factory-worker-local', "").replace('factory-worker/local ', ""))
         server.wait_for_unit('factory-controller.service')
         worker.wait_until_succeeds(f'{api}/jobs/{job} | grep -q status.:.succeeded', timeout=60)

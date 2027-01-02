@@ -1,4 +1,4 @@
-// Write a journey down from the running app, or compare it with an earlier one. See "Write a journey down" in CONTRIBUTING.md.
+// Write a journey down from the running app, or compare it with an earlier one. See "Write a journey down" in docs/development/design-tools.md.
 // pnpm run journey "Approve after the fix" --out /tmp/today
 // pnpm run journey "Approve after the fix" --out /tmp/now --against /tmp/agreed
 import { spawnSync } from 'node:child_process';

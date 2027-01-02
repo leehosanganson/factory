@@ -14,7 +14,7 @@ Design boundary for potential multi-tenant managed hosting and a Factory-managed
 | Non-developers | Safe defaults: no terminal and no security decisions | Same |
 | Portability | One codebase preferred; goal (uncommitted) is export/import between self-hosted and managed | Same |
 
-Current starting point: [account sign-in and project ACLs](../features/rest-web-ui.md) separate users inside one install, and HTTP Workers support per-computer keys alongside a shared secret ([Workers](../features/rest-worker.md)). Neither these nor the [Docker sandbox](../features/docker-sandbox-execution.md) isolate unrelated tenants.
+Current starting point: [account sign-in](../features/sign-in.md) and [project access](../reference/project-access.md) separate users inside one install, and HTTP Workers support per-computer keys alongside a shared secret ([Workers](../reference/worker-keys.md)). Neither these nor the [Docker sandbox](../reference/docker-sandbox.md) isolate unrelated tenants.
 
 ## Multi-tenant gaps required before managed launch
 
@@ -33,7 +33,7 @@ Current starting point: [account sign-in and project ACLs](../features/rest-web-
 
 Both options must coexist per user or deployment:
 
-- **Bring your own provider (shipped):** local Worker logins or saved provider keys; the [sandbox gateway](../features/docker-sandbox-execution.md#the-model-gateway) keeps keys out of agent containers.
+- **Bring your own provider (shipped):** local Worker logins or saved provider keys; the [sandbox gateway](../reference/model-gateway.md) keeps keys out of agent containers.
 - **Factory-managed provider (future):** Factory pays for the calls and keeps the provider key server-side. A proxy meters every call by tenant and model, and stops work before it exceeds its budget. Tenants see their remaining allowance; operators see the cost. Gateway grants are bound to the attempt and tenant, and the model list is fixed. Before launch, publish what goes to the provider, what Factory stores and for how long, and whether it is used for training.
 
 ## Guardrails for current self-hosted code

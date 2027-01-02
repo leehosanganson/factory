@@ -1,4 +1,4 @@
-// A live page session: the client write pipeline of docs/roadmap/live-editing-contract.md. The page text lives in a
+// A live page session: the client write pipeline of docs/development/live-editing.md. The page text lives in a
 // headless CodeMirror state with @codemirror/collab, so local changes are rebased over remote steps exactly as collab
 // does. The visible editor mirrors it through editorBinding: its own changes come in, remote changes go out to it.
 

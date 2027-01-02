@@ -11,10 +11,10 @@ classify_path() {
     docs/roadmap/live-editing-fixtures/*)
       build=true server=true web=true
       consumers='internal/livepage/contract_test.go internal/api/livepages_test.go internal/api/livedelegations_test.go' ;;
-    docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true consumers=internal/localstack/prepare_test.go ;;
+    docs/guides/kubernetes.md | docs/guides/kubernetes-options.md | docs/guides/docker-compose.md) build=true server=true consumers=internal/localstack/prepare_test.go ;;
     docs/ux/taste.md) build=true ;;
     # Their commands have one quick test, which runs with the build.
-    README.md | docs/features/start.md) build=true consumers=internal/localstack/prepare_test.go ;;
+    README.md | docs/guides/start.md) build=true consumers=internal/localstack/prepare_test.go ;;
 
     # What a Worker is said to hold. One quick test compares it with the files, and the server checks with the real images.
     workers/*.json) build=true server=true consumers=internal/workerfolder/workers_test.go ;;

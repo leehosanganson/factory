@@ -306,7 +306,7 @@ func TestGiveFolderGivesTheFolderItselfLast(t *testing.T) {
 }
 
 func TestPrepareGuideShowsThePasswordLikeTheLog(t *testing.T) {
-	guide, err := os.ReadFile("../../docs/features/docker-compose.md")
+	guide, err := os.ReadFile("../../docs/guides/docker-compose.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestPrepareGuideShowsThePasswordLikeTheLog(t *testing.T) {
 func TestStartGuideMatchesTheComposeFile(t *testing.T) {
 	block := regexp.MustCompile("(?ms)^```sh\nmkdir factory.*?^```$")
 	var steps []string
-	for _, path := range []string{"docs/features/start.md", "README.md"} {
+	for _, path := range []string{"docs/guides/start.md", "README.md"} {
 		page, err := os.ReadFile(filepath.Join("../..", path))
 		if err != nil {
 			t.Fatal(err)

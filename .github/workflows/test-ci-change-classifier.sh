@@ -97,8 +97,9 @@ assert_path web-packages frontend/pnpm-lock.yaml "$all"
 assert_path shipped-file frontend/public/sw.js "$all"
 assert_path root-end-to-end e2e/01-first-run.spec.ts "$all"
 assert_path api-description docs/openapi/rest-api-v1.json "$all"
-assert_path cluster-guide docs/features/kubernetes.md "$server"
-assert_path start-guide docs/features/start.md 'build=true server=false web=false'
+assert_path cluster-guide docs/guides/kubernetes.md "$server"
+assert_path cluster-options docs/guides/kubernetes-options.md "$server"
+assert_path start-guide docs/guides/start.md 'build=true server=false web=false'
 assert_path style-direction docs/ux/taste.md 'build=true server=false web=false'
 assert_path agent-guide AGENTS.md "$none"
 assert_path agent-skill .agents/skills/ui-design/SKILL.md "$none"

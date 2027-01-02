@@ -80,7 +80,7 @@ type SignInSettings = {
   revision: string;
 };
 const serviceStatus = { ok: 'Connected', unreachable: 'Cannot be reached', invalid: 'Wrong settings', off: 'Off' };
-const signInGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#team-sign-in-with-authentik';
+const signInGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/team-sign-in.md#team-sign-in-with-authentik';
 
 function TeamSignIn({ csrf, expanded }: { csrf: string; expanded: boolean }) {
   const [settings, setSettings] = useState<SignInSettings>();

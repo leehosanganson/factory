@@ -28,7 +28,7 @@ Assigning work to an agent on a board is not special by itself. This combination
 
 1. **Notes, projects and building in one place,** in one flow: assign, watch, approve.
 2. **Shared work.** People edit a page together and keep or drop what agents propose.
-3. **Your own servers,** with the [isolation mode](../features/rest-worker.md) you choose.
+3. **Your own servers,** with the [isolation mode](../reference/worker.md) you choose.
 4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi run behind the same board.
 5. **Nothing changes without a person saying yes.** Every agent result comes back for approval, with how it was checked.
 
@@ -42,7 +42,7 @@ Assigning work to an agent on a board is not special by itself. This combination
 - **Notes are the team's memory.** People write them. Agents add to them and can use them in every ticket of the project, also about code. Safety rule, chosen by the agents: never carry a private note to people who may not open it.
 - **Everything is live, without side channels.** People see each other type in a note, and comments on a ticket should appear as they are written. The owner calls having no channels "a pattern we differentiate from others". What is said stays on its note or ticket.
 - **Agents are teammates.** Each has a name, a face and a status. People assign, tag and mention an agent as they do a person, and send its work back. Admins set its responsibility, instructions and project access.
-- **Bring your own agent.** The [Worker](../features/rest-worker.md) connects the programs you run. The program and its local tools belong on the Worker, not in a ticket.
+- **Bring your own agent.** The [Worker](../reference/worker.md) connects the programs you run. The program and its local tools belong on the Worker, not in a ticket.
 - **Results at the level of the product** (owner, 2026-12-24). A finished ticket says what changed and whether the checks passed, and links to the app, the download or the pull request.
 - **A person approves.** Approve and Send back are on every result; in a note, Keep and Drop work on each change.
 

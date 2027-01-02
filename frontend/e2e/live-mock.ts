@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { ChangeSetJSON, CommentRequest, Cursor, Delegation, DelegationRequest, DelegationStatus, PageComment, Participant, Snapshot, Step, StepsRequest, Suggestion, SuggestionDecisionResponse, User } from '../src/live/contract.js';
 
-// A live page server for browser specs, built on Playwright routes. It follows docs/roadmap/live-editing-contract.md
+// A live page server for browser specs, built on Playwright routes. It follows docs/reference/live-editing-api.md
 // for one page: GET P opens a client, P/events serves the event stream, P/steps applies changes in order or answers
 // stale_rev, P/presence answers 204, and P/suggestions/... keeps and drops suggestions. Several pages can share one
 // mock. Shapes start from the contract fixtures. A spec adds other people (join, move), agent suggestions (suggest)

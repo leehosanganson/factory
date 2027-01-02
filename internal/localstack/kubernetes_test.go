@@ -51,7 +51,7 @@ func TestKubernetesConfigsMatchCompose(t *testing.T) {
 // The guide lists every agent's profile for people to copy.
 func TestKubernetesGuideListsEveryAgent(t *testing.T) {
 	var listed map[string]any
-	for _, block := range guideBlocks(t, "json") {
+	for _, block := range guideBlocks(t, "../../docs/guides/kubernetes.md", "json") {
 		listed, _ = decodeObject(t, []byte("{"+block+"}"))["harness_profiles"].(map[string]any)
 	}
 	agents, err := parseHarnessList("all")
@@ -296,7 +296,7 @@ func TestKubernetesGuideUsesYourOwnSecrets(t *testing.T) {
 	}
 	example := filepath.Join(root, "overlays", "example")
 	var references, external string
-	for _, block := range guideBlocks(t, "yaml") {
+	for _, block := range guideBlocks(t, "../../docs/guides/kubernetes-options.md", "yaml") {
 		switch {
 		case strings.HasPrefix(block, "resources:"):
 			references = strings.NewReplacer("https://github.com/leehosanganson/factory//deploy/kubernetes/", "../../", "?ref=COMMIT", "").Replace(block)
@@ -322,7 +322,7 @@ func TestKubernetesGuideUsesYourOwnSecrets(t *testing.T) {
 	for _, match := range regexp.MustCompile(`(?:secret|secretKeyRef):\n(?: +(?:key|defaultMode): .*\n)* +(?:name|secretName): (\S+)`).FindAllStringSubmatch(output, -1) {
 		names[match[1]] = true
 	}
-	guide, err := os.ReadFile("../../docs/features/kubernetes.md")
+	guide, err := os.ReadFile("../../docs/guides/kubernetes-options.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func guideSecrets(t *testing.T, dir string) string {
 		}
 		t.Skip("openssl is not installed")
 	}
-	for _, block := range guideBlocks(t, "sh") {
+	for _, block := range guideBlocks(t, "../../docs/guides/kubernetes.md", "sh") {
 		if strings.Contains(block, "mkdir secrets") {
 			command := exec.Command("sh", "-c", block)
 			command.Dir = dir
@@ -432,9 +432,9 @@ func guideSecrets(t *testing.T, dir string) string {
 	return ""
 }
 
-func guideBlocks(t *testing.T, language string) []string {
+func guideBlocks(t *testing.T, page, language string) []string {
 	t.Helper()
-	data, err := os.ReadFile("../../docs/features/kubernetes.md")
+	data, err := os.ReadFile(page)
 	if err != nil {
 		t.Fatal(err)
 	}

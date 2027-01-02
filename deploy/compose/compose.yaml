@@ -1,6 +1,6 @@
 # Factory from ready-made images. Copy this file and .env.example, saved as
 # .env, into an empty folder. Set FACTORY_UI_HOSTNAME, then: docker compose up -d
-# Guide: docs/features/docker-compose.md
+# Guide: docs/guides/docker-compose.md
 #
 # `make up` and `factory install` use docker-compose.yaml instead.
 # `make compose-check` keeps the two alike.

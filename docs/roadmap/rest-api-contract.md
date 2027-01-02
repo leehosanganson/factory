@@ -2,7 +2,7 @@
 
 Status: partly built (current HTTP API, tickets, and Workers are built; safeguards below govern future execution modes). Last checked: 2 January 2027.
 
-Shipped behavior is in the [OpenAPI schema](../openapi/rest-api-v1.json), [server operations](../features/rest-server-operations.md), [Workers](../features/rest-worker.md), and [Thread model](../features/thread-model.md).
+Shipped behavior is in the [OpenAPI schema](../openapi/rest-api-v1.json), [Job API](../reference/job-api.md), [Ticket API](../reference/ticket-api.md), [Workers](../reference/worker.md), and [Tickets](../features/tickets.md).
 
 ## Core invariants
 

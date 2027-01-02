@@ -2,7 +2,7 @@
 
 Status: planned. Last checked: 2 January 2027.
 
-Target protocol separating external publishing from Workers and isolating per-generation workspaces. Today an [HTTP Worker](../features/rest-worker.md) publishes checked changes while the Controller records the intended commit and verifies the outcome ([server operations](../features/rest-server-operations.md)).
+Target protocol separating external publishing from Workers and isolating per-generation workspaces. Today an [HTTP Worker](../reference/worker.md) publishes checked changes while the Controller records the intended commit and verifies the outcome ([interrupted work](../guides/interrupted-work.md)).
 
 ## Safety objective and non-guarantees
 

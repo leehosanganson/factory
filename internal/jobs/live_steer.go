@@ -2,7 +2,7 @@ package restjobs
 
 import "time"
 
-// Live steer notes move through these stored states (see docs/roadmap/ticket-comments.md).
+// Live steer notes move through these stored states (see docs/reference/live-steer.md).
 // The public live_state is derived from them when a timeline is read.
 const (
 	liveWaiting   = "waiting"

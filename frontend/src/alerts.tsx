@@ -248,7 +248,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
 }
 
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
-const phoneHelpUrl = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#notifications-on-your-phone';
+const phoneHelpUrl = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/phone.md#notifications-on-your-phone';
 
 function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
   useAnnounce(alerts.enabled && alerts.push === 'on' && alerts.pushNote);

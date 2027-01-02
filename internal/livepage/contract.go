@@ -1,5 +1,5 @@
 // Package livepage holds the wire types of the live page editing and delegation contract in
-// docs/roadmap/live-editing-contract.md, the ChangeSet operations, and the in-memory Session that
+// docs/reference/live-editing.md and docs/reference/live-editing-api.md, the ChangeSet operations, and the in-memory Session that
 // applies the contract's server rules to one page. It is a target contract: no route serves these
 // types yet.
 package livepage
