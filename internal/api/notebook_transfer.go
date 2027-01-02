@@ -75,7 +75,10 @@ func (h *Handler) showMove(w http.ResponseWriter, r *http.Request, name string) 
 		}
 	case status.State == "checking" || status.State == "copying":
 	case len(homes) > 0:
-		status = transferStatus{State: "copying"} // Another server copies it, so an old reason no longer holds.
+		status.State = "copying"
+		if status.Message != moveStopped {
+			status.Message = "" // Another server copies it, so an old reason to wait no longer holds.
+		}
 	default:
 		status.State = "folder"
 	}
