@@ -24,6 +24,7 @@ import (
 const (
 	checkSandboxTimeout = time.Minute
 	checkVersionOutput  = 4 << 10
+	docsLink            = "https://github.com/leehosanganson/factory/blob/main/docs/"
 )
 
 // checkVersionTimeout is how long a program may take to say its version. Tests shorten it.
@@ -72,8 +73,8 @@ type WorkerCheckInput struct {
 	Image bool
 	// System is the name of the operating system, as Go has it. Empty is this one.
 	System string
-	// HostSandbox tries the host sandbox. Nil is the same try as at the start of a Worker.
-	HostSandbox func(context.Context, restserver.RemoteWorkerConfig) error
+	// HostSandbox opens the host sandbox. Nil is the same try as at the start of a Worker.
+	HostSandbox func(context.Context, restserver.RemoteWorkerConfig) (*hostsandbox.Sandbox, error)
 }
 
 // CheckWorker looks at everything that a Worker needs, without its lock, and changes nothing.
@@ -82,7 +83,7 @@ func CheckWorker(ctx context.Context, in WorkerCheckInput) (WorkerCheck, error) 
 		in.System = goruntime.GOOS
 	}
 	if in.HostSandbox == nil {
-		in.HostSandbox = CheckHostSandbox
+		in.HostSandbox = openHostSandbox
 	}
 	c := workerChecker{in: in, result: WorkerCheck{Agents: []string{}}}
 	if in.Config != nil {
@@ -97,13 +98,23 @@ func CheckWorker(ctx context.Context, in WorkerCheckInput) (WorkerCheck, error) 
 		return WorkerCheck{}, err
 	}
 	c.result.Profile, c.result.Version, c.result.Roles, c.result.Skills = c.profile.Name, c.profile.Version, c.profile.Roles, c.profile.Skills
+	if c.docker { // Such a Worker never asks for check steps.
+		c.result.Roles = slices.DeleteFunc(slices.Clone(c.result.Roles), func(role string) bool { return role == "check" })
+	}
 
 	c.checkConfig()
 	c.checkPrograms()
-	able := c.checkAgents(ctx)
-	c.checkSandbox(ctx)
-	able = c.checkSignIn(able)
-	c.checkCapabilities(ctx)
+	sandboxReady := c.checkSandbox(ctx) // First, because the agents start in it.
+	agents := c.agents()
+	c.checkAgents(ctx, agents, sandboxReady)
+	c.checkSignIn(agents)
+	c.checkCapabilities(ctx, agents)
+	able := []string{}
+	for _, agent := range agents {
+		if agent.works && agent.signedIn {
+			able = append(able, agent.name)
+		}
+	}
 	if len(able) == 0 && len(c.config.HarnessProfiles) > 0 {
 		c.add(CheckPoint{Part: "agents", Name: "All agents", State: CheckProblem, Words: "none can take work", Fix: "Correct one of the agents above."})
 	}
@@ -149,6 +160,7 @@ type workerChecker struct {
 	in           WorkerCheckInput
 	config       restserver.RemoteWorkerConfig
 	docker, host bool
+	sandbox      *hostsandbox.Sandbox
 	profile      workers.Description
 	result       WorkerCheck
 }
@@ -177,6 +189,27 @@ func (c *workerChecker) checkConfig() {
 		point.State, point.Words, point.Fix = CheckProblem, "cannot be read", "Correct the file that shared_secret_file names, or connect this computer again: factory worker join <address>."
 	}
 	c.add(point)
+	// The same checks as at the start of the Worker. Their errors can hold a path, so they are not shown.
+	_, serverErr := remoteWorkerTransport(restserver.RemoteWorkerConfig{ServerCertificateFile: c.config.ServerCertificateFile})
+	_, clientErr := remoteWorkerTransport(restserver.RemoteWorkerConfig{ClientCertFile: c.config.ClientCertFile, ClientKeyFile: c.config.ClientKeyFile})
+	_, providerErr := NewProviderPublisher(c.config.Provider)
+	for _, file := range []struct {
+		name, used, fix string
+		err             error
+	}{
+		{"Certificate of the server", c.config.ServerCertificateFile, "Correct the file that server_certificate_file names.", serverErr},
+		{"Certificate of this Worker", c.config.ClientCertFile, "Correct client_cert_file and client_key_file. They must belong together, and only this account may read the key.", clientErr},
+		{"Token for pull requests", c.config.Provider.Backend, "Correct the files that token_file and ca_file under provider name.", providerErr},
+	} {
+		if file.used == "" {
+			continue
+		}
+		point := CheckPoint{Part: "setup", Name: file.name, State: CheckOK, Words: "can be used"}
+		if file.err != nil {
+			point.State, point.Words, point.Fix = CheckProblem, "cannot be used", file.fix
+		}
+		c.add(point)
+	}
 }
 
 func (c *workerChecker) checkPrograms() {
@@ -207,98 +240,100 @@ func (c *workerChecker) checkPrograms() {
 	}
 }
 
-// checkedAgent is one agent of the configuration. Several profiles can use the same program.
+// checkedAgent is one agent of the configuration.
 type checkedAgent struct {
-	name   string
-	native nativeHarness
+	profile, name string
+	native        nativeHarness
+	// works says that its program is here, and signedIn that nothing known here keeps it from work.
+	works, signedIn bool
 }
 
-// agents lists each program once, in the order of the names.
-func (c *workerChecker) agents() []checkedAgent {
-	var list []checkedAgent
-	seen := map[[2]string]bool{}
+// agents lists the agents in the order of their profiles. A profile is named where several run the same agent.
+func (c *workerChecker) agents() []*checkedAgent {
+	var list []*checkedAgent
+	count := map[string]int{}
 	for _, profile := range slices.Sorted(maps.Keys(c.config.HarnessProfiles)) {
 		setup := c.config.HarnessProfiles[profile]
-		key := [2]string{setup.Adapter, setup.Executable}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		name := profile
+		agent := &checkedAgent{profile: profile, name: profile, native: nativeHarness{adapter: setup.Adapter, executable: setup.Executable, declarations: setup.Capabilities}}
 		if isNativeAdapter(setup.Adapter) {
-			name = nativeHarness{adapter: setup.Adapter}.name()
-			if slices.ContainsFunc(list, func(a checkedAgent) bool { return a.name == name }) {
-				name += " (" + profile + ")"
-			}
+			agent.name = agent.native.name()
+			count[agent.name]++
 		}
-		native := nativeHarness{adapter: setup.Adapter, executable: setup.Executable}
 		if c.host {
-			native.host = &hostsandbox.Sandbox{}
+			agent.native.host = &hostsandbox.Sandbox{}
 		}
 		if c.docker {
-			native.sandbox = &sandboxExecutor{}
+			agent.native.sandbox = &sandboxExecutor{}
 			if login, ok := c.config.Sandbox.Logins[setup.Adapter]; ok {
-				native.sandbox.logins = map[string][]string{setup.Adapter: login.Env}
+				agent.native.sandbox.logins = map[string][]string{setup.Adapter: login.Env}
 			}
 		}
-		list = append(list, checkedAgent{name, native})
+		list = append(list, agent)
+	}
+	for _, agent := range list {
+		if count[agent.name] > 1 {
+			agent.name += " (" + agent.profile + ")"
+		}
 	}
 	return list
 }
 
-// checkAgents returns the agents whose program works.
-func (c *workerChecker) checkAgents(ctx context.Context) []string {
-	able := []string{}
-	agents := c.agents()
+// checkAgents finds the program of each agent. Agents that share one start it only once.
+func (c *workerChecker) checkAgents(ctx context.Context, agents []*checkedAgent, sandboxReady bool) {
 	if len(agents) == 0 {
 		c.add(CheckPoint{Part: "agents", Name: "Agents", State: CheckProblem, Words: "none found", Fix: "Install Claude Code, Codex, OpenCode or Pi, and put it on PATH."})
 	}
+	seen := map[[2]string]CheckPoint{}
 	for _, agent := range agents {
-		point := c.checkAgent(ctx, agent)
-		if point.State != CheckProblem {
-			able = append(able, agent.name)
+		key := [2]string{agent.native.adapter, agent.native.executable}
+		point, ok := seen[key]
+		if !ok {
+			point = c.checkAgent(ctx, agent.native, sandboxReady)
+			seen[key] = point
 		}
+		point.Name, agent.works = agent.name, point.State != CheckProblem
 		c.add(point)
 	}
-	return able
 }
 
-func (c *workerChecker) checkAgent(ctx context.Context, agent checkedAgent) CheckPoint {
-	point := CheckPoint{Part: "agents", Name: agent.name, State: CheckOK}
+func (c *workerChecker) checkAgent(ctx context.Context, native nativeHarness, sandboxReady bool) CheckPoint {
+	point := CheckPoint{Part: "agents", State: CheckOK}
 	if c.docker {
 		point.Words = "in the image of the sandbox. Its version is not checked here"
 		return point
 	}
-	path, err := exec.LookPath(agent.native.executable)
+	path, err := exec.LookPath(native.executable)
 	if err != nil {
-		point.State, point.Words, point.Fix = CheckProblem, "not found", "Install "+agent.name+", or correct its path in the configuration."
+		point.State, point.Words, point.Fix = CheckProblem, "not found", "Install it, or correct its path in the configuration."
 		return point
 	}
-	if !isNativeAdapter(agent.native.adapter) {
+	if !isNativeAdapter(native.adapter) {
 		point.Words = "found. Factory does not know its version"
 		return point
 	}
-	public := agent.native.name()
-	point.Required = c.profile.Lowest(public)
-	output, err := programVersion(ctx, path)
+	point.Required = c.profile.Lowest(native.name())
+	if c.host && !sandboxReady {
+		point.State, point.Words, point.Fix = CheckWarning, "found. Its version is not checked, because the sandbox is not ready", "Repair the sandbox, and run this check again."
+		return point
+	}
+	output, err := programVersion(ctx, c.sandbox, path)
 	if errors.Is(err, errNoAnswer) {
 		point.State, point.Words, point.Fix = CheckProblem, "does not start, or does not answer", "Run it yourself with --version. Install it again if that fails."
 		return point
 	}
 	if err == nil {
-		point.Found = workers.ParseVersion(output)
-	}
-	update := "Update " + public + "."
-	if c.in.Image {
-		update = "Update the image of the Worker."
+		point.Found = workers.AgentVersion(native.name(), output)
 	}
 	switch {
 	case point.Found == "":
-		point.State, point.Words, point.Fix = CheckWarning, fmt.Sprintf("its version cannot be read. Factory needs %s or later", point.Required), "Run it yourself with --version and compare."
+		point.State, point.Words, point.Fix = CheckWarning, "its version cannot be read", "Run it yourself with --version. The oldest that Factory was tried with is "+point.Required+"."
 	case workers.Older(point.Found, point.Required):
-		point.State, point.Words, point.Fix = CheckWarning, fmt.Sprintf("version %s is too old. Factory needs %s or later, and a later release will not use this one", point.Found, point.Required), update
+		point.State, point.Words, point.Fix = CheckWarning, fmt.Sprintf("version %s is older than %s, the oldest that Factory was tried with", point.Found, point.Required), "Update it: a later release may not use it."
+		if c.in.Image {
+			point.Fix = "Update the image of the Worker: a later release may not use it."
+		}
 	default:
-		point.Words = fmt.Sprintf("version %s. Factory needs %s or later", point.Found, point.Required)
+		point.Words = "version " + point.Found
 	}
 	return point
 }
@@ -306,9 +341,10 @@ func (c *workerChecker) checkAgent(ctx context.Context, agent checkedAgent) Chec
 // errNoAnswer says that a program could not start or did not end in time.
 var errNoAnswer = errors.New("the program gives no answer")
 
-// programVersion runs path --version in an empty home folder, with no key in its environment. The caller must not show
-// what it returns.
-func programVersion(ctx context.Context, path string) (string, error) {
+// programVersion runs path --version in the sandbox, with an empty home folder and no key in its environment. Without a
+// sandbox those two are no isolation: the program can still reach everything that this account can. The caller must not
+// show what it returns.
+func programVersion(ctx context.Context, sandbox *hostsandbox.Sandbox, path string) (string, error) {
 	folder, err := os.MkdirTemp("", "factory-worker-check-")
 	if err != nil {
 		return "", err
@@ -321,14 +357,13 @@ func programVersion(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkVersionTimeout)
 	defer cancel()
 	output := harness.BoundedCapture{Max: checkVersionOutput}
-	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd := sandbox.Command(ctx, hostsandbox.Job{WorkDir: folder, StateDir: folder, Executable: path}, path, "--version")
 	cmd.Dir, cmd.Stdout, cmd.WaitDelay = folder, &output, time.Second
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "OPENCODE_DISABLE_AUTOUPDATE=1", "PI_OFFLINE=1"}
 	for _, name := range []string{"HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"} {
 		cmd.Env = append(cmd.Env, name+"="+folder)
 	}
-	// Its own group, so that nothing it started stays.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// It has its own group, so this also ends what it started and left there.
 	stop := func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Cancel = stop
 	if err := cmd.Start(); err != nil {
@@ -336,26 +371,31 @@ func programVersion(ctx context.Context, path string) (string, error) {
 	}
 	err = cmd.Wait()
 	_ = stop()
-	if ctx.Err() != nil {
+	// The sandbox ends with 126 when it cannot start a program, as a shell does.
+	if exit, ok := errors.AsType[*exec.ExitError](err); ctx.Err() != nil || ok && exit.ExitCode() == 126 {
 		return "", errNoAnswer
 	}
 	return output.String(), err
 }
 
-func (c *workerChecker) checkSandbox(ctx context.Context) {
+func (c *workerChecker) checkSandbox(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, checkSandboxTimeout)
 	defer cancel()
 	point := CheckPoint{Part: "sandbox", Name: "Sandbox", State: CheckOK}
 	switch {
 	case c.docker:
-		point.Words = "ready. Each job gets its own container"
-		if _, _, _, err := preflightRemoteSandbox(ctx, c.config, true); err != nil {
+		point.Words = "Docker, the image and the model gateway answer. Each job also needs a network of its own, and making one is not tried here"
+		_, report, _, err := preflightRemoteSandbox(ctx, c.config, true)
+		if err != nil {
 			point.State = CheckProblem
-			point.Words, point.Fix = dockerSandboxProblem(err)
+			point.Words, point.Fix = dockerSandboxProblem(err, c.config.Sandbox.Image)
+		} else if free, few := report.FreeNetworks(); few {
+			c.add(CheckPoint{Part: "sandbox", Name: "Networks of Docker", State: CheckWarning, Words: fmt.Sprintf("about %d are left, and each running job needs one", free), Fix: "Remove networks that nothing uses, or raise default-address-pools in the daemon.json of Docker."})
 		}
 	case c.host:
 		point.Words = "ready. bubblewrap keeps each job apart"
-		if err := c.in.HostSandbox(ctx, c.config); err != nil {
+		var err error
+		if c.sandbox, err = c.in.HostSandbox(ctx, c.config); err != nil {
 			point.State = CheckProblem
 			point.Words, point.Fix = hostSandboxProblem(c.in.System)
 		}
@@ -366,10 +406,11 @@ func (c *workerChecker) checkSandbox(ctx context.Context) {
 		if c.in.Image {
 			point.Fix = "Give this Worker only projects and people you trust."
 		} else if c.in.System == "linux" {
-			point.Fix = `Follow "Turn on the host sandbox" in docs/guides/host-sandbox.md.`
+			point.Fix = "Turn on the host sandbox: " + docsLink + "guides/host-sandbox.md"
 		}
 	}
 	c.add(point)
+	return point.State != CheckProblem
 }
 
 // hostSandboxProblem looks for the cause itself, because the error can hold what a program printed.
@@ -383,10 +424,10 @@ func hostSandboxProblem(system string) (words, fix string) {
 	if _, err := exec.LookPath("bwrap"); err != nil {
 		return "not ready. bubblewrap is not found", "Install bubblewrap, and put bwrap on PATH."
 	}
-	return "not ready. It cannot start on this computer", `Follow "Turn on the host sandbox" in docs/guides/host-sandbox.md.`
+	return "not ready. It cannot start on this computer", "Turn on the host sandbox: " + docsLink + "guides/host-sandbox.md"
 }
 
-func dockerSandboxProblem(err error) (words, fix string) {
+func dockerSandboxProblem(err error, image string) (words, fix string) {
 	check := ""
 	if problem, ok := errors.AsType[*sandbox.PreflightError](err); ok {
 		check = problem.Check
@@ -399,66 +440,77 @@ func dockerSandboxProblem(err error) (words, fix string) {
 	case "runtime":
 		return "not ready. Docker does not have the runtime that the configuration asks for", "Install gVisor, or correct runtime in the configuration."
 	case "image":
+		if !strings.Contains(image, "@") { // Its own ID, so it comes from no registry.
+			return "not ready. Docker does not have the pinned image", "Build it again with make up in your copy of the repository, which also pins the new one."
+		}
 		return "not ready. Docker does not have the pinned image", "Start the Worker again. It gets a published image by itself."
 	case "gateway":
 		return "not ready. The model gateway does not answer", "Start the gateway, and compare its address and secret with the configuration."
 	}
-	return "not ready. Its settings have a mistake", "Correct sandbox in the configuration. See docs/reference/docker-sandbox.md."
+	return "not ready. Its settings have a mistake", "Correct sandbox in the configuration: " + docsLink + "reference/docker-sandbox.md"
 }
 
-// checkSignIn returns the agents of able that can also sign in, as far as this computer knows. A key that an admin saved
-// in Factory is not visible here, so a login that is missing here is only a warning.
-func (c *workerChecker) checkSignIn(able []string) []string {
-	left := []string{}
-	for _, agent := range c.agents() {
-		point := CheckPoint{Part: "sign-in", Name: agent.name, State: CheckOK, Words: "has a login on this computer"}
-		can := true
-		switch {
-		case !isNativeAdapter(agent.native.adapter):
-			point.State, point.Words, point.Fix = CheckWarning, "Factory cannot check its login", "Start it yourself once and look."
-		case agent.native.credentialsReady():
-		case agent.native.hasOperatorLogin():
-			can = false
-			point.State, point.Words, point.Fix = CheckWarning, "its login is missing, so it gets no work", "Give the Worker the variables of the login. See docs/guides/sandbox-login.md."
+// checkSignIn says which agents can sign in, as far as this computer knows, by the rules of the running Worker: see
+// credentialReadiness, readyAgents and newHarnessRuns. A key that an admin saved in Factory is not visible here, so a
+// login that is missing here is only a warning.
+func (c *workerChecker) checkSignIn(agents []*checkedAgent) {
+	required := c.config.RequireHarnessCredentials()
+	for _, agent := range agents {
+		point := CheckPoint{Part: "sign-in", Name: agent.name, State: CheckWarning}
+		agent.signedIn = true
+		switch native := agent.native; {
+		case !isNativeAdapter(native.adapter) && !required:
+			point.State, point.Words = CheckOK, "its login is not checked. The configuration does not ask for that"
+		case !isNativeAdapter(native.adapter) && !(nativeHarness{}).credentialsReady():
+			// Without a native agent the Worker looks at the login of Pi, whatever the program is.
+			agent.signedIn = false
+			point.Words, point.Fix = "gets no work, because require_harness_credentials asks for a login of Pi on this computer", piLoginFix()
+		case !isNativeAdapter(native.adapter):
+			point.State, point.Words = CheckOK, "the login of Pi that require_harness_credentials asks for is on this computer"
+		case native.credentialsReady():
+			point.State, point.Words = CheckOK, "has a login on this computer"
+		case native.hasOperatorLogin():
+			agent.signedIn = false
+			point.Words, point.Fix = "its login is missing, so it gets no work", "Give the Worker the variables of the login: "+docsLink+"guides/sandbox-login.md"
+		case c.docker && !required:
+			point.State, point.Words = CheckOK, "uses a key of the model gateway. That is not checked here, and keys from Factory are off"
 		case c.docker:
-			point.Words = "uses a key from Factory. Look at it under Users > Agents"
-		case len(agent.native.apiKeyProviders()) > 0:
-			point.State, point.Words, point.Fix = CheckWarning, "no login on this computer, so it needs a key from Factory", "Save a key in Factory under Users > Agents, if it has none."
+			point.State, point.Words = CheckOK, "uses a key from Factory. Look at it under Users > Agents"
+		case !required:
+			point.Words, point.Fix = "no login found on this computer. Keys from Factory are off, so it must bring its own", "Start it yourself as the Worker's user, and sign in."
+			if native.name() == "Pi" {
+				point.Fix = piLoginFix()
+			}
+		case len(native.apiKeyProviders()) > 0:
+			point.Words, point.Fix = "no login on this computer, so it needs a key from Factory", "Save a key in Factory under Users > Agents, if it has none."
 		default:
-			can = !c.config.RequireHarnessCredentials()
-			point.State, point.Words, point.Fix = CheckWarning, "no login on this computer, so it cannot work yet", "Run pi and then /login on this computer."
+			agent.signedIn = false
+			point.Words, point.Fix = "no login on this computer, so it cannot work yet", piLoginFix()
 		}
 		c.add(point)
-		if can && slices.Contains(able, agent.name) {
-			left = append(left, agent.name)
-		}
 	}
-	return left
 }
 
-func (c *workerChecker) checkCapabilities(ctx context.Context) {
-	seen := map[string]bool{}
-	harnesses := configuredNativeHarnesses(c.config)
-	for _, name := range sortedNativeNames(harnesses) {
-		native := harnesses[name]
-		if c.host {
-			native.host = &hostsandbox.Sandbox{}
-		}
-		if c.docker {
-			native.sandbox = &sandboxExecutor{}
-		}
-		for _, item := range native.capabilities(ctx) {
-			point := CheckPoint{Part: "capabilities", Name: item.Label, State: CheckOK, Words: "the configuration promises it. This cannot be checked here"}
+// piLoginFix knows that a Worker looks for the login of Pi only in the folder that this variable names.
+func piLoginFix() string {
+	if os.Getenv("PI_CODING_AGENT_DIR") == "" {
+		return "Set PI_CODING_AGENT_DIR for the Worker to the folder of Pi, such as ~/.pi/agent, and run pi and then /login."
+	}
+	return "Run pi and then /login on this computer."
+}
+
+func (c *workerChecker) checkCapabilities(ctx context.Context, agents []*checkedAgent) {
+	for _, agent := range agents {
+		for _, item := range agent.native.capabilities(ctx) {
+			// Labels can repeat. The profile and the ID find the promise in the configuration.
+			point := CheckPoint{Part: "capabilities", Name: fmt.Sprintf("%s (%s, %s)", item.Label, agent.profile, item.ID), State: CheckOK, Words: "the configuration promises it. This cannot be checked here"}
 			switch item.State {
 			case "available":
 				point.Words = "found"
 			case "missing":
 				point.State, point.Words, point.Fix = CheckWarning, "the configuration promises it, and it is not here", "Install it, or remove it from capabilities in the configuration."
 			}
-			if key := strings.Join([]string{item.Kind, item.Label, item.State}, "\n"); !seen[key] {
-				seen[key] = true
-				c.add(point)
-			}
+			c.add(point)
 		}
 	}
 }

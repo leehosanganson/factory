@@ -35,7 +35,8 @@ type Description struct {
 	Packages string `json:"packages,omitempty"`
 	// Agents maps the name of each agent to its version. It is empty with your own packages.
 	Agents map[string]string `json:"agents,omitempty"`
-	// Accepts maps the name of each agent to the lowest version that Factory accepts, with your own packages.
+	// Accepts maps the name of each agent to the oldest version that Factory was tried with, for your own packages. A
+	// check warns about an older one.
 	Accepts map[string]string `json:"accepts,omitempty"`
 	// Tools are the programs that the Worker needs with your own packages. The Nix setup puts them there itself.
 	Tools []string `json:"tools,omitempty"`
@@ -111,7 +112,7 @@ func Load(folder string) (Description, error) {
 	return worker, nil
 }
 
-// Lowest is the lowest version of an agent that this Worker accepts. An image has exactly one.
+// Lowest is the oldest version of an agent that Factory was tried with. An image has exactly one.
 func (d Description) Lowest(agent string) string {
 	if version := d.Agents[agent]; version != "" {
 		return version
@@ -119,15 +120,35 @@ func (d Description) Lowest(agent string) string {
 	return d.Accepts[agent]
 }
 
-// A number in the middle of a word, such as a key, is no version.
-var version = regexp.MustCompile(`(?:^|[\s(/@])v?(\d{1,6}(?:\.\d{1,6}){1,3})(?:$|[^\w.])`)
+// A whole line, because a wrapper can print other numbers, such as an address.
+const versionNumber = `v?(\d{1,6}\.\d{1,6}\.\d{1,6})(?:[-+][0-9A-Za-z.+-]{1,40})?`
 
-// ParseVersion finds the first version number in what a program printed for --version, or "".
-func ParseVersion(output string) string {
-	if match := version.FindStringSubmatch(output); match != nil {
-		return match[1]
+var (
+	claudeVersion = regexp.MustCompile(`^` + versionNumber + ` \(Claude Code\)$`)
+	codexVersion  = regexp.MustCompile(`^codex-cli ` + versionNumber + `$`)
+	plainVersion  = regexp.MustCompile(`^` + versionNumber + `$`)
+)
+
+// AgentVersion reads the version from what an agent printed for --version. It is "" when no line has the form that this
+// agent uses, or when such lines differ.
+func AgentVersion(agent, output string) string {
+	form := plainVersion
+	switch agent {
+	case "Claude Code":
+		form = claudeVersion
+	case "Codex":
+		form = codexVersion
 	}
-	return ""
+	found := ""
+	for line := range strings.Lines(output) {
+		if match := form.FindStringSubmatch(strings.TrimSpace(line)); match != nil {
+			if found != "" && found != match[1] {
+				return ""
+			}
+			found = match[1]
+		}
+	}
+	return found
 }
 
 // Older reports whether version a is lower than b. Numbers that are left out count as 0.

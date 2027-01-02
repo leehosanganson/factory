@@ -146,7 +146,7 @@ func acceptProblems(worker description, pinned map[string]string) []string {
 	}
 	for _, agent := range workers.Agents {
 		lowest := worker.Accepts[agent.Name]
-		if workers.ParseVersion(lowest) != lowest || lowest == "" {
+		if found := versionNumber.FindStringSubmatch(lowest); found == nil || found[1] != lowest {
 			problems = append(problems, fmt.Sprintf("accepts %s %q, which is no version", agent.Name, lowest))
 		} else if workers.Older(pinned[agent.Name], lowest) {
 			problems = append(problems, fmt.Sprintf("accepts %s from %s, and the images have only %s", agent.Name, lowest, pinned[agent.Name]))
@@ -463,14 +463,17 @@ output=$("$name" --version 2>/dev/null); status=$?
 echo "$name=$status:$(echo "$output" | tr '\n' ' ')"
 done`
 
+// versionNumber is the first version in what a tool of an image printed. A number in the middle of a word is none.
+var versionNumber = regexp.MustCompile(`(?:^|[\s(/@])v?(\d{1,6}(?:\.\d{1,6}){1,3})(?:$|[^\w.])`)
+
 // parseVersion reads a version only from a program that ended well.
 func parseVersion(value string) string {
 	status, output, _ := strings.Cut(value, ":")
 	if status != "0" {
 		return "broken (--version ended with status " + status + ")"
 	}
-	if version := workers.ParseVersion(output); version != "" {
-		return version
+	if found := versionNumber.FindStringSubmatch(output); found != nil {
+		return found[1]
 	}
 	return fmt.Sprintf("without a version (--version printed %q)", strings.TrimSpace(output))
 }

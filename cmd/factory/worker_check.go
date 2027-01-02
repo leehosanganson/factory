@@ -8,6 +8,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -56,7 +58,9 @@ func runWorkerCheck(args []string, out io.Writer) error {
 	} else if _, missing := os.Lstat(path); !errors.Is(missing, os.ErrNotExist) {
 		in.Invalid = true
 	}
-	useAgentFolders()
+	if path == w.config && !in.Image {
+		w.useServiceEnvironment(in.Config == nil && !in.Invalid)
+	}
 	ctx, stop := foregroundContext()
 	defer stop()
 	result, err := workerruntime.CheckWorker(ctx, in)
@@ -81,6 +85,26 @@ func runWorkerCheck(args []string, out io.Writer) error {
 		return errors.New("this Worker is not ready")
 	}
 	return nil
+}
+
+// useServiceEnvironment looks with the PATH and the folders that the service gives the Worker, which can differ from those
+// of the shell. Without a service the Worker has only what the shell gives it, unless joining would still make one.
+func (w workerService) useServiceEnvironment(willJoin bool) {
+	unit, err := os.ReadFile(w.unit)
+	if err != nil || !strings.HasPrefix(string(unit), workerHeader) {
+		if willJoin && runtime.GOOS == "linux" {
+			useAgentFolders()
+		}
+		return
+	}
+	for line := range strings.Lines(string(unit)) {
+		if quoted, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment="); ok {
+			if entry, err := strconv.Unquote(quoted); err == nil {
+				name, value, _ := strings.Cut(strings.ReplaceAll(entry, "%%", "%"), "=")
+				_ = os.Setenv(name, value)
+			}
+		}
+	}
 }
 
 func sayWorkerCheck(out io.Writer, result workerruntime.WorkerCheck) error {

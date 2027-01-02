@@ -140,12 +140,17 @@ func TestWorkerCheckWithAnEmptyHome(t *testing.T) {
 	if err == nil {
 		t.Error("ready without a configuration")
 	}
-	says(t, text, "ok       Claude Code: version 2.1.358", "\nSign-in\n", "ok       Claude Code: has a login")
+	version := "ok       Claude Code: version 2.1.358"
+	if runtime.GOOS == "linux" { // It would join with a sandbox, and this test has none.
+		version = "warning  Claude Code: found. Its version is not checked, because the sandbox is not ready."
+	}
+	says(t, text, version, "\nSign-in\n", "ok       Claude Code: has a login")
 }
 
 func TestWorkerCheckListsAllProblemsAndThenPasses(t *testing.T) {
 	h := newCheckedHome(t)
-	h.join(t, true, "claude", "codex", "pi")
+	h.join(t, false, "claude", "codex", "pi")
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(h.home, ".pi", "agent"))
 	h.program(t, "bash", "")
 	h.program(t, "bwrap", "exit 1")
 	h.program(t, "codex", "echo 'codex-cli 0.180.0'")
@@ -156,7 +161,14 @@ func TestWorkerCheckListsAllProblemsAndThenPasses(t *testing.T) {
 	if err == nil {
 		t.Error("ready with several problems")
 	}
-	says(t, text, "problem  git: not found.", "problem  Claude Code: not found.", "problem  Sandbox: not ready.", "warning  Pi: version 1.2.9 is too old. Factory needs 1.3.0 or later", "ok       Codex: version 0.180.0", "ok       Pi: has a login")
+	says(t, text, "problem  git: not found.", "problem  Claude Code: not found.", "warning  Pi: version 1.2.9 is older than 1.3.0, the oldest that Factory was tried with.", "Update it: a later release may not use it.", "ok       Codex: version 0.180.0")
+
+	h.join(t, true, "claude", "codex", "pi")
+	text, result, err = h.check(t)
+	if err == nil {
+		t.Error("ready without its sandbox")
+	}
+	says(t, text, "problem  git: not found.", "problem  Claude Code: not found.", "problem  Sandbox: not ready.", "Codex: found. Its version is not checked, because the sandbox is not ready.")
 	for _, point := range result.Points {
 		if point.Part == "sandbox" && strings.Contains(strings.ToLower(point.Words+point.Fix), "without") {
 			t.Errorf("advice to work without a sandbox: %+v", point)
@@ -165,7 +177,7 @@ func TestWorkerCheckListsAllProblemsAndThenPasses(t *testing.T) {
 
 	h.join(t, false, "claude", "codex", "pi") // No test computer is sure to have a sandbox.
 	h.program(t, "git", "")
-	h.program(t, "claude", "echo 2.1.358")
+	h.program(t, "claude", "echo '2.1.358 (Claude Code)'")
 	text, result, err = h.check(t)
 	if err != nil || !result.Works {
 		t.Errorf("not ready after the repair: %v\n%s", err, text)
@@ -192,7 +204,7 @@ func TestWorkerCheckRunsBesideTheWorker(t *testing.T) {
 	for _, name := range []string{"bash", "git"} {
 		h.program(t, name, "")
 	}
-	h.program(t, "claude", "echo 2.1.358")
+	h.program(t, "claude", "echo '2.1.358 (Claude Code)'")
 	base, err := workerruntime.ServerResultsBase()
 	if err != nil {
 		t.Fatal(err)
@@ -225,5 +237,37 @@ func TestWorkerCheckReadsTheNamedConfig(t *testing.T) {
 		if err := run(append([]string{"worker", "check"}, args...), nil, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || err.Error() != workerCheckUsage {
 			t.Errorf("%v: %v", args, err)
 		}
+	}
+}
+
+// The check finds the login of Pi only where the Worker finds it: the service names the folder itself, and a Worker that
+// someone starts has only what the shell says.
+func TestWorkerCheckLooksWhereTheWorkerLooks(t *testing.T) {
+	h := newCheckedHome(t)
+	h.join(t, false, "pi")
+	for _, name := range []string{"bash", "git"} {
+		h.program(t, name, "")
+	}
+	h.program(t, "pi", "echo 1.3.0")
+	workerFixtureWrite(t, filepath.Join(h.home, ".pi", "agent", "auth.json"), `{"provider":{"key":"`+fakeKey+`"}}`)
+	text, _, err := h.check(t)
+	if err == nil {
+		t.Error("finds a login that factory worker remote does not find")
+	}
+	says(t, text, "Set PI_CODING_AGENT_DIR for the Worker")
+
+	w, err := newWorkerService(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := w.unitFile()
+	workerFixtureWrite(t, w.unit, string(unit))
+	text, _, err = h.check(t, "--config", filepath.Join(h.root, "none.json"))
+	if err == nil || os.Getenv("PI_CODING_AGENT_DIR") != "" {
+		t.Errorf("another Worker gets the folders of the service:\n%s", text)
+	}
+	t.Setenv("PATH", "/nowhere")
+	if text, _, err = h.check(t); err != nil {
+		t.Errorf("does not look as the service does: %v\n%s", err, text)
 	}
 }

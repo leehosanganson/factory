@@ -51,6 +51,12 @@ type PreflightReport struct {
 	Warnings       []string
 }
 
+// FreeNetworks is about how many more attempts can have a network, and whether those are so few that it needs a warning.
+func (r PreflightReport) FreeNetworks() (free int, few bool) {
+	free = r.AddressPools - r.BridgeNetworks
+	return max(free, 0), free < addressPoolHeadroom
+}
+
 // PreflightError reports which check failed, with what to do about it.
 type PreflightError struct {
 	Check string
@@ -112,8 +118,8 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	if out, err := d.commandContext(ctx, dockerCommandTimeout, "network", "ls", "--quiet", "--filter=driver=bridge"); err == nil {
 		report.BridgeNetworks = len(strings.Fields(string(out)))
 	}
-	if free := report.AddressPools - report.BridgeNetworks; free < addressPoolHeadroom {
-		report.Warnings = append(report.Warnings, fmt.Sprintf("%d bridge networks exist and the daemon's address pools hold about %d, so only about %d attempts can run at once; raise default-address-pools in daemon.json", report.BridgeNetworks, report.AddressPools, max(free, 0)))
+	if free, few := report.FreeNetworks(); few {
+		report.Warnings = append(report.Warnings, fmt.Sprintf("%d bridge networks exist and the daemon's address pools hold about %d, so only about %d attempts can run at once; raise default-address-pools in daemon.json", report.BridgeNetworks, report.AddressPools, free))
 	}
 	return report, nil
 }

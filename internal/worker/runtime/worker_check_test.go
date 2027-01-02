@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -48,7 +49,7 @@ func newCheckFixture(t *testing.T) *checkFixture {
 	f.config = restserver.RemoteWorkerConfig{SharedSecretFile: secret, RequireCredentials: true, WorkerID: "computer", HostSandbox: &restserver.RemoteHostSandboxConfig{Enabled: true}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{
 		"claude": {Adapter: "claude", Executable: "claude"}, "codex": {Adapter: "codex", Executable: "codex"},
 	}}
-	f.in = WorkerCheckInput{Config: &f.config, System: "linux", HostSandbox: func(context.Context, restserver.RemoteWorkerConfig) error { return nil }}
+	f.in = WorkerCheckInput{Config: &f.config, System: "linux", HostSandbox: openedSandbox}
 	return f
 }
 
@@ -107,10 +108,13 @@ func TestWorkerCheckNamesEachProblem(t *testing.T) {
 		"bad config":        {func(_ *testing.T, f *checkFixture) { f.in.Config, f.in.Invalid = nil, true }, "setup", "Configuration", CheckProblem, "has a mistake", "--check", false},
 		"no key":            {func(_ *testing.T, f *checkFixture) { f.config.SharedSecretFile += "-gone" }, "setup", "Key for the server", CheckProblem, "cannot be read", "shared_secret_file", false},
 		"no git":            {func(t *testing.T, f *checkFixture) { f.remove(t, "git") }, "programs", "git", CheckProblem, "not found", "Install git", false},
-		"agent gone":        {func(t *testing.T, f *checkFixture) { f.remove(t, "codex") }, "agents", "Codex", CheckProblem, "not found", "Install Codex", false},
+		"agent gone":        {func(t *testing.T, f *checkFixture) { f.remove(t, "codex") }, "agents", "Codex", CheckProblem, "not found", "Install it", false},
 		"agent broken":      {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo 'needs 9.9.9'; exit 3") }, "agents", "Codex", CheckWarning, "cannot be read", "--version", true},
 		"no version":        {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo hello") }, "agents", "Codex", CheckWarning, "cannot be read", "--version", true},
-		"agent too old":     {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo codex-cli 0.1.2") }, "agents", "Codex", CheckWarning, "0.1.2 is too old. Factory needs 0.175.0", "Update Codex", true},
+		"agent too old":     {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo codex-cli 0.1.2") }, "agents", "Codex", CheckWarning, "version 0.1.2 is older than 0.175.0, the oldest that Factory was tried with", "a later release may not use it", true},
+		"agent starts not":  {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "exit 126") }, "agents", "Codex", CheckProblem, "does not start", "Install it again", false},
+		"sandbox unready":   {func(_ *testing.T, f *checkFixture) { f.in.HostSandbox = failedSandbox }, "agents", "Codex", CheckWarning, "not checked, because the sandbox is not ready", "Repair the sandbox", false},
+		"no keys for Codex": {func(_ *testing.T, f *checkFixture) { f.config.RequireCredentials = false }, "sign-in", "Codex", CheckWarning, "Keys from Factory are off", "sign in", true},
 		"agent newer":       {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo codex-cli 9.1.2") }, "agents", "Codex", CheckOK, "version 9.1.2", "", true},
 		"no agents":         {func(_ *testing.T, f *checkFixture) { f.config.HarnessProfiles = nil }, "agents", "Agents", CheckProblem, "none found", "Install", false},
 		"sandbox fails":     {func(_ *testing.T, f *checkFixture) { f.in.HostSandbox = failedSandbox }, "sandbox", "Sandbox", CheckProblem, "not ready", "Install bubblewrap", false},
@@ -118,9 +122,9 @@ func TestWorkerCheckNamesEachProblem(t *testing.T) {
 		"no sandbox":        {func(_ *testing.T, f *checkFixture) { f.config.HostSandbox = nil }, "sandbox", "Sandbox", CheckWarning, "works without a sandbox. Agents can read and change everything that this account can, and personal skills and settings load", "host sandbox", true},
 		"no login":          {func(*testing.T, *checkFixture) {}, "sign-in", "Claude Code", CheckWarning, "needs a key from Factory", "Users > Agents", true},
 		"login":             {func(t *testing.T, _ *checkFixture) { t.Setenv("CODEX_API_KEY", "fake") }, "sign-in", "Codex", CheckOK, "has a login", "", true},
-		"missing promise":   {promise("missing-tool"), "capabilities", "Cats", CheckWarning, "not here", "Install it", true},
-		"kept promise":      {promise("git"), "capabilities", "Cats", CheckOK, "found", "", true},
-		"unchecked promise": {promise(""), "capabilities", "Cats", CheckOK, "cannot be checked", "", true},
+		"missing promise":   {promise("missing-tool"), "capabilities", "Cats (codex, cats)", CheckWarning, "not here", "Install it", true},
+		"kept promise":      {promise("git"), "capabilities", "Cats (codex, cats)", CheckOK, "found", "", true},
+		"unchecked promise": {promise(""), "capabilities", "Cats (codex, cats)", CheckOK, "cannot be checked", "", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newCheckFixture(t)
@@ -137,8 +141,13 @@ func TestWorkerCheckNamesEachProblem(t *testing.T) {
 	}
 }
 
-func failedSandbox(context.Context, restserver.RemoteWorkerConfig) error {
-	return errors.New("MK_sandbox, or turn host_sandbox off")
+// openedSandbox stands for one that opened. A nil sandbox runs the program without one.
+func openedSandbox(context.Context, restserver.RemoteWorkerConfig) (*hostsandbox.Sandbox, error) {
+	return nil, nil
+}
+
+func failedSandbox(context.Context, restserver.RemoteWorkerConfig) (*hostsandbox.Sandbox, error) {
+	return nil, errors.New("MK_sandbox, or turn host_sandbox off")
 }
 
 func promise(tool string) func(*testing.T, *checkFixture) {
@@ -165,13 +174,13 @@ func TestWorkerCheckNamesAllProblemsAtOnce(t *testing.T) {
 			problems = append(problems, point.Name)
 		}
 	}
-	if !slices.Equal(problems, []string{"git", "Claude Code", "Sandbox"}) || pointOf(t, result, "agents", "Codex").State != CheckWarning || result.Works {
+	if !slices.Equal(problems, []string{"git", "Sandbox", "Claude Code"}) || pointOf(t, result, "agents", "Codex").State != CheckWarning || result.Works {
 		t.Errorf("problems = %v of %+v", problems, result)
 	}
 
 	f.program(t, "git", "")
-	f.program(t, "claude", "echo 2.1.358")
-	f.in.HostSandbox = func(context.Context, restserver.RemoteWorkerConfig) error { return nil }
+	f.program(t, "claude", "echo '2.1.358 (Claude Code)'")
+	f.in.HostSandbox = openedSandbox
 	result = f.check(t)
 	for _, name := range []string{"Claude Code", "Codex"} {
 		if !slices.Contains(result.Agents, name) {
@@ -252,21 +261,22 @@ i=0; while [ $i -lt 2000 ]; do echo xxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done; echo
 func TestWorkerCheckKnowsWhichWorkerItIs(t *testing.T) {
 	docker := &restserver.RemoteSandboxConfig{Enabled: true}
 	for want, in := range map[string]WorkerCheckInput{
-		"Linux":      {System: "linux"},
-		"Mac":        {System: "darwin"},
-		"Kubernetes": {System: "linux", Image: true},
-		"Standard":   {System: "linux", Image: true, Config: &restserver.RemoteWorkerConfig{Sandbox: docker}},
+		"Linux":             {System: "linux"},
+		"Mac":               {System: "darwin"},
+		"Linux with Docker": {System: "linux", Config: &restserver.RemoteWorkerConfig{Sandbox: docker}},
+		"Kubernetes":        {System: "linux", Image: true},
+		"Standard":          {System: "linux", Image: true, Config: &restserver.RemoteWorkerConfig{Sandbox: docker}},
 	} {
 		t.Run(want, func(t *testing.T) {
 			f := newCheckFixture(t)
 			in.HostSandbox = f.in.HostSandbox
 			f.in = in
 			result := f.check(t)
-			if result.Profile != want || result.Version == "" || result.Skills == nil {
+			if result.Profile != strings.TrimSuffix(want, " with Docker") || result.Version == "" || result.Skills == nil {
 				t.Errorf("got %+v", result)
 			}
 			// The same rule decides whether the Worker asks for check steps.
-			if steps := slices.Contains(result.Roles, "check"); steps != (want != "Standard") {
+			if steps := slices.Contains(result.Roles, "check"); steps != (want != "Standard" && want != "Linux with Docker") {
 				t.Errorf("roles = %v", result.Roles)
 			}
 		})
@@ -292,6 +302,7 @@ func TestWorkerCheckLooksAtTheDockerSandbox(t *testing.T) {
 	f.remove(t, "codex")
 	f.program(t, "node", "")
 	calls := filepath.Join(f.bin, "calls")
+	pools := ""
 	docker := func(present bool) {
 		inspect := "echo " + image
 		if !present {
@@ -299,7 +310,7 @@ func TestWorkerCheckLooksAtTheDockerSandbox(t *testing.T) {
 		}
 		f.program(t, "docker", `echo "$1 $2" >>`+calls+`
 case "$1" in
-info) echo '{"OSType":"linux","SecurityOptions":["name=seccomp,profile=builtin"],"Runtimes":{"runc":{}},"DefaultRuntime":"runc"}' ;;
+info) echo '{"OSType":"linux","SecurityOptions":["name=seccomp,profile=builtin"],"Runtimes":{"runc":{}},"DefaultRuntime":"runc"`+pools+`}' ;;
 image) `+inspect+` ;;
 esac`)
 	}
@@ -308,8 +319,31 @@ esac`)
 	if !result.Works || result.Profile != "Standard" || !slices.Equal(result.Agents, []string{"Claude Code", "Codex"}) || pointOf(t, result, "sandbox", "Sandbox").State != CheckOK {
 		t.Errorf("got %+v", result)
 	}
+	if point := pointOf(t, result, "sandbox", "Sandbox"); !strings.Contains(point.Words, "is not tried here") {
+		t.Errorf("says nothing about the network: %+v", point)
+	}
+	if point := pointOf(t, result, "sign-in", "Codex"); !strings.Contains(point.Words, "a key from Factory") {
+		t.Errorf("got %+v", point)
+	}
+	f.config.RequireCredentials = false
+	if point := pointOf(t, f.check(t), "sign-in", "Codex"); !strings.Contains(point.Words, "a key of the model gateway") {
+		t.Errorf("got %+v", point)
+	}
+	f.config.Sandbox.Logins = map[string]restserver.RemoteSandboxLogin{"codex": {Env: []string{"CODEX_MISSING"}}}
+	if result := f.check(t); !slices.Equal(result.Agents, []string{"Claude Code"}) {
+		t.Errorf("an agent without its own login is ready: %+v", result)
+	}
+	pools = `,"DefaultAddressPools":[{"Base":"10.0.0.0/24","Size":26}]`
+	docker(true)
+	if point := pointOf(t, f.check(t), "sandbox", "Networks of Docker"); point.State != CheckWarning || !strings.Contains(point.Words, "about 4 are left") {
+		t.Errorf("got %+v", point)
+	}
 	docker(false)
-	if point := pointOf(t, f.check(t), "sandbox", "Sandbox"); point.State != CheckProblem || !strings.Contains(point.Words, "pinned image") || strings.Contains(point.Words, "MK_") {
+	if point := pointOf(t, f.check(t), "sandbox", "Sandbox"); point.State != CheckProblem || !strings.Contains(point.Words, "pinned image") || strings.Contains(point.Words, "MK_") || !strings.Contains(point.Fix, "make up") {
+		t.Errorf("got %+v", point)
+	}
+	f.config.Sandbox.Image = "registry.test/agent@" + image
+	if point := pointOf(t, f.check(t), "sandbox", "Sandbox"); !strings.Contains(point.Fix, "Start the Worker again") {
 		t.Errorf("got %+v", point)
 	}
 	f.program(t, "docker", "echo MK_docker >&2; exit 1")
@@ -324,5 +358,108 @@ esac`)
 		if !slices.Contains([]string{"info --format={{json .}}", "image inspect", "network ls"}, call) {
 			t.Errorf("the check ran docker %s", call)
 		}
+	}
+}
+
+// An agent never starts when the configuration asks for a sandbox and there is none.
+func TestWorkerCheckStartsNoAgentWithoutItsSandbox(t *testing.T) {
+	f := newCheckFixture(t)
+	started := filepath.Join(f.bin, "started")
+	f.program(t, "codex", "echo yes >"+started)
+	f.in.HostSandbox = failedSandbox
+	f.check(t)
+	if _, err := os.Stat(started); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the agent ran outside the sandbox: %v", err)
+	}
+}
+
+// The start of a Worker fails on each of these files, so the check does too, without showing what the error says.
+func TestWorkerCheckReadsTheFilesOfTheStart(t *testing.T) {
+	cert, key, _ := selfSignedClientFiles(t)
+	_, otherKey, _ := selfSignedClientFiles(t)
+	token := filepath.Join(filepath.Dir(cert), "token")
+	if err := os.WriteFile(token, []byte("fake-token-0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		set   func(*restserver.RemoteWorkerConfig)
+		point string
+		ok    bool
+	}{
+		"server certificate":      {func(c *restserver.RemoteWorkerConfig) { c.ServerCertificateFile = cert }, "Certificate of the server", true},
+		"server certificate gone": {func(c *restserver.RemoteWorkerConfig) { c.ServerCertificateFile = cert + "-gone" }, "Certificate of the server", false},
+		"own certificate":         {func(c *restserver.RemoteWorkerConfig) { c.ClientCertFile, c.ClientKeyFile = cert, key }, "Certificate of this Worker", true},
+		"key of another":          {func(c *restserver.RemoteWorkerConfig) { c.ClientCertFile, c.ClientKeyFile = cert, otherKey }, "Certificate of this Worker", false},
+		"token":                   {func(c *restserver.RemoteWorkerConfig) { c.Provider.Backend, c.Provider.TokenFile = "github", token }, "Token for pull requests", true},
+		"token gone": {func(c *restserver.RemoteWorkerConfig) {
+			c.Provider.Backend, c.Provider.TokenFile = "github", token+"-gone"
+		}, "Token for pull requests", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCheckFixture(t)
+			test.set(&f.config)
+			result := f.check(t)
+			point := pointOf(t, result, "setup", test.point)
+			if (point.State == CheckOK) != test.ok || result.Works != test.ok || strings.Contains(point.Words+point.Fix, filepath.Dir(cert)) {
+				t.Errorf("works = %v with %+v", result.Works, point)
+			}
+		})
+	}
+}
+
+// A Worker with a program that is no known agent looks at the login of Pi, and only when it has to.
+func TestWorkerCheckWithAProgramOfYourOwn(t *testing.T) {
+	f := newCheckFixture(t)
+	f.config.HostSandbox = nil
+	f.config.HarnessProfiles = map[string]restserver.RemoteHarnessConfig{"own": {Executable: "codex"}}
+	if result := f.check(t); result.Works || !strings.Contains(pointOf(t, result, "sign-in", "own").Words, "login of Pi") {
+		t.Errorf("works without the login of Pi: %+v", result)
+	}
+	f.config.RequireCredentials = false
+	if result := f.check(t); !result.Works {
+		t.Errorf("asks for a login that the configuration does not ask for: %+v", result)
+	}
+	f.config.RequireCredentials = true
+	folder := filepath.Join(f.home, ".pi", "agent")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "auth.json"), []byte(`{"provider":{"key":"fake"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if result := f.check(t); !result.Works {
+		t.Errorf("does not work with the login of Pi: %+v", result)
+	}
+	// Pi itself looks only where this variable says.
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	if result := f.check(t); result.Works || !strings.Contains(pointOf(t, result, "sign-in", "own").Fix, "PI_CODING_AGENT_DIR") {
+		t.Errorf("finds a login that the Worker does not: %+v", result)
+	}
+}
+
+// Two agents of one program start it once, and each keeps its own promises.
+func TestWorkerCheckKeepsTwoProfilesApart(t *testing.T) {
+	f := newCheckFixture(t)
+	f.config.HostSandbox = nil
+	runs := filepath.Join(f.bin, "runs")
+	f.program(t, "codex", "echo run >>"+runs+"; echo codex-cli 0.180.0")
+	tool := func(id, name string) restserver.CapabilityDeclaration {
+		return restserver.CapabilityDeclaration{ID: id, Kind: "tool", Label: "Database", Check: "executable", Name: name}
+	}
+	f.config.HarnessProfiles = map[string]restserver.RemoteHarnessConfig{
+		"first":  {Adapter: "codex", Executable: "codex", Capabilities: []restserver.CapabilityDeclaration{tool("sql", "git"), tool("mongo", "missing-a")}},
+		"second": {Adapter: "codex", Executable: "codex", Capabilities: []restserver.CapabilityDeclaration{tool("sql", "missing-b")}},
+	}
+	result := f.check(t)
+	for name, state := range map[string]string{"Database (first, sql)": CheckOK, "Database (first, mongo)": CheckWarning, "Database (second, sql)": CheckWarning} {
+		if point := pointOf(t, result, "capabilities", name); point.State != state {
+			t.Errorf("got %+v, want %s", point, state)
+		}
+	}
+	if !slices.Equal(result.Agents, []string{"Codex (first)", "Codex (second)"}) {
+		t.Errorf("agents = %v", result.Agents)
+	}
+	if data, err := os.ReadFile(runs); err != nil || string(data) != "run\n" {
+		t.Errorf("the program ran %q, %v", data, err)
 	}
 }
