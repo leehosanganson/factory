@@ -317,7 +317,10 @@ func (r *handInRun) make(ctx context.Context, position int, file restjobs.HandIn
 }
 
 func (r *handInRun) tasks(ctx context.Context, position int, text string) (string, error) {
-	if r.goal != "" || r.thread == "" {
+	if r.thread == "" {
+		return "", handInRefused("there is no ticket to add it to")
+	}
+	if r.goal != "" {
 		return "", handInRefused("a plan can only suggest new tickets")
 	}
 	f := &restjobs.HandInTaskFile{Position: position, ThreadID: r.thread, Actor: r.person.caller.ID, Operator: r.person.operator(), Agent: r.agent}

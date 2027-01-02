@@ -1767,6 +1767,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	defer tx.Rollback()
 	taskRun, err := lockTaskAdmission(ctx, tx, a.JobID)
+	if err == nil && plan != nil && plan.Tasks != nil {
+		_, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1)
+	}
 	if err != nil {
 		return err
 	}
@@ -1897,7 +1900,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
-	if settings.Step != nil || plan != nil && (len(plan.Assignments) > 0 || plan.Tasks != nil) {
+	if settings.Step != nil || plan != nil && len(plan.Assignments) > 0 {
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 			return err
 		}
