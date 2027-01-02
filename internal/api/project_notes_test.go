@@ -151,7 +151,7 @@ func runProjectNotesInTheClaim(t *testing.T, store projectNotesStore, handler *H
 
 // The memory store has no projects, so a claim is as it was.
 func TestTheMemoryStoreGivesNoProjectNotes(t *testing.T) {
-	handler := sourcesTestHandler(t)
+	handler := noteSourcesHandler(t)
 	if notes, err := handler.projectNotes(t.Context(), "site", "worker-one", []string{"plan"}); err != nil || notes != nil {
 		t.Fatalf("%T gives %v, %v", handler.manager, notes, err)
 	}

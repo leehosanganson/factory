@@ -195,7 +195,7 @@ func TestPastTextIsCutOnAWholeCharacter(t *testing.T) {
 // The memory store and SQLite have no list, so the agent works as before.
 func TestAStoreWithoutPastTicketsGivesNone(t *testing.T) {
 	_, sqlite := newSQLiteWebhookHandler(t, 4096, 2048)
-	for _, handler := range []*Handler{sourcesTestHandler(t), sqlite} {
+	for _, handler := range []*Handler{noteSourcesHandler(t), sqlite} {
 		if tickets, err := handler.pastTickets(t.Context(), restjobs.Snapshot{Request: restjobs.Request{Repository: "widget"}}); err != nil || tickets != nil {
 			t.Errorf("%T gives %v, %v", handler.manager, tickets, err)
 		}

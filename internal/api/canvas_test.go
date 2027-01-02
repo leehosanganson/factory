@@ -225,8 +225,14 @@ func TestACanvasNeedsAFolderThatIsThere(t *testing.T) {
 // mixed is a finished request in an open folder with a follow-up in the limited project, so only who may open both reads it.
 func (w *leakWorld) mixed(person, alias string) string {
 	w.t.Helper()
-	thread, _ := w.run(person, alias, "Mixed")
-	w.finish(restjobs.StatusSucceeded, "open")
+	var thread string
+	if alias == openNotebook || alias == limitedNotebook {
+		thread, _ = w.noteRun(person, alias, "Mixed")
+		w.end(w.claimNote(alias), restjobs.StatusSucceeded, "open")
+	} else {
+		thread, _ = w.run(person, alias, "Mixed")
+		w.finish(restjobs.StatusSucceeded, "open")
+	}
 	_, _, _, err := w.store.AdmitThreadJobAs(thread, w.key(), person, restjobs.Request{Repository: limitedProject, Task: leakMarker})
 	w.check(err)
 	return thread

@@ -58,8 +58,7 @@ func TestLiveIdentityAfterARestart(t *testing.T) {
 		store := sqliteAt(t, path)
 		h := newTestHandler(t, store, nil)
 		h.config.DashboardOperatorID = "admin"
-		h.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Plan"}}})
-		h.pages = &fakePages{pages: map[string]string{"plan/pages/welcome.md": "abc"}}
+		h.keepNotebooksIn(newMemoryNotes(map[string]string{"plan/pages/welcome.md": "abc"}))
 		identity, _ := openIdentity(t, h, "welcome.md")
 		if seen != "" && identity != seen {
 			t.Errorf("sqlite: %q and then %q", seen, identity)
@@ -134,7 +133,7 @@ func TestAFolderPageThatReplacesARemovedOneIsAnotherNote(t *testing.T) {
 func TestACommentSentAgainAfterARenameIsTheSameComment(t *testing.T) {
 	x := newLiveHarness(t, "Hello world\n")
 	admin := x.open("admin")
-	live := x.handler.live.lookup("plan", "pages/welcome.md")
+	live := x.handler.live.lookup("plan", welcomeKey)
 	post := func(route notebookRoute, path, key, body string) livepage.PageComment {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))

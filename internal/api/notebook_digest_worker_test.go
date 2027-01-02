@@ -9,15 +9,9 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-// TestDigestAsksTheNotebookWhichResultsWaitForReview reads the digest as the operator through the
-// HTTP route. The notebook's Worker answers the "working" call, and the finished hand-off names the
-// result that still waits for review.
 func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 	clock := time.Now().UTC()
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 	thread, _, err := manager.AdmitThreadAs("digest-notebook", "admin", restjobs.Request{Repository: "plan", Task: "Plan the bathroom"})
 	if err != nil {
@@ -31,13 +25,7 @@ func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind == "working" {
-			return map[string]any{"short_ids": []string{claim.Job.ID[:8]}}, op.Notebook == "plan"
-		}
-		return map[string]any{"reminders": []any{}, "truncated": false}, op.Kind == "reminders"
-	})
-	defer stop()
+	notes.waitForReview("plan", claim.Job.ID)
 	response := operatorRequest(handler, http.MethodGet, "/v1/digest", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("digest status = %d body = %s", response.Code, response.Body.String())

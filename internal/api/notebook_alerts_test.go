@@ -12,11 +12,9 @@ import (
 // alert carries. It points at the review for the operator, and at the Factory front page otherwise.
 func TestAlertLinksOpenTheNotebookReviewForTheOperatorOnly(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-		{Name: "widget", State: "ready", Kind: "project"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
+	notes.titles["plan"] = "Home plan"
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "widget", State: "ready", Kind: "project"}}})
 	manager := handler.manager.(*restjobs.LocalManager)
 	const link = "https://factory.example/ui/"
 
@@ -79,11 +77,9 @@ func TestAlertLinksOpenTheNotebookReviewForTheOperatorOnly(t *testing.T) {
 // request to a project keep the wording they had before the notebook name was added.
 func TestPhoneAlertsNameTheNotebookForOperatorHandOffs(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "House renovation plan"},
-		{Name: "widget", State: "ready", Kind: "project"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
+	notes.titles["plan"] = "House renovation plan"
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "widget", State: "ready", Kind: "project"}}})
 	manager := handler.manager.(*restjobs.LocalManager)
 	const link = "https://factory.example/ui/"
 	const task = "Price the kitchen tiles\nwith two quotes"

@@ -3,46 +3,20 @@ package restapi
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-)
 
-// answerNotebookDownload sends a download request, lets the Worker answer its export call with result,
-// and returns the browser's response. The Worker is an older one, which lists no pictures.
-func answerNotebookDownload(t *testing.T, handler *Handler, result notebookResultDTO) *httptest.ResponseRecorder {
-	t.Helper()
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/download", "")
-	}()
-	call := awaitNotebookCall(t, handler)
-	if call.Kind != "export_pages" || call.Notebook != "plan" {
-		t.Fatalf("delivered call = %+v, want an export of plan", call)
-	}
-	result.ID = call.ID
-	notebookWorkerSync(handler, result)
-	if result.OK && !strings.Contains(string(result.Data), "../") {
-		call = awaitNotebookCall(t, handler)
-		if call.Kind != "list_pages" || call.Notebook != "plan" {
-			t.Fatalf("delivered call = %+v, want the list of plan", call)
-		}
-		notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Data: json.RawMessage(`{"pages":[],"skipped":[],"truncated":false}`)})
-	}
-	return <-answered
-}
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+)
 
 func TestNotebookDownloadZipsTheListedPages(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
-	response := answerNotebookDownload(t, handler, notebookResultDTO{OK: true, Message: "Exported.", Data: json.RawMessage(`{"pages":[{"file":"a.md","content":"# A\n"},{"file":"plan.md","content":"# Plan\n\nHello"}]}`)})
+	handler, _ := noteTestHandler(t, &clock, map[string]string{"plan/pages/a.md": "# A\n", "plan/pages/plan.md": "# Plan\n\nHello"})
+	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/download", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -76,37 +50,31 @@ func TestNotebookDownloadZipsTheListedPages(t *testing.T) {
 	}
 }
 
-func TestNotebookDownloadRefusesWhatThePageListWouldNot(t *testing.T) {
+func TestNotebookDownloadRefusesAMissingAndATooLargeNotebook(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
-	cases := []struct {
-		name   string
-		result notebookResultDTO
-		status int
-		code   string
+	handler, notes := noteTestHandler(t, &clock, map[string]string{"big/pages/all.md": strings.Repeat("a", projectsfolder.MaxExportBytes+1)})
+	notes.titles["big"] = "Big"
+	for _, tc := range []struct {
+		notebook string
+		status   int
+		code     string
 	}{
-		{"missing notebook", notebookResultDTO{OK: false, Code: "not_found", Message: "This page no longer exists. Reload the notebook."}, http.StatusNotFound, "not_found"},
-		{"too large", notebookResultDTO{OK: false, Code: "notebook_too_large", Message: "This notebook is too large to download as one file."}, http.StatusRequestEntityTooLarge, "notebook_too_large"},
-		{"bad page name from the Worker", notebookResultDTO{OK: true, Data: json.RawMessage(`{"pages":[{"file":"../x.md","content":"x"}]}`)}, http.StatusInternalServerError, "notebook_failed"},
-	}
-	for _, tc := range cases {
-		response := answerNotebookDownload(t, handler, tc.result)
+		{"gone", http.StatusServiceUnavailable, "notebook_unavailable"},
+		{"big", http.StatusRequestEntityTooLarge, "notebook_too_large"},
+	} {
+		response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/"+tc.notebook+"/download", "")
 		if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.code) {
-			t.Fatalf("%s: status=%d body=%s, want %d %s", tc.name, response.Code, response.Body.String(), tc.status, tc.code)
+			t.Errorf("%s: status=%d body=%s, want %d %s", tc.notebook, response.Code, response.Body, tc.status, tc.code)
 		}
 		if strings.Contains(response.Header().Get("Content-Type"), "zip") {
-			t.Fatalf("%s: a zip was sent with the error", tc.name)
+			t.Errorf("%s: a zip was sent with the error", tc.notebook)
 		}
 	}
 }
 
-func TestNotebookDownloadRejectsBadRoutesBeforeAnyCall(t *testing.T) {
+func TestNotebookDownloadRejectsBadRoutes(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-
+	handler, _ := noteTestHandler(t, &clock, nil)
 	cases := []struct {
 		method, path string
 		status       int
@@ -121,8 +89,5 @@ func TestNotebookDownloadRejectsBadRoutesBeforeAnyCall(t *testing.T) {
 		if response.Code != tc.status {
 			t.Fatalf("%s %s: status=%d body=%s, want %d", tc.method, tc.path, response.Code, response.Body.String(), tc.status)
 		}
-	}
-	if pending := len(handler.notebooks.ops); pending != 0 {
-		t.Fatalf("refused requests queued %d calls", pending)
 	}
 }

@@ -33,8 +33,8 @@ func (s *afterLookup) NotebookHomes(ctx context.Context, only ...string) ([]rest
 func TestPostgresSwitchDuringWorkerWrite(t *testing.T) {
 	for _, operation := range []string{"editor", "agent", "save", "restore"} {
 		t.Run(operation, func(t *testing.T) {
-			s := newNoteServer(t)
-			x := newLiveHarness(t, "abc")
+			s := newMixedNoteServer(t)
+			x := newFolderLiveHarness(t, "abc")
 			if operation == "editor" {
 				open := x.open("admin")
 				x.mustStep("admin", open, 0, "first", `[3,[0,"d"]]`)
@@ -133,7 +133,6 @@ func TestPostgresConnectedAgentDatabaseReads(t *testing.T) {
 	if status, data := x.sendAgent("PUT", agentPagePath, pageBody("Change", textHash("Hello"))); status != 422 || !strings.Contains(string(data), "not_available") {
 		t.Errorf("agent suggestion: %d %s", status, data)
 	}
-	s.noWorker()
 }
 
 type missingHomes struct {
@@ -185,10 +184,10 @@ func (s *failFirstWriteGuard) GuardWorkerWrite(ctx context.Context, notebook str
 }
 
 func TestPostgresLocationUnknownDuringDelegationSave(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker' WHERE notebook='plan'`)
 	s.check(err)
-	x := newDelegationHarness(t, syncPage)
+	x := newFolderDelegationHarness(t, syncPage)
 	admin := x.open("admin")
 	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))
 	claim := x.claim()
@@ -215,10 +214,10 @@ func TestPostgresLocationUnknownDuringDelegationSave(t *testing.T) {
 }
 
 func TestPostgresLocationUnknownKeepsDelegation(t *testing.T) {
-	s := newNoteServer(t)
+	s := newMixedNoteServer(t)
 	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker' WHERE notebook='plan'`)
 	s.check(err)
-	x := newDelegationHarness(t, syncPage)
+	x := newFolderDelegationHarness(t, syncPage)
 	x.open("admin")
 	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))
 	claim := x.claim()

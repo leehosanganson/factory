@@ -19,15 +19,12 @@ import (
 // are kept in the store, sharing the notebook's pages and the agent's results with another handler.
 func newStoredLiveHarness(t *testing.T, store restjobs.Manager, pages *recordingPages, results *fakeResults) *delegationHarness {
 	t.Helper()
-	folderClock := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	handler := newPrincipalTestHandler(t, store,
 		restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true},
 		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
 	handler.config.DashboardOperatorID = "admin"
 	handler.config.MaxTaskBytes = 32 << 10
-	handler.notebooks = newNotebookRegistry(func() time.Time { return folderClock })
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Kind: "notebook"}}})
-	handler.pages = pages
+	pages.serve(handler)
 	handler.results = results
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Test-User") == "alice" {
@@ -173,7 +170,7 @@ func suggestionNamed(suggestions []livepage.Suggestion, id string) *livepage.Sug
 // A delegation whose job is gone after a restart ends as failed: its work was lost.
 func TestLiveDelegationWithoutItsJobIsLostAfterARestart(t *testing.T) {
 	manager := newTestManager(t, restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 10, MaxEventsPerJob: 10, MaxTaskBytes: 32 << 10})
-	if err := manager.SaveLiveDelegation(restjobs.LiveDelegation{ID: "d-gone", Notebook: "plan", Page: "pages/welcome.md", JobID: "job-gone", Status: livepage.DelegationQueued,
+	if err := manager.SaveLiveDelegation(restjobs.LiveDelegation{ID: "d-gone", Notebook: "plan", Page: welcomeKey, JobID: "job-gone", Status: livepage.DelegationQueued,
 		Delegation: []byte(`{"id":"d-gone","notebook":"plan","page":"welcome.md","status":"queued","activity":"Waiting to start.","agent":{"id":"agent","kind":"agent","name":"Agent"},"requested_by":{"id":"admin","kind":"person","name":"admin"},"target":{"kind":"page"},"instruction":"x","result":"suggestions","created_at":"2026-12-19T10:00:00Z","updated_at":"2026-12-19T10:00:00Z"}`)}); err != nil {
 		t.Fatal(err)
 	}

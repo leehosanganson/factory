@@ -87,9 +87,6 @@ func TestAScheduleNamesWhoChangedIt(t *testing.T) {
 func TestNotesEventsReachWhoMayOpenThem(t *testing.T) {
 	w := newLeakWorld(t)
 	w.limit("alice", "dana")
-	defer serveNotebookWorker(w.handler, func(notebookOpDeliver) (any, bool) {
-		return map[string]any{"pages": []any{}, "page": map[string]string{"file": leakMarker + ".md"}}, true
-	})()
 	server := w.streamServer()
 	streams := map[string]*boardStream{}
 	for _, person := range []string{"alice", "dana", "admin"} {

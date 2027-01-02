@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -32,9 +31,7 @@ func TestAPersonWhoMayOpenNoProjectReadsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := time.Now()
-	handler.folders = newFolderRegistry(func() time.Time { return clock })
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Plan"}}})
+	handler.keepNotebooksIn(newMemoryNotes(nil))
 	ctx := context.Background()
 
 	open := func(role string) map[string]bool {

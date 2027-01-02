@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -38,39 +37,10 @@ func (f *createWorker) answer(op notebookOpDeliver) (any, bool) {
 	return map[string]string{"name": op.Notebook, "title": args.Title}, true
 }
 
-// made asks for a notebook and returns its folder name. The answer holds nothing but the name and the title.
-func (w *leakWorld) made(caller leakCaller, title string) string {
-	w.t.Helper()
-	var notebook notebookSummary
-	body := w.must(caller, "POST", "/v1/folder/notebooks", `{"title":"`+title+`"}`).Body.String()
-	w.check(json.Unmarshal([]byte(body), &notebook))
-	if want := fmt.Sprintf(`{"name":%q,"title":%q}`, notebook.Name, strings.TrimSpace(title)); strings.TrimSpace(body) != want {
-		w.t.Errorf("a new notebook answers %s, want %s", body, want)
-	}
-	return notebook.Name
-}
-
-// opensOnlyFor checks who sees a notebook in the list and opens it.
-func (w *leakWorld) opensOnlyFor(name string, people ...string) {
-	w.t.Helper()
-	for _, person := range []string{"alice", "bob", "dana", "admin"} {
-		want := http.StatusNotFound
-		if strings.Contains(" "+strings.Join(people, " ")+" ", " "+person+" ") {
-			want = http.StatusOK
-		}
-		caller := leakCaller{person, true}
-		if got := w.ask(caller, "GET", "/v1/folder/notebooks/"+name+"/pages", "").Code; got != want {
-			w.t.Errorf("%s opens %s = %d, want %d", person, name, got, want)
-		}
-		if listed := strings.Contains(w.notebooks(caller, ""), `"`+name+`"`); listed != (want == http.StatusOK) {
-			w.t.Errorf("%s sees %s = %t", person, name, listed)
-		}
-	}
-}
-
 // Once a project is limited, a new notebook is its maker's, and its name does not tell that a hidden one has the title.
-func TestANewNotebookIsItsMakers(t *testing.T) {
+func TestANewFolderNotebookIsItsMakers(t *testing.T) {
 	w, worker := newLeakWorld(t), &createWorker{}
+	w.reportFolders()
 	defer serveNotebookWorker(w.handler, worker.answer)()
 	bob, alice, admin := leakCaller{"bob", true}, leakCaller{"alice", true}, leakCaller{"admin", true}
 
@@ -119,8 +89,9 @@ func TestANewNotebookIsItsMakers(t *testing.T) {
 }
 
 // The first project is limited while the Worker makes a notebook that was asked for before.
-func TestANotebookMadeDuringTheFirstLimitIsItsMakers(t *testing.T) {
+func TestAFolderNotebookMadeDuringTheFirstLimitIsItsMakers(t *testing.T) {
 	w := newLeakWorld(t)
+	w.reportFolders()
 	worker := &createWorker{making: func() { w.limit("alice") }}
 	defer serveNotebookWorker(w.handler, worker.answer)()
 	w.opensOnlyFor(w.made(leakCaller{"bob", true}, "Garden"), "bob", "admin")
@@ -133,8 +104,9 @@ func (lockedAccessStore) SetProjectAccess(context.Context, restjobs.ProjectAcces
 	return restjobs.ProjectAccess{}, errors.New("the database is away")
 }
 
-func TestNoNotebookIsMadeWithoutItsAccess(t *testing.T) {
+func TestNoFolderNotebookIsMadeWithoutItsAccess(t *testing.T) {
 	w, worker := newLeakWorld(t), &createWorker{}
+	w.reportFolders()
 	defer serveNotebookWorker(w.handler, worker.answer)()
 	refused := func(caller leakCaller) {
 		t.Helper()
@@ -155,6 +127,7 @@ func TestNoNotebookIsMadeWithoutItsAccess(t *testing.T) {
 // An old Worker would pick the numbered name itself, so it is asked in a way it refuses.
 func TestAnOldWorkerIsUpdatedBeforeItAddsANotebook(t *testing.T) {
 	w := newLeakWorld(t)
+	w.reportFolders()
 	w.limit("alice")
 	notebookWorkerSync(w.handler)
 	answered := make(chan *httptest.ResponseRecorder, 1)
@@ -170,5 +143,29 @@ func TestAnOldWorkerIsUpdatedBeforeItAddsANotebook(t *testing.T) {
 	assertError(t, response, http.StatusConflict, "worker_outdated")
 	if !strings.Contains(response.Body.String(), createOutdatedMessage) {
 		t.Errorf("answer = %s", response.Body)
+	}
+}
+
+// An old Worker refuses before anything is made. The same request, with the same key, works once it is updated.
+func TestAFolderNotebookAskedAgainIsPutInItsProject(t *testing.T) {
+	w := newLeakWorld(t)
+	w.reportFolders()
+	project := w.group(aliceHere, "Plan", "widget")
+	w.limit("alice")
+	ask := func() *httptest.ResponseRecorder {
+		return w.askWith(bobHere, "POST", notebooksPath, notebookIn("Garden", project), "one-key", 1)
+	}
+	notebookWorkerSync(w.handler)
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- ask() }()
+	call := awaitNotebookCall(t, w.handler)
+	notebookWorkerSync(w.handler, notebookResultDTO{ID: call.ID, Code: "invalid", Message: notebookKindUnknownMessage})
+	assertError(t, <-answered, http.StatusConflict, "worker_outdated")
+
+	worker := &createWorker{}
+	defer serveNotebookWorker(w.handler, worker.answer)()
+	response := ask()
+	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), `"placed":true`) || len(worker.made) != 1 || !w.holds(project, worker.made[0].Notebook) {
+		t.Errorf("answer = %d %s, made %+v", response.Code, response.Body, worker.made)
 	}
 }

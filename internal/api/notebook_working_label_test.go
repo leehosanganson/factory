@@ -11,10 +11,7 @@ import (
 // The Working on list names each hand-off as the board names its ticket, also after a follow-up.
 func TestWorkingListNamesEachHandOffAsTheBoardDoes(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-	}})
+	handler, _ := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 	ticket, _, err := manager.AdmitThreadAs("label-blank-first", "admin", restjobs.Request{Repository: "plan", Task: "\n  \n  Tidy the shopping list  \nsecond line"})
 	if err != nil {

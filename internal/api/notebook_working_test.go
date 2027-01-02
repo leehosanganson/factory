@@ -1,7 +1,9 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,32 +15,16 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// workingHandOffs reads the Working on list as the dashboard operator, answering the Worker's
-// "working" call with the short IDs that still wait for review.
-func workingHandOffs(t *testing.T, handler *Handler, waiting ...string) []workingHandOff {
+// workingHandOffs reads the Working on list as the dashboard operator.
+func workingHandOffs(t *testing.T, handler *Handler) []workingHandOff {
 	t.Helper()
-	return workingBody(t, handler, waiting...).HandOffs
+	return workingBody(t, handler).HandOffs
 }
 
 // workingBody reads the whole Working on response, with the list and its counts.
-func workingBody(t *testing.T, handler *Handler, waiting ...string) workingResponse {
+func workingBody(t *testing.T, handler *Handler) workingResponse {
 	t.Helper()
-	// The list asks the Worker only after a Worker has synced, so report one before the
-	// request starts. Otherwise the request can race ahead and be refused as "no Worker".
-	notebookWorkerSync(handler)
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
-	}()
-	if waiting != nil {
-		call := awaitNotebookCall(t, handler)
-		if call.Kind != "working" || call.Notebook != "plan" {
-			t.Fatalf("delivered call = %+v", call)
-		}
-		data, _ := json.Marshal(map[string][]string{"short_ids": waiting})
-		notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Message: "Listed.", Data: data})
-	}
-	response := <-answered
+	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
 	}
@@ -49,12 +35,16 @@ func workingBody(t *testing.T, handler *Handler, waiting ...string) workingRespo
 	return body
 }
 
+// waitForReview leaves the work of a run unsettled.
+func (m *memoryNotes) waitForReview(notebook, job string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.results[job] = memoryResult{notebook: notebook}
+}
+
 func TestWorkingListShowsActiveAndWaitingHandOffsForTheOperator(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	// The first hand-off succeeds with changes that no one has settled.
@@ -77,7 +67,8 @@ func TestWorkingListShowsActiveAndWaitingHandOffsForTheOperator(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items := workingHandOffs(t, handler, claim.Job.ID[:8])
+	notes.waitForReview("plan", claim.Job.ID)
+	items := workingHandOffs(t, handler)
 	var waitingSeen, queuedSeen bool
 	for _, item := range items {
 		if item.Notebook != "plan" {
@@ -99,10 +90,7 @@ func TestWorkingListShowsActiveAndWaitingHandOffsForTheOperator(t *testing.T) {
 
 func TestWorkingListIsGetOnly(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"},
-	}})
+	handler, _ := noteTestHandler(t, &clock, nil)
 	submitter := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(submitter, httptest.NewRequest(http.MethodGet, "/v1/folder/notebooks/working", nil), restserver.Principal{ID: "alice", Role: "submitter"})
 	if submitter.Code != http.StatusOK {
@@ -121,11 +109,8 @@ func TestWorkingListIsGetOnly(t *testing.T) {
 // the queued hand-offs of every notebook, and the other notebook's waiting change.
 func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-		{Name: "garden", State: "ready", Versioned: true, Kind: "notebook", Title: "Garden"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
+	notes.titles["garden"] = "Garden"
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	// Both first hand-offs finish before any queued follow-up is admitted, because a claim takes the oldest queued job.
@@ -138,36 +123,15 @@ func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	notebookWorkerSync(handler)
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
-	}()
-	// Each notebook is asked once. The plan call fails; the garden call says its change is waiting.
-	for range 2 {
-		call := awaitNotebookCall(t, handler)
-		switch call.Kind {
-		case "working":
-		default:
-			t.Fatalf("delivered call = %+v", call)
+	notes.waitForReview("plan", planDone.Job.ID)
+	notes.waitForReview("garden", gardenDone.Job.ID)
+	notes.before = func(_ context.Context, _, notebook string) error {
+		if notebook == "plan" {
+			return errors.New("the database is away")
 		}
-		if call.Notebook == "plan" {
-			notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: false, Code: "notebook_failed", Message: "The notebook did not answer."})
-			continue
-		}
-		data, _ := json.Marshal(map[string][]string{"short_ids": {gardenDone.Job.ID[:8]}})
-		notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Message: "Listed.", Data: data})
+		return nil
 	}
-	response := <-answered
-	if response.Code != http.StatusOK {
-		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
-	}
-	var body struct {
-		HandOffs []workingHandOff `json:"hand_offs"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	body := workingBody(t, handler)
 	seen := map[string]workingHandOff{}
 	for _, item := range body.HandOffs {
 		seen[item.JobID] = item
@@ -191,15 +155,10 @@ func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 // The Working on list reads every page of the operator's Threads, so a hand-off in a Thread past the first
 // page is still listed. The oldest Thread is the last one on the list's final page.
 func TestWorkingListReadsEveryThreadPage(t *testing.T) {
-	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	manager := newTestManager(t, restjobs.Config{QueueCapacity: 128, MaxConcurrentJobs: 1, MaxRecords: 256, MaxEventsPerJob: 10, MaxTaskBytes: 128})
 	handler := newPrincipalTestHandler(t, manager, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
 	handler.config.DashboardOperatorID = "admin"
-	handler.notebooks = newNotebookRegistry(func() time.Time { return clock })
-	handler.folders = newFolderRegistry(func() time.Time { return clock })
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-	}})
+	handler.keepNotebooksIn(newMemoryNotes(nil))
 	for i := range restjobs.MaxThreadListLimit + 1 {
 		if _, _, err := manager.AdmitThreadAs(fmt.Sprintf("paged-%03d", i), "admin", restjobs.Request{Repository: "plan", Task: fmt.Sprintf("task %03d", i)}); err != nil {
 			t.Fatal(err)
@@ -230,15 +189,10 @@ func TestWorkingListReportsMoreWhenThreadPagesAreCut(t *testing.T) {
 	previous := workingMaxThreadPages
 	workingMaxThreadPages = 1
 	t.Cleanup(func() { workingMaxThreadPages = previous })
-	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	manager := newTestManager(t, restjobs.Config{QueueCapacity: 128, MaxConcurrentJobs: 1, MaxRecords: 256, MaxEventsPerJob: 10, MaxTaskBytes: 128})
 	handler := newPrincipalTestHandler(t, manager, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
 	handler.config.DashboardOperatorID = "admin"
-	handler.notebooks = newNotebookRegistry(func() time.Time { return clock })
-	handler.folders = newFolderRegistry(func() time.Time { return clock })
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-	}})
+	handler.keepNotebooksIn(newMemoryNotes(nil))
 	for i := range restjobs.MaxThreadListLimit + 1 {
 		if _, _, err := manager.AdmitThreadAs(fmt.Sprintf("cut-%03d", i), "admin", restjobs.Request{Repository: "plan", Task: fmt.Sprintf("task %03d", i)}); err != nil {
 			t.Fatal(err)

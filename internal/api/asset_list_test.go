@@ -47,18 +47,13 @@ func (w *leakWorld) wantAssets(caller leakCaller, query string, incomplete bool,
 // newListWorld is a project of bob's with code, notes, a done ticket, an open ticket and a schedule.
 func newListWorld(t *testing.T) *leakWorld {
 	w := newLeakWorld(t)
-	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
-		if op.Kind == "page_links" {
-			return map[string]any{"links": []any{map[string]string{"file": "untitled.md", "title": "untitled.md", "snippet": "[[Plan the beds]]"}}}, true
-		}
-		if op.Kind != "list_pages" {
-			return nil, false
-		}
-		return map[string]any{"pages": []any{
-			map[string]any{"file": "plan.md", "title": "Plan the beds", "type": "decision", "updated_at": time.Now().Add(time.Hour)},
-			map[string]any{"file": "untitled.md", "updated_at": time.Now().Add(-time.Hour)},
-		}, "pictures": []any{map[string]any{"file": "map.png"}}}, true
-	}))
+	w.writeNote(openNotebook, "untitled.md", "")
+	w.writeNote(openNotebook, "plan.md", "---\ntype: decision\n---\n# Plan the beds\n")
+	w.addPicture(openNotebook, "map.png", []byte(pngHead))
+	// The database dates each page when it is written, so there plan.md is already the newer one.
+	if memory, ok := w.handler.notes.(*memoryNotes); ok {
+		memory.changed[openNotebook+"/pages/plan.md"], memory.changed[openNotebook+"/pages/untitled.md"] = time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	}
 	w.group(leakCaller{"bob", true}, "Garden", "widget", openNotebook)
 	done, _ := w.run("bob", "widget", "Clear the shed")
 	w.finish(restjobs.StatusSucceeded, "open")
@@ -116,36 +111,31 @@ func TestLinkedFromUsesCurrentPages(t *testing.T) {
 	w := newLeakWorld(t)
 	w.group(bobHere, "Garden", "widget", openNotebook)
 	target := w.assetID(restjobs.AssetTicket, w.todo("bob", "widget", "Order the soil"))
-	number, _ := assetNumber(target)
 	hidden := w.assetID(restjobs.AssetTicket, w.todo("alice", limitedProject, leakMarker))
-	secret, _ := assetNumber(hidden)
 	w.limit("alice")
 	w.wantStatus(bobHere, "GET", "/v1/assets?linked_from="+hidden, http.StatusNotFound)
 	w.limitedTo(ActingAgent{Project: "garden"}, func() {
 		w.wantStatus(bobHere, "GET", "/v1/assets?linked_from="+target, http.StatusForbidden)
 	})
-	for _, file := range []string{"plan.md", "moved.md", "", "plan.md"} {
-		var pages []any
-		var want []string
-		if file != "" {
-			pages = append(pages, map[string]string{"file": file, "title": "Garden", "type": "research"})
-			want = append(want, "page: Garden (research)")
-		}
-		stop := serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
-			return map[string]any{"pages": pages, "asset_links": map[string][]int64{file: {number, secret}}}, true
-		})
-		w.wantAssets(bobHere, "linked_from="+target, false, want...)
+	notes := map[string]restjobs.Note{"plan.md": w.writeNote(openNotebook, "plan.md", "# Garden\n"), "moved.md": w.writeNote(openNotebook, "moved.md", "# Moved\n")}
+	links := "---\ntype: research\n---\n# Garden\n[Soil](#asset/" + target + ") and [x](#asset/" + hidden + ")\n"
+	moved := "# Moved\n[Soil](#asset/" + target + ")\n"
+	for _, step := range []struct {
+		file, text string
+		want       []string
+	}{
+		{"plan.md", "# Garden\n", nil}, {"plan.md", links, []string{"page: Garden (research)"}}, {"plan.md", "# Garden\n", nil},
+		{"moved.md", moved, []string{"page: Moved (note)"}}, {"moved.md", "# Moved\n", nil}, {"plan.md", links, []string{"page: Garden (research)"}},
+	} {
+		note, err := w.handler.notes.SaveNote(t.Context(), notes[step.file].NoteRef, step.text, notes[step.file].Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+		w.check(err)
+		notes[step.file] = note
+		w.wantAssets(bobHere, "linked_from="+target, false, step.want...)
 		graph := w.must(bobHere, "GET", "/v1/assets?links=widget", "").Body.String()
-		stop()
 		if strings.Contains(graph, "/"+hidden) || strings.Contains(graph, `"`+hidden+`"`) {
 			t.Fatal("canvas disclosed an inaccessible ID")
 		}
 	}
-}
-
-func TestLinkedFromOlderWorker(t *testing.T) {
-	w := newListWorld(t)
-	w.wantAssets(bobHere, "linked_from="+w.assetID(restjobs.AssetPage, openNotebook+"/plan.md"), true, "page: untitled.md")
 }
 
 func TestLinkedFromOldTicket(t *testing.T) {
@@ -190,12 +180,12 @@ func TestTheAssetsOfAProject(t *testing.T) {
 	dana, admin := leakCaller{"dana", true}, leakCaller{"admin", true}
 	// Every folder of the project names the same assets, and other projects add nothing.
 	w.run("bob", limitedProject, "Another project")
-	want := []string{"page: Plan the beds (decision)", "ticket: Order the soil done=false", "ticket: Clear the shed done=true", "page: untitled.md", "code: widget", "picture: map.png"}
+	want := []string{"page: Plan the beds (decision)", "ticket: Order the soil done=false", "ticket: Clear the shed done=true", "page: Untitled (note)", "code: widget", "picture: map.png"}
 	list := w.wantAssets(dana, "project=widget", false, want...)
 	w.wantAssets(dana, "project="+openNotebook, false, want...)
 	w.wantAssets(admin, "project=widget", false, slices.Insert(slices.Clone(want), 1, "schedule: Water the plants")...)
 	// A token of a member reads the tickets the person holds.
-	w.wantAssets(leakCaller{"dana", false}, "project=widget", false, "page: Plan the beds (decision)", "page: untitled.md", "code: widget", "picture: map.png")
+	w.wantAssets(leakCaller{"dana", false}, "project=widget", false, "page: Plan the beds (decision)", "page: Untitled (note)", "code: widget", "picture: map.png")
 	w.wantAssets(leakCaller{"bob", false}, "project="+limitedProject, false, "ticket: Another project done=false", "code: "+limitedProject)
 
 	// A link asks for the same assets by ID, in the order asked, each once.
@@ -210,16 +200,6 @@ func TestTheAssetsOfAProject(t *testing.T) {
 		}
 	}
 	w.wantAssets(dana, "ids=A-999999", false)
-}
-
-func TestAssetsWhileANotebookDoesNotAnswer(t *testing.T) {
-	w := newListWorld(t)
-	bob := leakCaller{"bob", true}
-	page := w.assets(bob, "project=widget").Assets[0].AssetID
-	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: openNotebook, State: "missing", Kind: projectsfolder.NotebookKind, Title: "Open notes"}}})
-	w.wantAssets(bob, "project=widget", true, "ticket: Order the soil done=false", "ticket: Clear the shed done=true", "code: widget")
-	w.wantAssets(bob, "ids="+page, true, "page: plan.md")
 }
 
 // A link to a page that somebody deleted leads nowhere.
@@ -253,6 +233,7 @@ func TestAssetsOfLimitedProjects(t *testing.T) {
 	before := w.read(outsiders, open)
 
 	thread, _ := w.run("alice", limitedProject, leakMarker)
+	w.writeNote(limitedNotebook, "plan.md", leakText)
 	w.must(alice, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody(w.group(alice, "Hidden", limitedProject), ""))
 	var hidden []string
 	for kind, name := range map[string]string{restjobs.AssetTicket: thread, restjobs.AssetCode: limitedProject, restjobs.AssetPage: limitedNotebook + "/plan.md"} {

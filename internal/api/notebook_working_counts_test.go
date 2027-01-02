@@ -1,10 +1,9 @@
 package restapi
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -16,10 +15,7 @@ import (
 // notebook, in each state the list can show, including the settled and failed ones the list leaves out.
 func TestWorkingCountsSummarizeEveryHandOffStatus(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 
 	waitingClaim, _ := completeThreadJob(t, manager, "counts-waiting", "", "plan", []restjobs.ChangedFile{{Path: "pages/a.md", Added: 1}})
@@ -52,7 +48,8 @@ func TestWorkingCountsSummarizeEveryHandOffStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body := workingBody(t, handler, waitingClaim.Job.ID[:8])
+	notes.waitForReview("plan", waitingClaim.Job.ID)
+	body := workingBody(t, handler)
 	want := workingCounts{Total: 6, Running: 2, ReadyToReview: 1, Finished: 1, Failed: 2}
 	if body.Counts != want {
 		t.Fatalf("counts = %+v, want %+v", body.Counts, want)
@@ -64,42 +61,23 @@ func TestWorkingCountsSummarizeEveryHandOffStatus(t *testing.T) {
 
 func TestWorkingCountsAreZeroWhenNothingIsWorkedOn(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"},
-	}})
+	handler, _ := noteTestHandler(t, &clock, nil)
 	body := workingBody(t, handler)
 	if body.Counts != (workingCounts{}) || body.More {
 		t.Fatalf("counts = %+v more = %t, want all zero and not partial", body.Counts, body.More)
 	}
 }
 
-// A settled hand-off whose Worker did not answer cannot be told apart from a waiting change, so it is left
+// A settled hand-off whose notebook did not answer cannot be told apart from a waiting change, so it is left
 // out of the counts and the counts are marked partial rather than claiming the notebook is finished.
-func TestWorkingCountsAreMarkedPartialWhenAWorkerDoesNotAnswer(t *testing.T) {
+func TestWorkingCountsAreMarkedPartialWhenANotebookDoesNotAnswer(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"},
-	}})
+	handler, notes := noteTestHandler(t, &clock, nil)
 	manager := handler.manager.(*restjobs.LocalManager)
 	completeThreadJob(t, manager, "partial-done", "", "plan", []restjobs.ChangedFile{{Path: "pages/a.md", Added: 1}})
 
-	notebookWorkerSync(handler)
-	answered := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
-	}()
-	call := awaitNotebookCall(t, handler)
-	notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: false, Code: "notebook_failed", Message: "The notebook did not answer."})
-	response := <-answered
-	if response.Code != http.StatusOK {
-		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
-	}
-	var body workingResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	notes.before = func(context.Context, string, string) error { return errors.New("the database is away") }
+	body := workingBody(t, handler)
 	if body.Counts.Total != 0 || !body.Counts.Partial {
 		t.Fatalf("counts = %+v, want nothing counted and partial", body.Counts)
 	}
@@ -110,15 +88,10 @@ func TestWorkingCountsArePartialWhenThreadPagesAreCut(t *testing.T) {
 	previous := workingMaxThreadPages
 	workingMaxThreadPages = 1
 	t.Cleanup(func() { workingMaxThreadPages = previous })
-	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	manager := newTestManager(t, restjobs.Config{QueueCapacity: 128, MaxConcurrentJobs: 1, MaxRecords: 256, MaxEventsPerJob: 10, MaxTaskBytes: 128})
 	handler := newPrincipalTestHandler(t, manager, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
 	handler.config.DashboardOperatorID = "admin"
-	handler.notebooks = newNotebookRegistry(func() time.Time { return clock })
-	handler.folders = newFolderRegistry(func() time.Time { return clock })
-	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
-		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"},
-	}})
+	handler.keepNotebooksIn(newMemoryNotes(nil))
 	for i := range restjobs.MaxThreadListLimit + 1 {
 		if _, _, err := manager.AdmitThreadAs(fmt.Sprintf("counts-cut-%03d", i), "admin", restjobs.Request{Repository: "plan", Task: fmt.Sprintf("task %03d", i)}); err != nil {
 			t.Fatal(err)

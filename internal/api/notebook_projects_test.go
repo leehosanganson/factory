@@ -78,17 +78,22 @@ func TestNotebookCallReportsWorkerFailuresInPlainWords(t *testing.T) {
 func TestNotebookCallNeedsAWorkerThatSyncedRecently(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 	handler := notebookTestHandler(t, &clock)
-	// Without PostgreSQL a Worker also makes the notebook, so the person hears why there is none.
-	if response := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks", `{"title":"Garden"}`); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), notebookUnavailable) {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
-	if response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/pages", ""); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "notebook_unavailable") {
-		t.Fatalf("no Worker: status=%d body=%s", response.Code, response.Body.String())
-	}
 	notebookWorkerSync(handler)
 	clock = clock.Add(notebookWorkerTTL + time.Second)
 	if response := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks", `{"title":"Trip"}`); response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("stale Worker: status=%d", response.Code)
+	}
+}
+
+// Without a database of notes there is no notebook to make or read, and the person hears why.
+func TestNotebooksWithoutANoteStoreAnswerUnavailable(t *testing.T) {
+	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	handler := folderOperatorHandler(t, &clock)
+	if response := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks", `{"title":"Garden"}`); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), notebookUnavailable) {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/pages", ""); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "notebook_unavailable") {
+		t.Fatalf("read: status=%d body=%s", response.Code, response.Body.String())
 	}
 }
 
@@ -191,6 +196,34 @@ func TestNotebookRoutesRefuseBadInputBeforeAnyCall(t *testing.T) {
 	}
 	if pending := len(handler.notebooks.ops); pending != 0 {
 		t.Fatalf("refused requests queued %d calls", pending)
+	}
+}
+
+func TestDatabaseNotebookRoutesRefuseBadInputBeforeAnyWrite(t *testing.T) {
+	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	handler, notes := noteTestHandler(t, &clock, map[string]string{"plan/pages/a.md": "# A\n"})
+	cases := []struct {
+		method, path, body string
+		status             int
+	}{
+		{http.MethodPost, "/v1/folder/notebooks", `{"title":""}`, http.StatusBadRequest},
+		{http.MethodPost, "/v1/folder/notebooks", `{"title":"Trip","template":"nope"}`, http.StatusBadRequest},
+		{http.MethodGet, "/v1/folder/notebooks/plan/pages/notes.txt", "", http.StatusBadRequest},
+		{http.MethodGet, "/v1/folder/notebooks/plan/pages/id_rsa.md", "", http.StatusBadRequest},
+		{http.MethodGet, "/v1/folder/notebooks/plan/pages?x=1", "", http.StatusBadRequest},
+		{http.MethodPut, "/v1/folder/notebooks/plan/pages/a.md", `{"content":"x","base_hash":"not-hex"}`, http.StatusBadRequest},
+		{http.MethodPut, "/v1/folder/notebooks/plan/pages/a.md", `{"content":"` + strings.Repeat("a", projectsfolder.MaxPageBytes+1) + `"}`, http.StatusRequestEntityTooLarge},
+		{http.MethodDelete, "/v1/folder/notebooks/plan/pages/a.md", "", http.StatusNotFound},
+		{http.MethodGet, "/v1/folder/notebooks/plan", "", http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		response := operatorRequest(handler, tc.method, tc.path, tc.body)
+		if response.Code != tc.status {
+			t.Fatalf("%s %s: status=%d body=%s, want %d", tc.method, tc.path, response.Code, response.Body.String(), tc.status)
+		}
+	}
+	if titles, _ := notes.NotebookHomes(t.Context()); len(titles) != 1 || len(notes.saved) != 0 || notes.pages["plan/pages/a.md"] != "# A\n" {
+		t.Fatalf("a refused request wrote: notebooks %+v, versions %v", titles, notes.saved)
 	}
 }
 

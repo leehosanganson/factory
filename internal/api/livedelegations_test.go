@@ -20,7 +20,7 @@ import (
 
 const delegationsPath = "/v1/folder/notebooks/plan/delegations"
 
-// fakeResults is the agent's result as the Worker would read it, and the results it was asked to
+// fakeResults is the agent's result in a notebook, and the results it was asked to
 // discard.
 type fakeResults struct {
 	mu        sync.Mutex
@@ -66,7 +66,6 @@ func newDelegationHarness(t *testing.T, text string) *delegationHarness {
 	x := newLiveHarness(t, text)
 	x.handler.manager = newTestManager(t, restjobs.Config{QueueCapacity: 16, MaxConcurrentJobs: 1, MaxRecords: 50, MaxEventsPerJob: 20, MaxTaskBytes: 32 << 10})
 	x.handler.config.MaxTaskBytes = 32 << 10
-	x.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Kind: "notebook"}}})
 	x.handler.live.delegationPoll = time.Millisecond
 	results := &fakeResults{}
 	x.handler.results = results
@@ -312,7 +311,7 @@ func TestDelegationCreateWorkDoneOverTheStream(t *testing.T) {
 	}
 }
 
-func TestFolderDelegationIsAppliedOnce(t *testing.T) {
+func TestDelegationIsAppliedOnce(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
 	x.open("admin")
 	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))

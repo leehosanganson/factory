@@ -326,7 +326,7 @@ func TestMoveAfterStart(t *testing.T) {
 // editing opens a note of the folder in a browser.
 func (b *moveBench) editing() *liveHarness {
 	b.write(welcomePath, "abc")
-	live := newLiveHarness(b.t, "")
+	live := newFolderLiveHarness(b.t, "")
 	live.handler.pages, b.handler.live = b.handler.pages, live.handler.live
 	return live
 }

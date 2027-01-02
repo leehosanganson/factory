@@ -222,7 +222,7 @@ func TestPostgresPersonCancelsWaitingWork(t *testing.T) {
 	}
 }
 
-func TestFolderAgentsWorkWaitsForTheWorker(t *testing.T) {
+func TestAgentsWorkWaitsWhileNotesAreAway(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
 	page := x.open("admin")
 	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Tuesday please."))
@@ -233,17 +233,17 @@ func TestFolderAgentsWorkWaitsForTheWorker(t *testing.T) {
 		defer x.results.mu.Unlock()
 		x.results.err = err
 	}
-	setErr(errNoNotebookWorker)
+	setErr(noteFailure(t.Context(), errOutage))
 	x.finish(claim, restjobs.StatusSucceeded)
 	for deadline := time.Now().Add(5 * time.Second); x.get("admin", created.ID).Activity != activityWaiting; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("meanwhile %+v", x.get("admin", created.ID))
 		}
 	}
-	// Typed text has to be saved first, and the Worker misses that call too.
+	// Typed text has to be saved first, and that call fails too.
 	x.mustStep("admin", page, 0, "typed", `[[0,"Note\n"],34]`)
 	x.pages.mu.Lock()
-	x.pages.failNext = errNotebookTimeout
+	x.pages.failNext = noteFailure(t.Context(), context.DeadlineExceeded)
 	x.pages.mu.Unlock()
 	if x.results.wasDiscarded(x.job(created.ID).ID) {
 		t.Fatal("the agent's work is gone")

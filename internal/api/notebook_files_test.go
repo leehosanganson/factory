@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/filestore"
-	"github.com/leehosanganson/factory/internal/jobs"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
-	"github.com/leehosanganson/factory/internal/server"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const planSources = "/v1/folder/notebooks/plan/sources"
@@ -28,8 +28,6 @@ func notePiece(file string, offset int, data []byte, done bool) string {
 
 func fileServer(t *testing.T) *noteServer {
 	s := newNoteServer(t)
-	s.report()
-	t.Cleanup(s.noWorker)
 	s.handler.config.FileStore = filestore.NewFolder(t.TempDir())
 	return s
 }

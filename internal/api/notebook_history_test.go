@@ -63,7 +63,7 @@ func TestNotebookHistoryRoutesQueueTheirCalls(t *testing.T) {
 
 func TestHistoryResolvesNamesForEachReader(t *testing.T) {
 	clock := time.Now()
-	h := notebookTestHandler(t, &clock)
+	h, _ := noteTestHandler(t, &clock, nil)
 	h.config.People = []Person{{ID: "p1", Name: "Old"}, {ID: "p2", Name: "Leo"}}
 	writers := []projectsfolder.Contribution{h.contribution("p1", ""), h.contribution("p2", ""), {Person: "p1", Agent: "agent", Label: "Claude Code"}, {Person: "admin"}}
 	h.config.People = []Person{{ID: "p1", Name: "Mira"}}
@@ -91,37 +91,33 @@ func TestHistoryResolvesNamesForEachReader(t *testing.T) {
 	}
 }
 
-func TestNotebookHistoryRefusesBadVersionsAndBasesBeforeAnyCall(t *testing.T) {
+func TestNotebookHistoryRefusesBadVersionsAndBasesBeforeAnyWrite(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &clock)
-	notebookWorkerSync(handler)
-	good := strings.Repeat("c", 40)
-	hash := strings.Repeat("d", 64)
+	handler, notes := noteTestHandler(t, &clock, map[string]string{"plan/pages/welcome.md": "# Welcome\n"})
+	page := "/v1/folder/notebooks/plan/pages/welcome.md/history/"
+	good := noteVersionID(1)
 	cases := []struct {
 		method, path, body string
 		status             int
 	}{
-		{http.MethodGet, "/v1/folder/notebooks/plan/pages/welcome.md/history/" + strings.Repeat("A", 40), "", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/plan/pages/welcome.md/history/abc", "", http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/plan/pages/welcome.md/history/" + good + "/restore", "", http.StatusNotFound},
-		{http.MethodPost, "/v1/folder/notebooks/plan/pages/welcome.md/history/" + good + "/restore", `{"base_hash":""}`, http.StatusBadRequest},
-		{http.MethodPost, "/v1/folder/notebooks/plan/pages/welcome.md/history/" + good + "/restore", `{"base_hash":"xyz"}`, http.StatusBadRequest},
-		{http.MethodPost, "/v1/folder/notebooks/plan/pages/welcome.md/history", `{}`, http.StatusNotFound},
-		{http.MethodGet, "/v1/folder/notebooks/plan/pages/welcome.md/history/" + good + "/restore", "", http.StatusNotFound},
+		{http.MethodGet, page + good, "", http.StatusOK},
+		{http.MethodGet, page + strings.Repeat("A", 40), "", http.StatusNotFound},
+		{http.MethodGet, page + "abc", "", http.StatusNotFound},
+		{http.MethodGet, page + noteVersionID(0), "", http.StatusNotFound},
+		{http.MethodGet, page + good + "/restore", "", http.StatusNotFound},
+		{http.MethodPost, page + good + "/restore", `{"base_hash":""}`, http.StatusBadRequest},
+		{http.MethodPost, page + good + "/restore", `{"base_hash":"xyz"}`, http.StatusBadRequest},
+		{http.MethodPost, strings.TrimSuffix(page, "/"), `{}`, http.StatusNotFound},
 		{http.MethodGet, "/v1/folder/notebooks/plan/pages/../history", "", http.StatusBadRequest},
 	}
 	for _, tc := range cases {
-		body := tc.body
-		if tc.method == http.MethodPost && tc.body == "" {
-			body = `{"base_hash":"` + hash + `"}`
-		}
-		response := operatorRequest(handler, tc.method, tc.path, body)
+		response := operatorRequest(handler, tc.method, tc.path, tc.body)
 		if response.Code != tc.status {
 			t.Fatalf("%s %s status=%d body=%s, want %d", tc.method, tc.path, response.Code, response.Body.String(), tc.status)
 		}
 	}
-	if len(handler.notebooks.ops) != 0 {
-		t.Fatalf("a refused history request queued %d calls", len(handler.notebooks.ops))
+	if len(notes.saved) != 0 || notes.pages["plan/pages/welcome.md"] != "# Welcome\n" {
+		t.Fatalf("a refused history request wrote the page: %v", notes.saved)
 	}
 }
 

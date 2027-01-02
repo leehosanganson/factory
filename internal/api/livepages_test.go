@@ -21,7 +21,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/livepage"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
-	"github.com/leehosanganson/factory/internal/server"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // manualLiveClock is a livepage.Clock that moves only when a test advances it.
@@ -89,6 +89,14 @@ func (p *recordingPages) Save(ctx context.Context, notebook, pagePath, content, 
 	return p.fakePages.Save(ctx, notebook, pagePath, content, baseHash, credits)
 }
 
+// serve makes the pages the notes of the notebook "plan" in the database.
+func (p *recordingPages) serve(h *Handler) {
+	notes := newMemoryNotes(nil)
+	notes.fakePages = p.fakePages
+	h.keepNotebooksIn(notes)
+	h.pages = p
+}
+
 func (p *recordingPages) saveCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -107,6 +115,9 @@ func (p *recordingPages) setDisk(text string) {
 	p.fakePages.pages["plan/pages/welcome.md"] = text
 }
 
+// welcomeKey is the live key of the page that the harness serves.
+var welcomeKey = liveNotePrefix + memoryNoteID("plan", "pages/welcome.md")
+
 const livePath = "/v1/folder/notebooks/plan/pages/welcome.md/live"
 
 type liveHarness struct {
@@ -123,11 +134,11 @@ type liveHarness struct {
 func newLiveHarness(t *testing.T, text string) *liveHarness {
 	t.Helper()
 	folderClock := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
-	handler := notebookTestHandler(t, &folderClock)
-	pages := &recordingPages{fakePages: &fakePages{pages: map[string]string{"plan/pages/welcome.md": text}}}
-	handler.pages = pages
+	handler := folderOperatorHandler(t, &folderClock)
 	clock := &manualLiveClock{now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
 	handler.live = newLivePages(clock)
+	pages := &recordingPages{fakePages: &fakePages{pages: map[string]string{"plan/pages/welcome.md": text}}}
+	pages.serve(handler)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Test-User") == "alice" {
 			handler.ServeAsDashboardSubmitter(w, r, restserver.Principal{ID: "alice", Role: "submitter"})
@@ -252,7 +263,7 @@ func (x *liveHarness) save(user string, snapshot livepage.Snapshot, key string) 
 
 func (x *liveHarness) session() *livepage.Session {
 	x.t.Helper()
-	live := x.handler.live.lookup("plan", "pages/welcome.md")
+	live := x.handler.live.lookup("plan", welcomeKey)
 	if live == nil {
 		x.t.Fatal("no live session")
 	}
@@ -704,7 +715,7 @@ func TestLivePageSaveCommitsOnceAndEmitsSaved(t *testing.T) {
 		t.Fatalf("saved rev %d", state.SavedRev)
 	}
 
-	// The Worker cannot be reached: the session keeps the text.
+	// The notes cannot be reached: the session keeps the text.
 	x.mustStep("admin", admin, 1, "a2", `[4,[0,"e"]]`)
 	x.pages.mu.Lock()
 	x.pages.failNext = &notebookCallError{respond: func(w http.ResponseWriter) {
@@ -791,7 +802,7 @@ func TestLivePageLastLeaveCheckpointsThenDrops(t *testing.T) {
 		t.Fatalf("saves %v after the client left", x.pages.saves)
 	}
 	x.clock.Advance(liveDropAfter)
-	if x.handler.live.lookup("plan", "pages/welcome.md") != nil {
+	if x.handler.live.lookup("plan", welcomeKey) != nil {
 		t.Fatal("an idle saved session was kept")
 	}
 	// Opening again starts a new session from the saved page.
@@ -911,7 +922,7 @@ func TestLivePageIsNotSavedWhenAStreamReconnects(t *testing.T) {
 // waitForStreams waits until count clients have an event stream on the page.
 func (x *liveHarness) waitForStreams(count int) {
 	x.t.Helper()
-	live := x.handler.live.lookup("plan", "pages/welcome.md")
+	live := x.handler.live.lookup("plan", welcomeKey)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		live.mu.Lock()
 		open := len(live.streams)
@@ -929,7 +940,7 @@ func TestLivePageNeverStreamedClientIsDropped(t *testing.T) {
 	x := newLiveHarness(t, "abc")
 	x.open("admin")
 	x.clock.Advance(livepage.StreamOpenTimeout + liveDropAfter)
-	if x.handler.live.lookup("plan", "pages/welcome.md") != nil {
+	if x.handler.live.lookup("plan", welcomeKey) != nil {
 		t.Fatal("a page nobody streamed was kept")
 	}
 }
@@ -1094,15 +1105,10 @@ func TestLivePageProcessStreamCapIsItsOwn(t *testing.T) {
 	}
 }
 
-func TestLivePageOpenWithoutTheWorker(t *testing.T) {
+func TestLivePageOfAMissingNote(t *testing.T) {
 	x := newLiveHarness(t, "abc")
 	status, _, data := x.send("admin", http.MethodGet, "/v1/folder/notebooks/plan/pages/missing.md/live", "", "")
 	wantLiveError(t, status, data, http.StatusNotFound, livepage.CodeNotFound)
-	x.handler.pages = workerPages{h: x.handler}
-	x.handler.live = newLivePages(x.clock)
-	x.handler.notebooks = newNotebookRegistry(time.Now)
-	status, _, data = x.send("admin", http.MethodGet, livePath, "", "")
-	wantLiveError(t, status, data, http.StatusServiceUnavailable, "notebook_unavailable")
 }
 
 func TestLiveRoutesAreNotebookRoutes(t *testing.T) {
@@ -1155,7 +1161,7 @@ func TestLivePageLateSaveIsNotAddedAgain(t *testing.T) {
 	admin := x.open("admin")
 	x.mustStep("admin", admin, 0, "a1", `[3,[0,"!"]]`)
 	x.pages.failNext = errors.New("the answer came too late")
-	if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", "pages/welcome.md"), true); err == nil {
+	if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", welcomeKey), true); err == nil {
 		t.Fatal("the save did not fail")
 	}
 	x.pages.setDisk("abc!")
@@ -1186,7 +1192,7 @@ func TestLivePageOpenedAgainNeverReplacesAVersionItCannotMerge(t *testing.T) {
 	if again := x.open("admin"); again.Text != full+"!" {
 		t.Fatal("the typed text is gone")
 	}
-	if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", "pages/welcome.md"), true); err == nil {
+	if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", welcomeKey), true); err == nil {
 		t.Fatal("saved over the newer version")
 	}
 	if x.pages.disk() != "?"+full {
@@ -1201,7 +1207,7 @@ func TestLivePageRefusedSaveIsForgotten(t *testing.T) {
 		admin := x.open("admin")
 		x.mustStep("admin", admin, 0, "a1", `[3,[0,"!"]]`)
 		x.pages.failNext = &notebookCallError{code: test.code}
-		if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", "pages/welcome.md"), true); err == nil {
+		if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", welcomeKey), true); err == nil {
 			t.Fatal("the save did not fail")
 		}
 		x.mustStep("admin", admin, 1, "a2", `[3,[1]]`)
