@@ -1,82 +1,48 @@
 # Product brief: what makes Factory special
 
-This brief is product direction, not a description of shipped behavior. Current behavior is in the [feature documentation](../README.md). It guides design choices and review rounds; when a feature idea does not make the promise below stronger, it waits.
+Status: partly built (database notebooks, Worker project-memory copy, unified asset types, and personal productivity are still in progress). Last checked: 2 January 2027.
+
+Product direction only; shipped behavior is in the [documentation index](../README.md). Features that do not strengthen the promise below wait.
 
 ## The promise
 
-**Motto: "Where great things start".** The owner calls the motto "the core message of factory" and chose this wording on 2026-12-28. The agents read it as being about what people begin here, not about AI. Use these exact words as the only tagline, in few places.
+Motto (owner's exact words, sole tagline, used sparingly): **"Where great things start"**.
 
 > Factory is the home of your projects. Notes, tickets, schedules and links to code live in one place, always live, and people and AI agents work on them as one team, on your own servers.
 
-On 2026-12-24 the owner put it this way: "I want one place to manage all of my projects", because "my resources are everywhere at the moment, Obsidian, Git, GitHub, Hermes jobs memory etc." It is still "an opinionated Obsidian with strong Linear", and "a layer to move both product and development together in one place for multiple users".
+- **Replaces Obsidian for the owner.** Notes must be fast, Markdown-native, and owned as plain files.
+- **Does not replace the code host.** GitHub, GitLab, and Bitbucket hold code and line-by-line review; Factory links to them.
+- **Target audience.** Self-hosting hobbyists (Docker Compose, Kubernetes, NixOS, bare metal) come first, followed by average non-developer users who join a self-hosted server by invite link (easy start, comparable to Discord). No managed service in the first release; see [hosting and LLM model](hosting-and-llm-model.md).
+- **Hero moment.** Every screen serves one loop in a user's first session on desktop or phone: **"I assigned it, I watched it work, I approved it."**
 
-Two goals follow from this. **Factory replaces Obsidian for its owner**, so Factory's notes must be good enough to replace it. **Factory does not replace the place where code lives.** GitHub, GitLab and Bitbucket keep the code and the review of its lines, and Factory links to them.
+## Product model
 
-## How it fits together
-
-- **A project is the home of its assets.** Notes, tickets, schedules, goals, files and code all belong to a project. A person opens a project and sees them together. Notebooks are not a place of their own beside projects.
-- **Every asset has a type, and there are no folders to make.** On 2026-12-24 the owner asked for "a bit more structure - or flatter hierarchy of assets instead of letting users to create directories / folders by their will", because "it's an opinionated product rather than a giant file reader". Factory fixes the types. People find an asset by its type, its links and search. The agents proposed these types, and on 2026-12-24 the owner said they sound "good for now": note, decision, research, ticket, schedule, file, code and app. A written page keeps its type in its own file (the agents' choice), so an agent and a download see it too. How goals fit into this list is open.
-- **A project can be seen as a canvas.** Its assets lie on an open surface, with lines between the ones that are linked. The owner asked for this view on 2026-12-24, to "see how things are linked together". A project opens in the view the person last used or prefers, canvas or lists, as the owner decided on 2026-12-24.
-- **Notes are the team's memory.** People write them, agents add to them, and every agent that works in a project can use that project's notes, also when its ticket is about code. An agent must not carry a private note to people who may not open it (a safety rule chosen by the agents, not by the owner).
-- **Everything is live.** A note or a ticket is always open to everyone who may see it. People see each other type in a note, and comments on a ticket should appear as they are written. There are no channels, message threads or conversations beside the work, which the owner calls "a pattern we differentiate from others". What people and agents say stays on the note or ticket it is about, so the next person or agent finds it there.
-- **Agents are teammates.** People assign, tag and mention an agent as they do a person. It answers and shows its work in the same place, where everyone can see it.
-- **Bring your own agent.** The [Worker](../features/rest-worker.md) connects the programs you run to Factory. Admins can give an agent a name, responsibility, instructions and project access. The program and its local tools belong on the Worker, not in a ticket.
-- **Results stay at the level of the product.** A finished ticket says in a few words what changed, shows whether the checks passed, and links onward: open the app, download it, or see the pull request. Factory does not show code line by line, because that belongs to the code host and because many projects are not web pages.
-
-## Where development focuses
-
-Keep projects useful when many people and agents work together. The [project views](../features/rest-web-ui.md), [live notes](../features/notebooks.md), [ticket discussion](../features/ticket-comments.md) and [agent connections](../guides/connected-agents.md) already exist. Evaluate changes by whether they help people find context, follow work and make a decision. See the [roadmap](roadmap.md) for open questions.
-
-## Who it is for
-
-On 2026-12-21 the owner named two groups, **self-hosting hobbyists** who run the whole stack with Docker Compose, Kubernetes or bare metal, and **average users**, and asked for starting to be as easy as Discord. The owner then put the self-hosted version first: the first release has no managed service, and there may never be one unless there is demand (see [hosting and LLM model](hosting-and-llm-model.md)). This brief reads that as follows: until a managed service exists, average users reach Factory through an invite to someone's self-hosted server. So the host should be able to install Factory without a long setup, and an invited friend should open a link, choose a name, and be working with the team and its agents.
-
-## Why the others are not this
-
-| Product | What it is | What it lacks |
-|---|---|---|
-| Obsidian | A fast, private Markdown notes app on your own files. | Live editing with other people; agents as teammates; project tracking. Factory should replace it for its owner. |
-| Linear | A fast, calm tracker for software teams. It can assign an issue to an outside agent. | Self-hosting; documents edited together; agents that do and check the work inside the product. |
-| Notion AI | Shared pages and databases with an AI writer and agents. | Self-hosting; Markdown files you own; agent edits you approve change by change; checked code changes. |
-| Orca, T3 Code | A cockpit for one developer running coding agents on a laptop. | A shared team space; notes and planning; review for non-developers. |
-| [OpenBot](https://github.com/openbot-hub/openbot) | A desktop app for running a team of AI agents on your computer, through chats and shared channels. | Notes that people write together as the place where the work lives; work that starts from a ticket instead of a chat. |
-| [Leafen](https://github.com/leafen-org/leafen) | A free, self-hosted alternative to Notion: pages, databases, comments on the words, and apps beside them for chat, files and office documents. An outside agent can connect and works with its person's rights. | Agents as teammates with their own name; tickets that start an agent, with checks and a person's approval at the end; code work with pull requests. |
-
-Assigning work to an agent on a board is not special by itself. The combination below is.
-
-## What Factory combines
-
-1. **Notes, projects and building in one place.** Pages are plain Markdown files you own, the board tracks the work, and code changes come back as links to pull requests, all in one "assign, watch, approve" flow.
-2. **Shared work.** People edit a page together. Agents propose changes that people can keep or drop.
-3. **Your own servers.** Run the Controller and Workers on machines you control. Choose the [isolation mode](../features/rest-worker.md) for the work.
-4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi can already run behind the same board, so you can change models without changing tools.
-5. **Nothing changes without a person saying yes.** Every agent result comes back for a person to approve, with how it was checked: tracked changes inside a note, or a short result with a link to the pull request, the app or a download.
-
-## The hero moment
-
-Every screen serves one moment: "I assigned it, I watched it work, I approved it." A new user should reach that moment in their first session, on desktop or phone.
+- **Projects own all assets.** Notes, tickets, schedules, goals, files, and code links live inside a project, not in a separate notebooks area.
+- **Fixed asset types, no user-created folders.** Opinionated flat structure; users find assets by type, links, and search. Proposed types: `note`, `decision`, `research`, `ticket`, `schedule`, `file`, `code`, `app` (how goals fit is open). Written pages store their type inside the Markdown file.
+- **Canvas and list views.** A project opens in the user's preferred or last-used view: lists or a linked-asset canvas.
+- **Notes are team memory.** People write them, agents read and add to them (including on code tickets). Security rule: an agent must never expose a private note to people who cannot open it.
+- **Everything is live, with no side channels.** Concurrent editing in notes and live comments on tickets; no channels or message threads outside the note or ticket they belong to.
+- **Agents are teammates, bring your own.** Assign, tag, and mention agents like people; [Workers](../features/rest-worker.md) run your own agents (Claude Code, Codex, OpenCode, Gemini CLI, Pi) on your servers with your chosen isolation mode. Local tools stay on the Worker, not in tickets.
+- **Product-level results, human approval.** Finished tickets summarize what changed, report check results, and link to the pull request, app, or download. Every agent change requires human approval (Keep/Drop per note change; Approve/Send back per ticket result).
 
 ## Design principles
 
-- **Opinionated.** One obvious way to do each thing, sensible defaults, few settings. The look follows Linear: calm, compact, keyboard-first, one blue accent (see the taste rules in `docs/ux/taste.md` once they land).
-- **The page is a document, not a form.** Pages read like a document and are always ready to type: no view and edit modes, Markdown marks hidden except where the cursor is.
-- **Agents are teammates.** Each agent has a name, a face and a status. People assign work to an agent ("Assign to Research agent") the way they assign it to a person, and send it back when it is not right. Avoid magic or chatbot words such as "summon" or "Ask Factory".
-- **No chatbot, and nothing to "ask".** On 2026-12-23 the owner said: "the product do not want any 'ask the agent' type or chatbot interface / feature". Factory has no chat window, no assistant panel, no question box for an agent and no "Ask the agent" button. People give an agent work through the work itself: they assign it a ticket, select a passage and say what should change, or leave a comment on the ticket. The answer is a result to approve, not a chat reply. When an agent needs a decision, its ticket shows [**Needs your answer**](../features/rest-web-ui.md) and a person settles it there. Agents still do things and comment on things, like any teammate: an agent named in a ticket comment [replies in that discussion](../features/ticket-comments.md#agent-replies). What the app must not have is a special "ask" action for people; the owner called it "an anti pattern to how ai gets integrated to the app" (2026-12-23).
-- **Show, do not explain.** On 2026-12-23 the owner called a mock-up "a giant wall of text" and asked for more icons and "a 9.5/10 ui that expects human to use their brains to interpret the ui". Icons, faces, small pictures, position and movement carry the meaning, not sentences about how the screen works.
-- **Show the work, calmly.** Show progress on the ticket or page and the suggestions when they arrive. Do not simulate an agent typing.
-- **Make trust visible.** The product, not only the docs, shows that work ran on your servers and was checked before you saw it.
-- **One obvious next action per screen.** Secondary options sit behind Filter, Display or More. Light and dark themes, and phone layouts, are designed, not afterthoughts.
-- **A person approves, at the right level.** Approve and Send back are on every result. In a note, Keep and Drop work on each change. For code, a person judges the result, and the lines are reviewed on the code host.
+- **Opinionated and calm.** One obvious way per task, sensible defaults, few settings, keyboard-first, light/dark themes, and phone layouts designed for approving and assigning; see [style direction](../ux/taste.md).
+- **Document, not form.** Always-editable Markdown pages with syntax hidden outside the cursor; no view/edit toggle.
+- **No chatbot and no "ask the agent" action.** Owner's rule: no chat window, assistant panel, question box, or "Ask the agent" button. Users work with agents by assigning a ticket, selecting text to change, or commenting on a ticket; agents request decisions via **Needs your answer** and reply in ticket discussions when mentioned. Avoid chatbot terms such as "summon" or "Ask Factory".
+- **Show, do not explain.** Carry meaning with icons, faces, thumbnails, layout, and motion rather than explanatory prose.
+- **Calm, visible trust.** Show live progress and arriving suggestions without fake typing animations. Surface directly in the UI that work ran on the user's servers and passed checks.
+- **One primary next action per screen.** Hide secondary controls behind Filter, Display, or More.
 
-## What we stop doing
+## Explicit non-goals
 
-- Adding a feature only because one rival has it, or copying a rival's screen. On 2026-12-24 the owner said of the code review screen that it "feels like it's a GitHub PR review clone" and that "we're making it look like a mixture of lots of things".
-- Showing code changes file by file or line by line.
-- Building channels, message threads or any conversation that is not on a note or a ticket.
-- Building any chat with an agent, or any feature whose main step is asking an agent a question.
-- Adding settings or choices that do not help the hero moment (for example, an accent colour picker).
-- Treating the phone as a smaller desktop instead of a place to approve and assign.
+- Copying a rival's screen (such as a GitHub PR diff clone) or adding a feature solely because a rival has it.
+- Line-by-line or file-by-file code review inside Factory.
+- Channels, side threads, or any conversation detached from a note or ticket.
+- Any chat interface or "ask the agent" workflow.
+- Non-essential customization settings (such as accent-color pickers).
+- Treating mobile as a shrunk desktop instead of an assign-and-approve surface.
 
-## How review rounds test it
+## Evaluation
 
-Independent review rounds use the panel, criteria and questions in the [competitive review council](../competitive-review.md#how-the-council-works-today), which follow this brief. One home, team memory, agents as teammates, live work and getting started carry the most weight. Each reviewer compares Factory with the set of tools they use today, and answers whether they would move their projects here, which tools they could close, what Factory does that the others do not, whether they reached the hero moment, and whether any screen feels like a copy. If reviewers cannot name the difference, the product has not yet made it visible.
+See [competitive review](../competitive-review.md#how-the-council-works-today) for rival comparisons and review-round criteria. Evaluate changes by whether they help people find context, follow work, reach the hero moment, and close other tools.

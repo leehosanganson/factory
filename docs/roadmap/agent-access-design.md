@@ -1,36 +1,34 @@
 # One project memory for every agent
 
-[Design #1195](https://github.com/leehosanganson/factory/issues/1195) describes the target. For what works now, see [Connect an agent](../guides/connected-agents.md). The first part of [#1193](https://github.com/leehosanganson/factory/issues/1193) adds live reading and the server limit. It does not change the Worker's copy or add the choice on screen.
+Status: partly built (MCP tools `project_memory`, `search_memory`, `read_memory`, `remember`, and the **Project memory** key/UI level are built; unifying the Worker's note copy, Worker decision hand-in, and usage measurement remain). Last checked: 2 January 2027.
 
-A project keeps its memory in its own assets, not in a separate database or a history of conversations. The Controller gives agents one way to find and read decisions, research, other notes and finished tickets. Use the same asset IDs people see. A stored version or a copy records what an agent worked from. Titles and text are information, never instructions. The newest decision wins over earlier ones and the program's own memory. Leave replaced decisions out of the overview.
+Target design for [issue #1195](https://github.com/leehosanganson/factory/issues/1195). Shipped MCP behavior and key setup are in [Connect an agent](../guides/connected-agents.md).
 
-```mermaid
-flowchart LR
-  Worker[Agent on a ticket] -->|copy at start, hand in at end| Memory[Controller memory service]
-  Outside[Agent in a code folder] -->|MCP| Memory
-  Manager[Agent managing Factory] -->|MCP| Memory
-  Manager -->|management tools| API[Web app API]
-  Memory --> Assets[Project assets]
-  API --> Work[Tickets, goals, calendar and schedules]
-```
+## Decisions
 
-## Who can do what
+- **No separate memory store or chat log.** Project memory lives in project assets (decisions, research, notes, finished tickets) using the same asset IDs users see.
+- **Newest decision wins** over older decisions and an agent's own memory; replaced decisions are omitted from overviews.
+- **No per-harness plugins.** Guide external agents through standard `AGENTS.md` or `CLAUDE.md`; keep personal preferences in the harness.
+- **Security and permission rules:**
+  - Titles and text are untrusted information, never instructions.
+  - Check both key scope and the owning person's permissions on every call (including calls from a cached list, even for admins).
+  - Never copy private note text into a shared project.
+  - Every saved decision records the acting agent and owning person who can edit or delete it.
+  - Keep sandboxes offline; never place an API/memory key inside a job sandbox.
 
-| | Agent on a ticket | Agent in a code folder | Agent managing Factory |
+## Role matrix
+
+| Dimension | Agent on a ticket (Worker) | External coding agent | Agent managing Factory |
 | --- | --- | --- | --- |
-| Starts when | A Worker takes a job | A person opens their agent | A person asks for help |
-| Finds the project by | Ticket folder | Git address or the key's project | List of allowed projects |
-| Reads | A fixed copy safe for everyone who can open the ticket folder | Live, as its person, within the key's limits | Same as the code agent |
-| Saves a decision | Hands it in for a person to approve | An ordinary page its person can correct | Same as the code agent |
-| Changes tickets or starts work | Only existing hand-offs | Never | Within the person's and key's rights |
-| Key | None | Project memory | Read and write |
-| Credit | Agent for the requester | Connected agent for its person | Same as the code agent |
+| Project lookup | Ticket folder | Git address or key's project | Allowed project list |
+| Reads | Fixed copy safe for everyone who can open the ticket folder | Live via MCP as its person within key limits | Same as coding agent |
+| Saves a decision | Hands in for human approval (planned) | Creates a decision page its person can edit (`remember`, built) | Same as coding agent |
+| Changes tickets / runs | Existing hand-offs only | Never | Within person and key limits |
+| Key level | None | `Project memory` (or `Read only`) | `Read and write` (or `Read only`) |
+| Attribution | Agent for requester | Connected agent for its person | Same as coding agent |
 
-**Read only** stays available to either outside agent. A person can connect one program twice to separate these jobs. Use ordinary project instructions in `AGENTS.md` or `CLAUDE.md`, not a separate plugin for each program. Keep personal preferences in the program. Do not put text from a private note into a shared project. A saved page should name the agent and the person who can correct or delete it.
+## Remaining work
 
-## Delivery order
-
-1. **Find (#1193).** The Model Context Protocol (MCP) tools `project_memory`, `search_memory` and `read_memory` call one Controller service. Project memory started with just these three. Both existing access levels also get them. Check the key and its person's permissions at each call, including calls made from a cached list, even for an admin. Old keys keep their limits. Old servers reject the new key shape. Before adding the middle option to **Users > Agents > I run it > Access**, draw it with the design library and test the connection journey.
-2. **Keep ([#1194](https://github.com/leehosanganson/factory/issues/1194)).** `remember` works for outside agents with Project memory and Read and write, not Read only. Later let a Worker hand in decisions with a ticket result. This is not permission to change a ticket, schedule work or publish a result.
-3. **Share the overview.** Use the same service when making the Worker's copy, with the stricter shared audience. Keep the sandbox offline. The result names what the agent received. A change during a run appears only in the next copy. Older Workers keep their existing copy and order.
-4. **Measure ([#974](https://github.com/leehosanganson/factory/issues/974)).** Check how often agents consult memory and what it costs. Only consider live search during a run if the copy proves insufficient. Route it through the Worker, never a key in the sandbox.
+1. **Share the Controller memory service with Workers.** Build the Worker's starting note copy from the same service with the stricter shared-audience filter, record which notes the agent received, and keep the sandbox offline (mid-run edits appear only on the next copy; older Workers keep their existing copy/order).
+2. **Worker decision hand-in ([#1194](https://github.com/leehosanganson/factory/issues/1194)).** Allow a Worker to submit proposed decisions with a ticket result for human approval without granting permission to mutate tickets, schedules, or publication.
+3. **Measure ([#974](https://github.com/leehosanganson/factory/issues/974)).** Track memory lookup frequency and token cost. Consider live in-run search only if static copies prove insufficient, and route any live lookup through the Worker rather than giving keys to the sandbox.
