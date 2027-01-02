@@ -206,12 +206,14 @@ pkgs.testers.runNixOSTest {
         thread = '/threads/' + second_files.split('/')[-2]
         system = '/run/booted-system'
         worker.succeed(f'cd {second_files} && echo unfinished > kept.txt')
+        did = []
         for task, program in [('then-newer', f'{system}/specialisation/newer'), ('then-older.', system)]:
             worker.succeed(f'{program}/bin/switch-to-configuration test >&2')
-            wait_for(run_task(task, thread + '/jobs')[0])
+            did.append(run_task(task, thread + '/jobs')[0])
+            wait_for(did[-1])
             worker.succeed(f'cd {second_files} && grep -q {task} task.txt && grep -q unfinished kept.txt')
-        runs = json.loads(worker.succeed(f'{api}{thread}'))['jobs']
-        assert sorted(run['run']['worker_profile_version'] for run in runs) == sorted([version, '77.0.0', version]), runs
+        runs = {run['id']: run['run']['worker_profile_version'] for run in json.loads(worker.succeed(f'{api}{thread}'))['jobs']}
+        assert [runs[job] for job in did] == ['77.0.0', version], runs
 
     with subtest('back up and restore a server without a local Worker'):
         for block in [${backup 1}, ${backup 2}]:

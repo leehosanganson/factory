@@ -22,11 +22,11 @@ Stopping a Worker ends its running jobs at once, and Factory does not run them a
 
 ## Check it
 
-1. Run [`factory worker check`](../reference/worker.md#check-a-computer) on the computer. It names the version of the Worker and what is missing.
+1. Run [`factory worker check`](../reference/worker.md#check-a-computer) on the computer: it names the version of the Worker and what is missing. In a container it is `/factory worker check`. With Nix, use the program and the `--config` path that the service starts with.
 2. In **Settings → Compute**, see that the computer is connected and resume it.
 3. Send a small ticket, and a follow-up on an older one.
 
-Each run keeps the version of the Worker and of the agent that did it. No screen shows them yet: read `worker_profile_version` and `program_version` of a finished run in the [ticket API](../reference/ticket-api.md). An older Worker or server leaves them out.
+Each run keeps the version of the Worker and of the agent that did it, when the Worker knows them. No screen shows them yet: read `worker_profile_version` and `program_version` of a finished run in the [ticket API](../reference/ticket-api.md). An older Worker or server leaves them out.
 
 ## Go back
 
@@ -42,8 +42,8 @@ Pause the computer first, as above. Going back needs no change to settings or fi
 
 With Nix, also put the old `flake.lock` back, or the next switch upgrades again.
 
-**An older server does not start on a database that a newer one changed.** In Docker Compose and Kubernetes the server goes back together with the Worker, so this can need the [backup](../reference/server-storage.md#upgrade), which loses everything since. A Worker on its own computer can go back alone.
+**An older server does not start when a newer one has updated the tables of its database.** In Docker Compose and Kubernetes the server goes back together with the Worker, so it can then need the [backup](../reference/server-storage.md#upgrade), which loses everything since. A Worker on its own computer can go back alone.
 
 ## If a run was cut off
 
-The ticket waits for you after about a minute. Changed files stay, but a follow-up waits until an admin settles the old run: see [Interrupted work](interrupted-work.md).
+The ticket waits for you after about a minute. Changed files stay, except in the [Docker sandbox](../reference/docker-sandbox.md#a-stopped-run), which loses them. A follow-up waits until an admin settles the old run. That is not possible when it had begun to publish: see [Interrupted work](interrupted-work.md).

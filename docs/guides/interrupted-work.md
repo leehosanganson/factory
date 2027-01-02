@@ -47,7 +47,7 @@ The job keeps its status in every case. A match does not prove that the change i
 
 ## Do the work again
 
-Choose **Start again** in the ticket, or send a follow-up. That adds a new run, which **waits in the queue until you resolve the old one** as above.
+Choose **Start again** in the ticket, or send a follow-up. That adds a new run, which **waits in the queue until you close the old one** by hand, as above. A job with a recorded attempt to publish cannot be closed: continue in a new ticket.
 
 ## Keep the workspace
 
