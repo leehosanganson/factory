@@ -19,7 +19,7 @@ import (
 )
 
 // PostgreSQL servers check locations even for existing Worker notebooks and job admission.
-// New notebooks start in the database. Nothing moves an existing one there yet.
+// New notebooks start in the database.
 
 const (
 	notebookNotAvailableCode    = "not_available"
@@ -33,7 +33,7 @@ var errNotebookNotAvailable = &notebookCallError{code: notebookNotAvailableCode,
 
 // errNotebookMoving refuses a change to a notebook that is being copied into the database.
 var errNotebookMoving = &notebookCallError{code: "notebook_busy", respond: func(w http.ResponseWriter) {
-	writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage)
+	writeError(w, http.StatusConflict, "notebook_busy", "These notes are moving. Try again when the move is done.")
 }}
 
 // notebookReadKinds are the Worker calls that change nothing in a notebook. A notebook being copied takes no other.

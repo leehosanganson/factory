@@ -89,6 +89,8 @@ type notebookOpResult struct {
 // notebook folder is the source of truth, and each call is answered once.
 type notebookRegistry struct {
 	move       sync.Mutex
+	transfers  map[string]transferStatus
+	retry      *time.Timer
 	mu         sync.Mutex
 	now        func() time.Time
 	reportedAt time.Time
@@ -214,6 +216,13 @@ func (n *notebookRegistry) takeMaker(notebook string) string {
 
 // syncNotebooks answers one notebook sync. Each call goes to the Worker that has the notebook.
 func (h *Handler) syncNotebooks(req notebookSyncRequest) notebookSyncResponse {
+	h.folders.reports.RLock()
+	h.folders.mu.Lock()
+	if watch := h.folders.transfer; watch != nil && watch.owner.worker == req.WorkerID && watch.owner.boot != req.BootID {
+		watch.reason = moveChanged
+	}
+	h.folders.mu.Unlock()
+	h.folders.reports.RUnlock()
 	return h.notebooks.sync(req, h.folders.mayTake)
 }
 

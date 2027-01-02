@@ -98,6 +98,11 @@ func (s *PostgresStore) writeLivePage(notebook, page, failed string, typed bool,
 		note := strings.TrimPrefix(page, "notes/")
 		err := tx.QueryRowContext(ctx, home, notebook, note).Scan(&undoable)
 		if err == nil && undoable {
+			if typed {
+				if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_notebook_homes IN ROW EXCLUSIVE MODE`); err != nil {
+					return errors.New(failed)
+				}
+			}
 			err = tx.QueryRowContext(ctx, home+` FOR UPDATE`, notebook, note).Scan(&undoable)
 		}
 		if errors.Is(err, sql.ErrNoRows) {

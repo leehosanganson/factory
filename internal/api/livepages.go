@@ -333,6 +333,12 @@ func newLiveEpoch() string {
 // refreshNotebook brings changes just made to a notebook's files into its open pages, so everyone on them sees
 // the new text at once.
 func (l *livePages) refreshNotebook(ctx context.Context, pages notebookPages, notebook string) {
+	for _, live := range l.openPages(notebook) {
+		live.refresh(ctx, pages)
+	}
+}
+
+func (l *livePages) openPages(notebook string) []*liveSession {
 	l.mu.Lock()
 	var open []*liveSession
 	for _, live := range l.sessions {
@@ -341,9 +347,7 @@ func (l *livePages) refreshNotebook(ctx context.Context, pages notebookPages, no
 		}
 	}
 	l.mu.Unlock()
-	for _, live := range open {
-		live.refresh(ctx, pages)
-	}
+	return open
 }
 
 // saveOpenNotes stores what people typed in the open notes of a notebook in the database, before an agent gets its copy:
@@ -457,6 +461,10 @@ func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebo
 	principal := person.caller.ID
 	address := pagePath
 	pagePath, err := h.livePageKey(r.Context(), route.name, address)
+	// Existing editors may still journal steps. The switch carries them under the home lock.
+	if errors.Is(err, errNotebookMoving) && route.live == "steps" && h.live.store != nil {
+		pagePath, err = address, nil
+	}
 	if err != nil {
 		writeLiveError(w, err)
 		return

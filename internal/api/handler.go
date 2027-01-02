@@ -335,6 +335,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		}
 		h.downloads = &jobDownloads{dir: config.DownloadsDir, objects: config.FileStore, files: files}
 	}
+	if notes != nil {
+		h.recoverTransfers()
+	}
 	if err := h.restoreLiveDelegations(); err != nil {
 		return nil, err
 	}

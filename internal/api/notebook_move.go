@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -64,9 +65,33 @@ func (m *moveCheck) block(reason string) {
 
 type moveHolder struct{ worker, boot string }
 
+// Remember even a brief second report between two pieces.
+type moveWatch struct {
+	name   string
+	owner  moveHolder
+	reason string
+}
+
+func (f *folderRegistry) checkHolderLocked(name string, owner moveHolder) string {
+	if watch := f.transfer; watch != nil && watch.name == name && watch.reason != "" {
+		return watch.reason
+	}
+	now, reason := f.moveHolderLocked(name)
+	if reason != "" {
+		return reason
+	}
+	if now != owner {
+		return moveChanged
+	}
+	return ""
+}
+
 func (f *folderRegistry) moveHolder(name string) (moveHolder, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.moveHolderLocked(name)
+}
+func (f *folderRegistry) moveHolderLocked(name string) (moveHolder, string) {
 	worker, _ := f.holderLocked(name)
 	report, ok := f.workers[worker]
 	if !ok {
@@ -113,7 +138,7 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 	m := moveCheck{Blockers: []string{}}
 	start := time.Now()
 	if h.config.FileStore == nil {
-		m.block("Factory has no place for pictures and files yet.")
+		m.block(moveStorage)
 	}
 	if h.notes == nil {
 		m.block("Moving notes requires PostgreSQL.")
@@ -146,7 +171,7 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 		m.block(notebookBusyMessage)
 	} else {
 		defer h.notebooks.move.Unlock()
-		reason = m.read(ctx, h, holder, name)
+		reason = m.read(ctx, h, holder, name, nil)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			reason = moveSlow
 		}
@@ -208,12 +233,11 @@ func moveReviewLinks(ctx context.Context, jobs restjobs.Manager, name string, wa
 
 func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string, q projectsfolder.MoveRequest, out any) string {
 	data, err := (workerPages{h: h}).callWorker(ctx, owner.worker, kind, name, q)
-	now, reason := h.folders.moveHolder(name)
+	h.folders.mu.Lock()
+	reason := h.folders.checkHolderLocked(name, owner)
+	h.folders.mu.Unlock()
 	if reason != "" {
 		return reason
-	}
-	if now != owner {
-		return moveChanged
 	}
 	if err != nil {
 		var failure *notebookCallError
@@ -226,7 +250,7 @@ func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string,
 		if errors.As(err, &failure) {
 			switch failure.code {
 			case "worker_outdated":
-				return "Update Factory's helper to move these notes."
+				return moveUpdate
 			case "not_notebook":
 				return "not_found"
 			case "page_changed":
@@ -241,7 +265,9 @@ func (owner moveHolder) call(ctx context.Context, h *Handler, name, kind string,
 		}
 		return moveIncomplete
 	}
-	if json.Unmarshal(data, out) != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if !json.Valid(data) || decoder.Decode(out) != nil {
 		return moveIncomplete
 	}
 	return ""
@@ -266,7 +292,7 @@ func (owner moveHolder) list(ctx context.Context, h *Handler, name string, q pro
 	}
 }
 
-func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name string) string {
+func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name string, copyTo *notebookCopy) string {
 	var q projectsfolder.MoveRequest
 	notes, pictures := map[string]bool{}, map[string]bool{}
 	sum := sha256.New()
@@ -297,9 +323,14 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 		if list.Items == nil || len(list.Items) > projectsfolder.MovePageSize || list.More && len(list.Items) == 0 || len(list.Skipped) > len(list.Items) {
 			return moveIncomplete
 		}
+		if copyTo != nil {
+			if reason := copyTo.accept(list, q.Index); reason != "" {
+				return reason
+			}
+		}
 		m.Head, q.Head = list.Head, list.Head
 		m.Skipped = moveNames(m.Skipped, &m.SkippedOmitted, list.Skipped)
-		for _, item := range list.Items {
+		for i, item := range list.Items {
 			if q.Index >= projectsfolder.MaxMoveItems {
 				return projectsfolder.MoveLarge
 			}
@@ -329,7 +360,7 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 				if item.Size < 0 || item.Size > projectsfolder.MaxSourceBytes || !sha256HexPattern.MatchString(item.SHA256) {
 					return moveIncomplete
 				}
-				if reason := owner.verifyFile(ctx, h, name, q, item); reason != "" {
+				if reason := owner.verifyFile(ctx, h, name, q, &list.Items[i]); reason != "" {
 					return reason
 				}
 				m.Bytes += int64(item.Size)
@@ -337,8 +368,18 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 			fmt.Fprintf(sum, "%s\x00%s\x00%t\x00%s\n", item.Path, item.Commit, item.Removed, item.SHA256)
 			q.Index++
 		}
+		if copyTo != nil {
+			if reason := copyTo.batch(ctx, h, name, list.Items); reason != "" {
+				return reason
+			}
+		}
 		if !list.More {
 			break
+		}
+	}
+	if copyTo != nil {
+		if reason := copyTo.freeze(ctx, h, name); reason != "" {
+			return reason
 		}
 	}
 	q.Verify = true
@@ -349,6 +390,12 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 	if !final.Verified || final.Head != m.Head || ctx.Err() != nil || len(final.Blockers) > 16 {
 		return moveIncomplete
 	}
+	if len(final.Changed) > 0 {
+		m.Changed = final.Changed
+	}
+	if len(final.Waiting) > 0 {
+		m.Waiting = final.Waiting
+	}
 	for _, reason := range final.Blockers {
 		m.block(reason)
 	}
@@ -356,7 +403,7 @@ func (m *moveCheck) read(ctx context.Context, h *Handler, owner moveHolder, name
 	return ""
 }
 
-func (owner moveHolder) verifyFile(ctx context.Context, h *Handler, name string, q projectsfolder.MoveRequest, item projectsfolder.MoveItem) string {
+func (owner moveHolder) verifyFile(ctx context.Context, h *Handler, name string, q projectsfolder.MoveRequest, item *projectsfolder.MoveItem) string {
 	sum := sha256.New()
 	if item.Data != nil {
 		if len(item.Data) != item.Size || len(item.Data) > projectsfolder.MaxPictureReadBytes {
@@ -373,6 +420,7 @@ func (owner moveHolder) verifyFile(ctx context.Context, h *Handler, name string,
 		if len(piece.Data) != min(item.Size-q.Offset, projectsfolder.MaxPictureReadBytes) || fmt.Sprintf("%x", sha256.Sum256(piece.Data)) != piece.SHA256 {
 			return moveChanged
 		}
+		item.Data = append(item.Data, piece.Data...)
 		sum.Write(piece.Data)
 		q.Offset += len(piece.Data)
 	}

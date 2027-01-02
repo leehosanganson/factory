@@ -135,7 +135,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			}
 			var reason handInRefused
 			if err != nil && !errors.As(err, &reason) {
-				if !run.late || errors.Is(err, errLocationUnknown) {
+				if !run.late || errors.Is(err, errLocationUnknown) || errors.Is(err, errNotebookMoving) {
 					return errHandInWaits
 				}
 				reason = "Factory could not reach the project in time"

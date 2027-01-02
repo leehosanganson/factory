@@ -84,6 +84,8 @@ type folderAction struct {
 // Nothing here is persisted: the folder itself is the source of truth, and the
 // Worker rescans it on every sync.
 type folderRegistry struct {
+	transfer   *moveWatch
+	reports    sync.RWMutex
 	mu         sync.Mutex
 	now        func() time.Time
 	reportedAt time.Time
@@ -434,6 +436,8 @@ type folderActionDeliver struct {
 
 // sync records a Worker's report and results, and returns its next work.
 func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
+	f.reports.RLock()
+	defer f.reports.RUnlock()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.now()
@@ -470,6 +474,9 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	f.workers[req.WorkerID] = report
+	if watch := f.transfer; watch != nil && watch.reason == "" {
+		watch.reason = f.checkHolderLocked(watch.name, watch.owner)
+	}
 	f.joinReportsLocked(req.Projects, now)
 	f.lastKnown[req.WorkerID] = folderReport{projects: req.Projects, truncated: req.Truncated}
 	for _, published := range req.Published {
