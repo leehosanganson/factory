@@ -41,7 +41,7 @@ func TestChanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	checkWith := func(t *testing.T, fail bool, want ...string) {
+	checkWith := func(t *testing.T, fail bool, want ...string) string {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestChanged$")
 		cmd.Dir = dir
@@ -63,6 +63,7 @@ func TestChanged(t *testing.T) {
 				t.Fatalf("missing %q in %s", s, out)
 			}
 		}
+		return string(out)
 	}
 	check := func(fail bool, want ...string) { t.Helper(); checkWith(t, fail, want...) }
 	const mod = "module example.org/m\n\ngo 1.24\n"
@@ -132,7 +133,10 @@ func TestChanged(t *testing.T) {
 	git("commit", "-m", "move package and delete test")
 	check(false, "internal/new", "no test files", "No tests were run")
 	write("internal/api/a.go", "package p\nconst A = 1\n")
-	check(false, "TestNearby", "internal/caller", "internal/new", "left to GitHub")
+	out := checkWith(t, false, "TestNearby", "internal/caller", "internal/new", "left to GitHub")
+	if small, large, importer := strings.Index(out, "internal/new"), strings.Index(out, "internal/api"), strings.Index(out, "internal/caller"); small > large || large > importer {
+		t.Fatalf("the nearest tests must run first: %s", out)
+	}
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 	write("internal/api/a.go", "package p\n")
 	write("go.mod", mod+"\n")

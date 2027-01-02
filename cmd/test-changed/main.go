@@ -242,10 +242,13 @@ func testGo(files []string, module bool) bool {
 			production[path.Join(modulePath, dir)] = true
 		}
 	}
-	var regular, buildOnly []string
+	var changedPackages, importers, buildOnly []string
 	args := []string{"test", "-buildvcs=false", "-short", "-json", "-skip", "^TestDockerIntegration|^TestGarage$"}
 	var cores []string
 	tested := false
+	// The nearest tests run first, for a caller with little time: small changed packages, then the nearby tests of the
+	// large ones, then the packages that only import a changed one.
+	var large []string
 	for _, dir := range slices.Sorted(maps.Keys(packages)) {
 		p := packages[dir]
 		affected := module || len(changed[dir]) > 0
@@ -260,10 +263,20 @@ func testGo(files []string, module bool) bool {
 		// Even in short mode the CLI and server tests start many processes.
 		switch dir {
 		case "internal/api", "internal/jobs", "internal/server/runtime", "internal/web", "internal/worker/runtime", "cmd/factory":
+			large = append(large, dir)
 		default:
-			regular = append(regular, p.ImportPath)
-			continue
+			if len(changed[dir]) > 0 {
+				changedPackages = append(changedPackages, p.ImportPath)
+			} else {
+				importers = append(importers, p.ImportPath)
+			}
 		}
+	}
+	if len(changedPackages) > 0 {
+		tested = run("go", append(args, changedPackages...)...)
+	}
+	for _, dir := range large {
+		p := packages[dir]
 		names := nearbyTests(dir, p, changed[dir])
 		fmt.Printf("%s: %d nearby tests selected; remaining tests left to GitHub.\n", dir, len(names))
 		if len(names) == 0 {
@@ -278,8 +291,8 @@ func testGo(files []string, module bool) bool {
 	if len(buildOnly) > 0 {
 		run("go", append([]string{"test", "-buildvcs=false", "-json", "-run", "^$"}, buildOnly...)...)
 	}
-	if len(regular) > 0 {
-		tested = run("go", append(args, regular...)...) || tested
+	if len(importers) > 0 {
+		tested = run("go", append(args, importers...)...) || tested
 	}
 	return tested
 }
