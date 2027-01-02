@@ -548,7 +548,7 @@ test-coverage: $(DASHBOARD) bin/test-cores
 
 .PHONY: test-without-coverage
 test-without-coverage: $(DASHBOARD) bin/test-cores
-	@set -e; module="$$(go list -m)"; packages="$$(go list ./...)"; \
+	@set -e; module="$$(go list -m)"; packages="$$(go list $(GO_DASHBOARD) ./...)"; \
 	  others="$$(echo "$$packages" | grep -vxF $(foreach package,$(COVERAGE_PACKAGES),-e "$$module/$(package)"))"; \
 	  $(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) ./internal/web ./cmd/factory $$others -count=1
 
