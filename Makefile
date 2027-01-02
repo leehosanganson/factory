@@ -626,7 +626,7 @@ POSTGRES_TEST_RUN ?= Postgres
 
 test-postgres-run: bin/test-cores
 	@test -n "$$FACTORY_TEST_POSTGRES_URL" || { echo 'FACTORY_TEST_POSTGRES_URL is required' >&2; exit 1; }
-	FACTORY_REQUIRE_POSTGRES_TEST=1 go test $(TEST_CORES) $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v -timeout=20m
+	$(IN_MEMORY) FACTORY_REQUIRE_POSTGRES_TEST=1 go test $(TEST_CORES) $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v -timeout=20m
 
 test-postgres-down:
 	@set -eu; \
