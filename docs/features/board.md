@@ -6,7 +6,7 @@
 
 | Lane | Rule |
 | --- | --- |
-| Backlog | Unplanned. Move to Todo or start work directly |
+| Backlog | Not a lane. A list beside Todo, or a sheet on a narrow screen, opened by the **Backlog** button with its count above the lanes. Move a ticket between it and Todo by drag, the card menu or the arrow keys |
 | Todo | No run. Add to Todo keeps a person but drops selected agents |
 | Working | Human work, queued, running or waiting for delivery or checks |
 | Needs you | For the submitter and owner: question, interrupted run or delivery decision. See [who acts next](people.md#who-acts-next). Others see a question as Working |

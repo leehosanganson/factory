@@ -14,6 +14,7 @@ How Factory looks. Follow it for every new screen and feature, and whenever you 
 
 - **New feature:** use `Page`, the tokens and the shared controls before you write CSS. It should look as if it was always there beside the Board, a list page and a ticket.
 - **Flaw:** fix it in the shared style so every page gets the fix. Record what does not belong in your change; do not copy it.
+- **Sample people and agents:** use a role name (Builder, Designer, Product, Tester, Writer) or a plain bot name, never a human first name, in samples, docs or pictures.
 - **Four layouts:** check a phone, an iPad upright, an iPad sideways and a desktop, in light and dark. Allow for Safari's bars and the keyboard. Touch targets are 44px; no action needs hover.
 
 ## Values
