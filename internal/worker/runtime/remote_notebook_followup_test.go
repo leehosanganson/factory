@@ -158,7 +158,7 @@ func (r *promptRunner) Run(_ context.Context, task harness.Task) (harness.Reply,
 	return harness.Reply{Text: "done"}, nil
 }
 
-func TestFirstClaimAfterCancelStartsFresh(t *testing.T) {
+func TestPostgresFirstClaimAfterCancelStartsFresh(t *testing.T) {
 	store := postgresWorkerStores(t)()
 	root, _, site := notebookTestFolder(t)
 	ticket, _, err := store.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: site, Task: "Draft", Sessions: true})

@@ -20,8 +20,10 @@ const module = "github.com/leehosanganson/factory/"
 // because a server can run jobs itself. Never the other way round.
 //
 // Three links are here only because they exist today. Do not build on them:
-//   - worker and worker/runtime -> server: the Worker reads the server's configuration types.
-//   - worker/runtime -> api: the Worker reads the types of some messages from the API handler.
+//   - worker and worker/runtime -> server: the Worker uses the server's configuration types, and its loaders of
+//     certificates and secrets.
+//   - worker/runtime -> api: the Worker uses the types of some messages from the API handler, and its functions
+//     FitTicketHistory and ValidHarnessChoice.
 //   - web -> api: the web package calls the API handler directly.
 var allowed = map[string][]string{
 	"agentmcp":           {"projectsfolder"},

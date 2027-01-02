@@ -55,7 +55,7 @@ func TestParseProfilesRejectsMalformedOrMissingInput(t *testing.T) {
 }
 
 func TestBaselineIsPinnedForEachKeyPackage(t *testing.T) {
-	for _, packagePath := range []string{"internal/jobs", "internal/api", "internal/worker", "internal/server/runtime"} {
+	for _, packagePath := range []string{"internal/jobs", "internal/api", "internal/worker", "internal/server/runtime", "internal/worker/runtime"} {
 		if baseline, ok := Baseline(packagePath); !ok || baseline.Total == 0 {
 			t.Errorf("Baseline(%q) = %+v, %t; want a non-empty baseline", packagePath, baseline, ok)
 		}
