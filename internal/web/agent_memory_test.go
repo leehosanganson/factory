@@ -75,7 +75,11 @@ func testRememberTool(t *testing.T, database sessionDatabase) {
 	project := c.project(t, owner, "Garden", "widget")
 	_, key := c.connectWith(t, member, "Release bot", "memory", project)
 	first := `{"title":"Paint it blue","text":"It is calm."}`
-	if text, failed := useTool(t, c, key, "remember", first); !failed || !strings.Contains(text, "cannot be reached now") {
+	away := "cannot be reached now"
+	if strings.HasPrefix(t.Name(), "TestPostgres") {
+		away = "has no notebook" // The database has every notebook of a server that never had a Worker.
+	}
+	if text, failed := useTool(t, c, key, "remember", first); !failed || !strings.Contains(text, away) {
 		t.Errorf("without a Worker: %s", text)
 	}
 	id, leaving := c.connectWith(t, member, "Leaving bot", "memory", project)

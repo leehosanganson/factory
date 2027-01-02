@@ -15,9 +15,9 @@ import { ResultScreen } from './notebook-review';
 import { Updated } from './updated';
 import { follow, noteNews, orderedReads } from './asset-news';
 
-// notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
-// folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see under Users.
-const notebookPrivacyWords = (service?: string) => `Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to ${service || 'the AI service listed under Users'}.`;
+// notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are in the database or the
+// projects folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see under Users.
+const notebookPrivacyWords = (service?: string) => `Pages stay on your Factory server. Work you give an agent, and the text of your notes, go to ${service || 'the AI service listed under Users'}.`;
 
 export const notebookTemplates = [
   { id: 'blank', label: 'Blank' },

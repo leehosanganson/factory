@@ -20,8 +20,9 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 
 ## PostgreSQL notebooks
 
-Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. There is no command or route to create or move a database notebook yet.
+Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. There is no command or route to move a folder notebook here yet.
 
+- **Names:** The name is a slug of the title and a random suffix, such as `garden-k3wq7z`. A clash with a folder on a Worker is unlikely, but possible. Then the database notebook wins and **Settings** > **Code** > **Projects folder** asks to rename the folder. Factory sets up no Git in a folder with such a name.
 - **File store:** Pictures and source uploads live in the Controller's [file store](server-storage.md#files). If unavailable, text still opens and saves; file operations return `503 file_unavailable`.
 - **Uploads and cleanup:** Send all chunks of one upload to the same API process (a restart requires re-uploading). Unfinished or deleted files are purged daily after 7 days (`NoteFileKeep`), except pictures referenced by any saved version.
 - **Backup order:** Back up PostgreSQL first, then the file store within 7 days.
@@ -29,6 +30,8 @@ Notes stored in PostgreSQL support live editing, saves, history, restores, pictu
 - **Agent work:** Any updated Worker able to run the chosen agent can run tickets or live delegations without a local folder copy; restricted projects require a sandboxed Worker. Agent copies stay private to the requester until added as suggestions and are dropped after completion (or within ~1 hour after a crash). If storage is unreachable when results arrive, Factory retries about once a minute (surviving restarts). Suggestions are skipped if the requester lost access or their account was removed.
 
 ## Worker folder notebooks
+
+Notebooks made before, and every notebook of a server with SQLite or memory storage. Without a Worker such a server makes no notebook (`503`).
 
 **Backup warning:** Back up the Worker's projects folder directly. A Controller backup alone does not protect folder notebooks.
 
@@ -69,7 +72,7 @@ The Controller queues folder operations in memory and Workers poll `POST /v1/wor
 | Worker sync interval | 2 s idle; 1 s while hot (30 s after a call); 50 ms for 2 s while receiving picture chunks |
 | Worker availability TTL | 60 s since last sync (`503 notebook_unavailable` otherwise; browser retries twice at 2 s and 4 s with same `Idempotency-Key`) |
 | Startup report grace | 6 s after server start before reporting a notebook missing |
-| Multi-Worker selection | Prefers Workers reporting in the last 10 s, then ready state, then lowest Worker ID; agent results apply on the Worker that produced them while connected; new notebooks prefer a Worker that already has notebooks |
+| Multi-Worker selection | Prefers Workers reporting in the last 10 s, then ready state, then lowest Worker ID; agent results apply on the Worker that produced them while connected; without PostgreSQL, new notebooks prefer a Worker that already has notebooks |
 | Request wait / op expiry | 10 s browser wait (`504 notebook_timeout`); unclaimed calls expire after 15 s |
 | Queue caps | 64 pending ops server-wide; 8 per notebook; 8 pending searches per Worker (1 handed out at a time, after normal ops); 4 picture reads (handed out last) |
 | Search limits | `GET /v1/folder/notebooks/search?q=...`: 1–200 chars, 2 s / 8 MiB per Worker, 20 results total across Workers and database (`truncated: true` if any Worker misses the deadline) |

@@ -193,8 +193,7 @@ func applyNotes(ctx context.Context, tx *sql.Tx, notebook string, keep []ReviewN
 	if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_notes WHERE notebook=$1 AND id=ANY($2) FOR UPDATE`, notebook, touched); err != nil {
 		return nil, err
 	}
-	pending, err := queryNames(ctx, tx, `SELECT substr(page,7) FROM factory_live_pages l WHERE notebook=$1 AND page LIKE 'notes/%' AND substr(page,7)=ANY($2)
- AND (rev>(state::json->>'saved_rev')::int OR EXISTS (SELECT 1 FROM factory_live_page_steps s WHERE s.notebook=l.notebook AND s.page=l.page AND s.rev>l.rev))`, notebook, touched)
+	pending, err := queryNames(ctx, tx, unsavedNotes+` AND substr(page,7)=ANY($2)`, notebook, touched)
 	if err != nil || len(pending) > 0 {
 		return pending, err
 	}

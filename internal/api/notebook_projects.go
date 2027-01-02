@@ -1077,6 +1077,10 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker v
 			return
 		}
 	}
+	if h.notes != nil {
+		h.createDatabaseNotebook(w, r, maker, title, template, input.Project)
+		return
+	}
 	args := map[string]string{"title": title, "template": template}
 	access, err := maker.access()
 	if err != nil {
@@ -1099,28 +1103,37 @@ func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker v
 	created := h.noteNotebookCreated(data)
 	if kind == "create" {
 		h.leaveOldProject(r.Context(), created, maker)
-		// The first project was limited while the Worker made this notebook. Without its own access it stays closed.
-		if access, err := maker.fresh().access(); err == nil && !access.AllOpen {
-			if _, known := access.Projects[created]; !known && created != "" {
-				if err := h.keepForMaker(r.Context(), created, maker); err != nil {
-					log.Printf("the access of a new notebook was not stored; only the admin can open it")
-				}
-			}
-		}
+		h.keepFirstLimit(r.Context(), created, maker)
 	}
 	if input.Project != nil {
-		var answer struct {
-			notebookSummary
-			Placed bool `json:"placed"`
-		}
-		_ = json.Unmarshal(data, &answer.notebookSummary)
-		answer.Placed = h.placeNotebook(r.Context(), created, *input.Project, maker.fresh())
-		writeJSON(w, http.StatusCreated, answer)
+		var notebook notebookSummary
+		_ = json.Unmarshal(data, &notebook)
+		h.answerPlaced(w, r, notebook, *input.Project, maker)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_, _ = w.Write(append(data, '\n'))
+}
+
+// keepFirstLimit gives a new notebook its maker's access when the first project was limited while it was made. Without
+// its own access it stays closed.
+func (h *Handler) keepFirstLimit(ctx context.Context, created string, maker viewer) {
+	if access, err := maker.fresh().access(); err == nil && !access.AllOpen {
+		if _, known := access.Projects[created]; !known && created != "" {
+			if err := h.keepForMaker(ctx, created, maker); err != nil {
+				log.Printf("the access of a new notebook was not stored; only the admin can open it")
+			}
+		}
+	}
+}
+
+// answerPlaced puts a new notebook in the project it was asked for and says whether it is there.
+func (h *Handler) answerPlaced(w http.ResponseWriter, r *http.Request, notebook notebookSummary, project string, maker viewer) {
+	writeJSON(w, http.StatusCreated, struct {
+		notebookSummary
+		Placed bool `json:"placed"`
+	}{notebook, h.placeNotebook(r.Context(), notebook.Name, project, maker.fresh())})
 }
 
 // keepForMaker lets only the maker of a notebook open it, besides the admin, who is never stored as a member.
@@ -1129,12 +1142,16 @@ func (h *Handler) keepForMaker(ctx context.Context, name string, maker viewer) e
 	if !ok {
 		return errProjectsUnavailable
 	}
+	_, err := store.SetProjectAccess(ctx, makersAccess(name, maker))
+	return err
+}
+
+func makersAccess(name string, maker viewer) restjobs.ProjectAccessChange {
 	change := restjobs.ProjectAccessChange{Alias: name, Limited: true, ChangedBy: maker.caller.ID}
 	if !maker.operator() {
 		change.Members = []string{maker.caller.ID}
 	}
-	_, err := store.SetProjectAccess(ctx, change)
-	return err
+	return change
 }
 
 func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath string, caller restserver.Principal) {

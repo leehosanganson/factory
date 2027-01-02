@@ -239,8 +239,8 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await expect(card('elsewhere')).toHaveText('Market stall');
     state.projects = [];
     await page.reload();
-    await expect(card('oven')).toHaveText('bakery');
-    await expect(card('elsewhere')).toHaveText('market');
+    await expect(card('oven')).toHaveText('Opening plan');
+    await expect(card('elsewhere')).toHaveText('Market stall');
   });
 
   test('cards name nothing when every request is in one folder', async ({ page }) => {
@@ -324,7 +324,7 @@ for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, ()
     await page.keyboard.press('Escape');
     const form = await newRequest(page);
     await form.locator('#draft-repository').click();
-    await expect(options(page)).toHaveText(['bakery', 'suppliers', 'recipes', 'market', 'names', site]);
+    await expect(options(page)).toHaveText(['Opening plan', 'Suppliers', 'Recipes', 'Market stall', 'Names', site]);
   });
 
   test('a long project name gives way before the folder does', async ({ page }) => {

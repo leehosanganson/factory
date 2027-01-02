@@ -15,7 +15,7 @@ const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
-const privacyWords = 'Pages are plain files on your Factory server. Work you give an agent, and the text of your notes, go to the AI service listed under Users.';
+const privacyWords = 'Pages stay on your Factory server. Work you give an agent, and the text of your notes, go to the AI service listed under Users.';
 const privacyMark = (page: Page) => page.getByRole('link', { name: privacyWords, exact: true });
 const setupTitle = { name: 'Work on your own website', exact: true };
 const choiceTitle = { name: 'Start here' };

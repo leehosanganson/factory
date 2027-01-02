@@ -4,9 +4,8 @@ Feature: Ask an agent to change words in notes that Factory keeps in its databas
 
   Background:
     Given a Factory that is ready for work
-    And the notes "Garden" in the database
     And I am signed in
-    And I can open the project "Garden"
+    And the project "Garden"
     And the note "Seeds to buy" that says "Tomatoes and basil."
 
   Scenario: Keep a change that an agent suggests

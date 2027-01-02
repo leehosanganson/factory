@@ -908,8 +908,8 @@ type folderProjectView struct {
 	Title     string `json:"title,omitempty"`
 }
 
-// folderStatus builds the view. A name another project already uses is
-// shown as needing a rename, whatever the Worker reported.
+// folderStatus builds the view. A name another project or a notebook of the database already uses is
+// shown as needing a rename, whatever the Worker reported. Factory does not touch such a folder.
 func (h *Handler) folderStatus() folderView {
 	view := folderView{Projects: []folderProjectView{}}
 	if h.folders != nil {
@@ -932,9 +932,10 @@ func (h *Handler) folderStatus() folderView {
 	}
 	view.Available = true
 	taken := h.folderTaken()
+	kept, _ := h.databaseNotebooks(context.Background())
 	for _, project := range projects {
 		state, reason := project.State, project.Reason
-		if state == string(projectsfolder.StateReady) && taken(project.Name) {
+		if namesFolder(kept, project.Name) || state == string(projectsfolder.StateReady) && taken(project.Name) {
 			state, reason = string(projectsfolder.StateRename), "Another project already uses this name. Rename this folder."
 		}
 		view.Projects = append(view.Projects, folderProjectView{Name: project.Name, Versioned: project.Versioned, State: state, Reason: reason, Kind: project.Kind, Title: project.Title})
@@ -1040,6 +1041,18 @@ func (h *Handler) queueFolderAction(w http.ResponseWriter, r *http.Request, kind
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	// Neither may put a repository where a notebook of the database has its name.
+	if kind == "new" || kind == "setup" {
+		h.projectAddMu.Lock()
+		defer h.projectAddMu.Unlock()
+		if homes, err := notebookHomes(r.Context(), h.notes, name); err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		} else if len(homes) > 0 {
+			writeError(w, http.StatusConflict, "folder_state", "Another project already uses this name.")
+			return
+		}
+	}
 	view := h.folderStatus()
 	if !view.Available {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
@@ -1062,8 +1075,6 @@ func (h *Handler) queueFolderAction(w http.ResponseWriter, r *http.Request, kind
 			return
 		}
 	} else {
-		h.projectAddMu.Lock()
-		defer h.projectAddMu.Unlock()
 		// The Worker refuses a name that is there already, and then its access must stay.
 		if projects, _ := h.knownProjects(); !slices.ContainsFunc(projects, func(project knownProject) bool { return project.alias == name }) {
 			if err := h.closeProjectName(r.Context(), name); err != nil {

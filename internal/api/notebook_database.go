@@ -19,7 +19,7 @@ import (
 )
 
 // PostgreSQL servers check locations even for existing Worker notebooks and job admission.
-// No route, setting or command creates or moves a database notebook yet.
+// New notebooks start in the database. Nothing moves an existing one there yet.
 
 const (
 	notebookNotAvailableCode    = "not_available"
@@ -47,6 +47,8 @@ var notebookReadKinds = []string{
 type routedPages struct {
 	notes  restjobs.NoteStore
 	worker notebookBackend
+	// changed tells everyone who reads the notebook that one of its notes is new or changed.
+	changed func(notebook string)
 }
 
 // keepNotebooksIn sets where the server keeps notebooks: with the Workers, and in notes when it is not nil.
@@ -54,7 +56,7 @@ func (h *Handler) keepNotebooksIn(notes restjobs.NoteStore) {
 	h.backend = workerPages{h: h}
 	if notes != nil {
 		h.notes, h.live.refuse = notes, h.refuseInDatabase
-		h.backend = routedPages{notes: notes, worker: h.backend}
+		h.backend = routedPages{notes: notes, worker: h.backend, changed: func(notebook string) { h.threadEvents.notesChanged(notebook) }}
 	}
 	h.pages = h.backend
 	h.pictures = newPictureReader(h.backend.callNotebook)
@@ -83,43 +85,105 @@ func (p routedPages) callNotebook(ctx context.Context, kind, notebook string, ar
 	case len(homes) == 0:
 		return p.worker.callNotebook(ctx, kind, notebook, args)
 	case !homes[0].Copying:
-		return databasePages{p.notes}.callNotebook(ctx, kind, notebook, args)
+		data, err := databasePages{p.notes}.callNotebook(ctx, kind, notebook, args)
+		if err == nil && slices.Contains(notebookChangingKinds, kind) {
+			p.changed(notebook)
+		}
+		return data, err
 	case slices.Contains(notebookReadKinds, kind):
 		return p.worker.callNotebook(ctx, kind, notebook, args)
 	}
 	return nil, errNotebookMoving
 }
 
-// callForNoNotebook creates a folder or searches the notebooks the caller may open.
+// newNotebookTries is how many random names a new notebook tries. One is enough unless chance repeats a name.
+const newNotebookTries = 5
+
+// createDatabaseNotebook makes a notebook without asking a Worker. Its name always has a random end: a Worker that is
+// away may have a folder this server does not know, and a name that is only numbered would one day be that folder's.
+func (h *Handler) createDatabaseNotebook(w http.ResponseWriter, r *http.Request, maker viewer, title, template string, project *string) {
+	ctx := r.Context()
+	pages, err := projectsfolder.NotebookTemplatePages(template)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	name, err := h.addDatabaseNotebook(ctx, maker, title, pages)
+	if errors.Is(err, errProjectsUnavailable) {
+		h.writeManagerError(w, err)
+		return
+	}
+	if err != nil {
+		writePageAnswer(w, nil, noteFailure(ctx, err))
+		return
+	}
+	h.keepFirstLimit(ctx, name, maker)
+	h.threadEvents.notesChanged(name)
+	notebook := notebookSummary{Name: name, Title: title}
+	if project != nil {
+		h.answerPlaced(w, r, notebook, *project, maker)
+		return
+	}
+	writeJSON(w, http.StatusCreated, notebook)
+}
+
+// addDatabaseNotebook picks a free name while no other project can be added or limited, and stores the notebook.
+func (h *Handler) addDatabaseNotebook(ctx context.Context, maker viewer, title string, pages []projectsfolder.NotebookTemplatePage) (string, error) {
+	h.projectAddMu.Lock()
+	defer h.projectAddMu.Unlock()
+	access, err := maker.fresh().access()
+	if err != nil {
+		return "", errProjectsUnavailable
+	}
+	known, _ := h.knownProjects()
+	taken := h.takenProjectAliases()
+	for _, project := range known {
+		taken[project.alias] = struct{}{}
+	}
+	err = restjobs.ErrNotebookExists
+	for range newNotebookTries {
+		name := projectsfolder.RandomNotebookName(title)
+		if _, used := taken[name]; used {
+			continue
+		}
+		timed, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+		if access.AllOpen {
+			err = h.notes.CreateNotebook(timed, name, title, pages...)
+		} else {
+			err = h.notes.CreateLimitedNotebook(timed, title, makersAccess(name, maker), pages...)
+		}
+		cancel()
+		if !errors.Is(err, restjobs.ErrNotebookExists) {
+			return name, err
+		}
+	}
+	return "", err
+}
+
+// noWorkerYet reports that no Worker was ever here, so the database has every notebook there is.
+func (h *Handler) noWorkerYet(ctx context.Context) bool {
+	sessions, ok := h.manager.(restjobs.WorkerSessionListingStore)
+	if h.notes == nil || !ok {
+		return false
+	}
+	if known, _ := h.folders.known(nil); len(known) > 0 {
+		return false
+	}
+	page, err := sessions.ListWorkerSessions(ctx, nil, "", 1)
+	return err == nil && len(page.Sessions) == 0
+}
+
+// callForNoNotebook searches the notebooks the caller may open. It asks no Worker to make one.
 func (p routedPages) callForNoNotebook(ctx context.Context, kind string, args any) (json.RawMessage, error) {
+	search, ok := args.(pageSearchArgs)
+	if kind != "search_pages" || !ok {
+		return nil, noteFailure(ctx, projectsfolder.ErrBadInput)
+	}
 	homes, err := notebookHomes(ctx, p.notes)
 	if err != nil {
 		return nil, err
 	}
-	if kind == "search_pages" {
-		search, ok := args.(pageSearchArgs)
-		if !ok {
-			return nil, noteFailure(ctx, projectsfolder.ErrBadInput)
-		}
-		return p.search(ctx, search, homes)
-	}
-	inDatabase := func(name string) bool {
-		return slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return home.Notebook == name && !home.Copying })
-	}
-	data, err := p.worker.callNotebook(ctx, kind, "", args)
-	if err != nil {
-		return nil, err
-	}
-	if kind == "create" {
-		var made struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(data, &made) == nil && inDatabase(made.Name) {
-			// The Worker chose the name of a notebook it does not know. Its new folder must not change who opens that one.
-			return nil, notebookFailure("page_exists", "A notebook with this name already exists. Choose another title.")
-		}
-	}
-	return data, nil
+	return p.search(ctx, search, homes)
 }
 
 // Only the query and optional allowlist go over the wire. The gate also supplies
@@ -711,5 +775,5 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 
 // inDatabase reports whether the route's own calls enforce the notebook's location.
 func (route notebookRoute) inDatabase() bool {
-	return (route.resultAction == "" || route.resultAction == "decide") && !route.docx
+	return route.resultAction == "" || route.resultAction == "decide"
 }

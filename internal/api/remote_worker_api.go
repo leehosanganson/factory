@@ -419,7 +419,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	workingNotes := request.ThreadSessions && r.Header.Get("Factory-Working-Notes") == "1" && h.notes != nil
+	// A Worker that takes such work but not what the agent hands in would lose its notes, tickets and proof.
+	oldNotes := request.ThreadSessions && r.Header.Get("Factory-Working-Notes") == "1" && h.notes != nil
+	workingNotes := oldNotes && r.Header.Get("Factory-Notes-Hand-In") == "1"
 	noteSources := workingNotes && r.Header.Get("Factory-Note-Sources") == "1"
 	noteResearch := workingNotes && r.Header.Get("Factory-Note-Research") == "1"
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
@@ -442,6 +444,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.updatePR = canUpdate && request.ThreadSessions
 			worker.movePR = canMoveReview
 			worker.workingNotes, worker.noteSources, worker.noteResearch = workingNotes, noteSources, noteResearch
+			worker.oldNotes = oldNotes && !workingNotes
 			worker.oldNotesImage = r.Header.Get("Factory-Working-Notes") == "0"
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
@@ -687,6 +690,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	task := claim.Job.Request.WorkerTask()
+	if claim.WorkingNotes {
+		h.saveOpenNotes(r.Context(), claim.Job.Request.Repository)
+	}
 	if s, ok := store.(workingStore); ok && claim.WorkingNotes && claim.Job.Request.Note != "" {
 		path, err := s.WorkingNote(r.Context(), claim.Attempt, claim.Job.Request.Note)
 		switch {
@@ -710,7 +716,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
-	handIn = !claim.WorkingNotes && claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	handIn = claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
 	thread := claim.ThreadID
 	if reply {
 		thread = claim.Job.Request.Reply.ThreadID
@@ -1217,7 +1223,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 			return
 		}
 		var plan restjobs.HandInPlan
-		if err := h.takeHandIn(r.Context(), records, attempt, *request.HandIn, &plan); err != nil {
+		if err := h.takeHandIn(r.Context(), records, attempt, *request.HandIn, &evidence, &plan); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}

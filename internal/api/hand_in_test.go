@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -367,6 +368,147 @@ func TestPostgresHandInCreatesDatabasePage(t *testing.T) {
 	_, text, err := test.store.ReadNote(t.Context(), "plan", "pages/Decision.md")
 	if err != nil || !strings.Contains(text, "# Decision") || !strings.Contains(answer, "[Decision](#asset/") {
 		t.Errorf("answer: %s; page %q: %v", answer, text, err)
+	}
+}
+
+// Alice's own notebook is in a project whose main notebook bob opens too. What her agent leaves stays with her: the new
+// note, the new ticket and the proof.
+func TestPostgresHandInOfAPrivateNotebook(t *testing.T) {
+	test := newHandInTest(t)
+	const secret, private = "Lavender", "garden-k3wq7z"
+	for name, title := range map[string]string{"plan": "Plan", private: "Our garden"} {
+		if err := test.store.CreateNotebook(t.Context(), name, title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		groups, err := tx.StoredProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		return errors.Join(tx.PlaceFolder(ctx, private, groups[0].ID, false), tx.ChooseMain(ctx, groups[0].ID, "plan"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: private, Limited: true, Members: []string{"alice"}, ChangedBy: "admin", KnownAliases: []string{"widget", "plan"}}); err != nil {
+		t.Fatal(err)
+	}
+	test.h.keepNotebooksIn(test.store)
+	thread, _, err := test.store.AdmitSessionThreadAs("run", "alice", restjobs.Request{Repository: private, Task: "Plant", Agent: "pi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-1","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"sandboxed":true`+handInWorker+`}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	r.Header.Set("Factory-Working-Notes", "1")
+	r.Header.Set("Factory-Notes-Hand-In", "1")
+	answer := httptest.NewRecorder()
+	test.h.ServeHTTP(answer, r)
+	var claim postgresHTTPWorkerClaim
+	if answer.Code != http.StatusOK || json.Unmarshal(answer.Body.Bytes(), &claim) != nil || !strings.Contains(answer.Body.String(), `"hand_in":true`) {
+		t.Fatalf("claim %d %s", answer.Code, answer.Body)
+	}
+	proof, _ := json.Marshal(map[string]any{"generation": claim.Attempt.Generation, "owner_token": claim.Attempt.OwnerToken, "worker_id": claim.Attempt.WorkerID, "boot_id": claim.Attempt.BootID,
+		"files": []restjobs.ProofFile{{Proof: restjobs.Proof{Name: secret + ".png"}, Data: []byte("\x89PNG\r\n\x1a\n0123456789")}}})
+	if saved := remoteRequest(test.h, "/v1/worker/attempts/"+claim.Job.ID+"/proof", string(proof), remoteTestSecret); saved.Code != http.StatusOK {
+		t.Fatalf("proof %d %s", saved.Code, saved.Body)
+	}
+	reply := test.finished(claim, note("new.md", "# "+secret+"\n\nBlue "+secret+" and [[Welcome]].\n"), ticket("order.md", "# Order "+secret))
+	if _, text, err := test.store.ReadNote(t.Context(), private, "pages/"+secret+".md"); err != nil || !strings.Contains(text, "Blue") {
+		t.Errorf("the note is not in the notebook of the run: %q %v", text, err)
+	}
+	made := test.tickets(thread.Thread.ID)
+	if len(made) != 1 || made[0].Thread.Repository != private || strings.Count(reply, "(#asset/") != 2 {
+		t.Fatalf("tickets %+v, reply %s", made, reply)
+	}
+	files, err := test.store.Proofs(t.Context(), claim.Job.ID)
+	if err != nil || len(files[claim.Job.ID]) != 1 {
+		t.Fatalf("proof %+v %v", files, err)
+	}
+	noteID := test.h.pageAssetID(private, secret+".md")
+	see := func(person, path string) (int, string) {
+		r, w := httptest.NewRequest("GET", path, nil), httptest.NewRecorder()
+		test.h.ServeAsDashboardSubmitter(w, r, restserver.Principal{ID: person, Role: "submitter"})
+		return w.Code, w.Body.String()
+	}
+	inside, shown := "/v1/folder/notebooks/"+private+"/pages", "/v1/threads/"+thread.Thread.ID+"/proof/"+files[claim.Job.ID][0].Key
+	for path, hers := range map[string]bool{
+		shown:                  true,
+		"/v1/folder/notebooks": true,
+		"/v1/folder/notebooks/search?q=" + secret:    true,
+		"/v1/folder/notebooks/plan/pages?links=true": false,
+		inside + "?links=true":                       true,
+		inside + "/" + secret + ".md":                true,
+		"/v1/project-groups":                         true,
+		"/v1/assets?project=" + private:              true,
+		"/v1/assets?project=plan":                    true,
+		"/v1/assets?links=plan":                      true,
+		"/v1/assets?ids=" + noteID:                   true,
+		"/v1/assets?linked_from=" + noteID:           true,
+		"/v1/assets/" + noteID:                       true,
+		"/v1/threads":                                true,
+		"/v1/threads/" + thread.Thread.ID:            true,
+		"/v1/threads/" + made[0].Thread.ID:           true,
+	} {
+		code, body := see("bob", path)
+		if strings.Contains(body, secret) || strings.Contains(body, private) || strings.Contains(body, "Our garden") || strings.Contains(body, "PNG") {
+			t.Errorf("bob reads %s = %d %s", path, code, body)
+		}
+		if code, body = see("alice", path); hers && code != http.StatusOK {
+			t.Errorf("alice reads %s = %d %s", path, code, body)
+		} else if strings.Contains(path, "q=") && !strings.Contains(body, private) {
+			t.Errorf("alice does not find her note: %s = %s", path, body)
+		}
+	}
+}
+
+// A folder notebook keeps its run's note too, also after a restart while no Worker has reported its folders.
+func TestPostgresHandInOfAFolderNotebook(t *testing.T) {
+	test := newHandInTest(t)
+	said := &restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
+	if in, err := test.h.workedOnNotebook(t.Context(), "garden", said); err != nil || !in {
+		t.Errorf("a run that says it was on a notebook: %t %v", in, err)
+	}
+	for folder, want := range map[string]bool{"plan": true, "widget": false} {
+		if in, err := test.h.workedOnNotebook(t.Context(), folder, &restjobs.VerificationEvidence{}); err != nil || in != want {
+			t.Errorf("%s: %t %v", folder, in, err)
+		}
+	}
+}
+
+// After a restart nobody knows yet that the folder of a reply is a private notebook. Its note waits for the Worker's
+// report instead of going to the main notebook of the project, which more people open.
+func TestPostgresHandInWaitsToKnowTheFolder(t *testing.T) {
+	test := newHandInTest(t)
+	if err := test.store.CreateNotebook(t.Context(), "shared", "Shared"); err != nil {
+		t.Fatal(err)
+	}
+	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		groups, err := tx.StoredProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		return errors.Join(tx.PlaceFolder(ctx, "shared", groups[0].ID, false), tx.ChooseMain(ctx, groups[0].ID, "shared"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	test.h.keepNotebooksIn(test.store)
+	person := test.h.backgroundViewer("alice", test.h.accessReader())
+	reply := &restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}
+	home := func(folder string) (string, error) { return test.h.noteHome(t.Context(), person, folder, reply) }
+
+	folders := test.h.folders
+	test.h.folders = &folderRegistry{configured: true}
+	if notebook, err := home("plan"); err == nil {
+		t.Errorf("the note goes to %q before a Worker has reported the folder", notebook)
+	}
+	test.h.folders = folders
+	if notebook, err := home("plan"); err != nil || notebook != "plan" {
+		t.Errorf("after the report: %q %v", notebook, err)
+	}
+	if notebook, err := home("widget"); err != nil || notebook != "shared" {
+		t.Errorf("a reply on code: %q %v", notebook, err)
 	}
 }
 

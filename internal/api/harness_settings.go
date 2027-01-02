@@ -251,6 +251,8 @@ type workerIsolation struct {
 	noteSources, noteResearch bool
 	// oldNotesImage says that only the Worker's sandbox image keeps it from working on notes in the database.
 	oldNotesImage bool
+	// oldNotes says that the Worker can work on such notes, but leaves behind what the agent hands in.
+	oldNotes bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -934,13 +936,13 @@ func (h *Handler) placeWait(job, agent, project string, read func() (restjobs.Sn
 		}
 		h.harness.mu.Lock()
 		defer h.harness.mu.Unlock()
-		paused, image, oldSources, noResearch := false, false, false, false
+		paused, image, old, oldSources, noResearch := false, false, false, false, false
 		for id, w := range h.harness.isolation {
 			if !h.workerThereLocked(id) || w.offer == nil || limited && !w.sandboxed || len(w.offer.agents) == 0 || agent != "" && !slices.Contains(w.offer.agents, agent) {
 				continue
 			}
 			if !w.workingNotes {
-				image = image || w.oldNotesImage
+				image, old = image || w.oldNotesImage, old || w.oldNotes
 				continue
 			}
 			if sources && !w.noteSources {
@@ -964,6 +966,9 @@ func (h *Handler) placeWait(job, agent, project string, read func() (restjobs.Sn
 		}
 		if noResearch {
 			return "Waiting for a helper that can search the web."
+		}
+		if old {
+			return "Update Factory's helper to work on these notes."
 		}
 		if image {
 			return "Update the sandbox image for Factory's helper to work on these notes."

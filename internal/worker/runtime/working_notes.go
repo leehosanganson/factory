@@ -299,7 +299,8 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 
 func (result *workingResult) comparePages(before, after map[string]workingPage, changed map[string]restjobs.ChangedFile, claims map[string]int) (*workingResult, error) {
 	// Match all moves first, including cycles, then edits to the same file.
-	// A new path without a matching file identity is never guessed from the text.
+	// A new path without a matching file identity is never guessed from the text. A path that stayed is the same note:
+	// many tools save by writing another file over it.
 	for path, page := range after {
 		for old, original := range before {
 			if old == path || page.old != old {
@@ -318,7 +319,7 @@ func (result *workingResult) comparePages(before, after map[string]workingPage, 
 	}
 	for path, original := range before {
 		page, ok := after[path]
-		ok = ok && page.old == path
+		ok = ok && (page.old == path || page.old == "" && claims[path] == 0)
 		change := restjobs.ProposedNote{Operation: "remove", ID: original.id}
 		if !ok {
 			// Still linked somewhere (for example in a subfolder) is not a removal.

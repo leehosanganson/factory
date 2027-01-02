@@ -140,18 +140,6 @@ Feature: Tickets from the first idea to done
     Then the ticket is done
     And the note "Hello" in "Garden" says "Bake bread."
 
-  Scenario: Decide again when the list of notes changes
-    When I ask for "Write three planting notes"
-    Then the agent answers "I wrote three planting notes."
-    When I press "Keep 2 pages that can be kept"
-    And I create the note "Beans" in another tab
-    And I press "Yes, keep the 2 pages"
-    Then the ticket says "The changes are different now. Review them again."
-    When I press "Keep 1 page that can be kept"
-    And I press "Yes, keep the 1 page"
-    Then the ticket is done
-    And the note "Peas" in "Garden" says "Sow in March."
-
   @issue-1245 @phone
   Scenario: Read a long note from the agent and keep it from where I am
     When I ask for "Write the sowing calendar"

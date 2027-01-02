@@ -141,7 +141,7 @@ const existsMessage = (file: string) => `You already have a file called ${file}.
 // serveUploads answers the notebook routes for a Worker that takes added files. Each piece is kept, a file
 // whose last piece arrives joins the list, and a name already in the list is refused as the Worker does.
 // hold, when given, keeps the answer to the second piece of that file until it is released.
-function serveUploads(listed: { file: string; size: number }[], hold?: { file: string; released: Promise<void> }) {
+function serveUploads(listed: { file: string; size: number }[], hold?: { file: string; released: Promise<void> }, folder = folderPath) {
   const received = new Map<string, Buffer>();
   const aborted: string[] = [];
   const handler = async (route: Route) => {
@@ -162,7 +162,7 @@ function serveUploads(listed: { file: string; size: number }[], hold?: { file: s
       if (body.done) listed.push({ file, size: next.length });
       return route.fulfill({ json: { file, size: next.length, done: body.done === true } });
     }
-    if (path === '/thesis/sources') return route.fulfill({ json: { sources: [...listed].sort((a, b) => a.file.localeCompare(b.file)), skipped: [], truncated: false, folder: folderPath, uploads: true } });
+    if (path === '/thesis/sources') return route.fulfill({ json: { sources: [...listed].sort((a, b) => a.file.localeCompare(b.file)), skipped: [], truncated: false, folder, uploads: true } });
     return serveFolder({ sources: listed, skipped: [] })(route);
   };
   return { handler, received, aborted };
@@ -236,6 +236,14 @@ test('Add files says plainly why a file of the wrong type or with a name already
   await expect.poll(() => uploads.aborted.length).toBe(1);
   await expect(picker.getByRole('checkbox')).toHaveCount(1);
   await checkScreen(page, 'source-add-errors', { dark: true, dir: shotDir });
+});
+
+test('notes in the database have no folder to put files in', async ({ page }) => {
+  const uploads = serveUploads([{ file: 'Survey.pdf', size: 10 }], undefined, '');
+  const picker = await openHandOffWith(page, uploads.handler);
+  await expect(picker.getByText('Survey.pdf')).toBeVisible();
+  await expect(picker.getByText('Add files')).toBeVisible();
+  await expect(picker.getByText('Where are these files kept?')).toHaveCount(0);
 });
 
 test('Add files is not offered when the Worker does not take added files', async ({ page }) => {

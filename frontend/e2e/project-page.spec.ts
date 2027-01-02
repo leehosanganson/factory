@@ -311,7 +311,7 @@ for (const from of ['the Board', 'another project']) test('project plus keeps th
     await page.getByRole('button', { name: /^Move to/ }).click();
     await expect(task).toHaveValue('Keep my words');
   }
-  await expect(page.locator('#draft-repository-value')).toContainText('bakery');
+  await expect(page.locator('#draft-repository-value')).toContainText('Bakery');
 });
 
 test('jump to the work, move between notes and open the next dated ticket', async ({ page }) => {
@@ -465,7 +465,7 @@ test('empty goal and project preset in New ticket', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Plan, No tickets yet/ })).toBeVisible();
   await page.getByRole('button', { name: 'Add to project' }).click();
   await page.locator('.project-page').getByRole('button', { name: 'New ticket' }).click();
-  await expect(page.locator('#draft-repository-value')).toContainText('bakery');
+  await expect(page.locator('#draft-repository-value')).toContainText('Bakery');
 });
 
 test('leaving drops queued and running previews and frees the next notebook', async ({ page }) => {

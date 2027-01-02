@@ -29,9 +29,11 @@ fi
 if asked 'Check the work read-only' && asked 'names bread'; then
   line=$(printf '%s' "$prompt" | awk -F: '/: "The (note|recipe) names bread"$/ {print $1;exit}')
   answer=needs_changes; passed=false; proof='Bread missing'
+  # For notes that Factory keeps, the prompt names the folder with the change.
+  change=$(printf '%s' "$prompt" | sed -n 's|.*Check the change in \\(.*\\)/: before/.*|\\1/after/|p')
   if asked 'The check asked for changes. What should we do next?' && asked 'Use the second option' && [ ! -f recipe.md ]; then
     answer=good; passed=true; proof='Checked the second option in a clean copy'
-  elif [ -d pages ] && grep -q Bread pages/recipe.md && asked 'I wrote the recipe'; then
+  elif [ -d pages ] && grep -q Bread "\${change}pages/recipe.md" && asked 'I wrote the recipe'; then
     answer=good; passed=true; proof='Bread in the proposed note'
     printf 'Checker edit' > pages/recipe.md
   elif grep -q 'Rye bread' recipe.md && asked 'I wrote the recipe'; then
@@ -425,7 +427,7 @@ export class Factory {
 
   async workerCall(path: string, body: object, key = this.workerKey) {
     const response = await fetch(this.controller + '/v1/worker/' + path, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Factory-Ticket-Tasks': '1', 'Factory-Working-Notes': '1', 'Factory-No-Publish': '1' }, body: JSON.stringify(body),
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Factory-Ticket-Tasks': '1', 'Factory-Working-Notes': '1', 'Factory-Notes-Hand-In': '1', 'Factory-No-Publish': '1' }, body: JSON.stringify(body),
     });
     if (!response.ok || response.status === 204 && path === 'claims' && key === this.workerKey) throw new Error(path + ': ' + response.status);
     return response;
@@ -484,6 +486,11 @@ export class Factory {
     git('init', '-q', '-b', 'main');
     git('commit', '-q', '--allow-empty', '-m', 'Start');
     return path;
+  }
+
+  // Notes in a folder on that computer, which is where they all were before the database kept them.
+  addNotesFolder(title: string) {
+    execFileSync('go', ['run', './frontend/journeys/testdata/folder.go', this.folder('projects'), title.toLowerCase(), title], { cwd: resolve(import.meta.dirname, '../..') });
   }
 
   // A folder of code that its owner keeps in the projects folder of the computer.
@@ -578,11 +585,6 @@ export class Factory {
   // Expire the one active lease instead of waiting a minute.
   interruptRun() {
     this.sql("UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()");
-  }
-
-  // People cannot start notes in the database on a screen yet.
-  addDatabaseNotes(title: string) {
-    this.sql(`INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES('${title.toLowerCase()}','${title}','database','ready',1)`);
   }
 
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }

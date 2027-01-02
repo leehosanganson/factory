@@ -78,6 +78,10 @@ func TestNotebookCallReportsWorkerFailuresInPlainWords(t *testing.T) {
 func TestNotebookCallNeedsAWorkerThatSyncedRecently(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 	handler := notebookTestHandler(t, &clock)
+	// Without PostgreSQL a Worker also makes the notebook, so the person hears why there is none.
+	if response := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks", `{"title":"Garden"}`); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), notebookUnavailable) {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
 	if response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/pages", ""); response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "notebook_unavailable") {
 		t.Fatalf("no Worker: status=%d body=%s", response.Code, response.Body.String())
 	}

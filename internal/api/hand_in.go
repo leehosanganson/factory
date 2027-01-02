@@ -87,7 +87,7 @@ func validHandIn(handIn restjobs.HandIn) bool {
 }
 
 // takeHandIn makes the notes and tickets and leaves assignments for the finish transaction.
-func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt restjobs.AttemptHandle, handIn restjobs.HandIn, plan *restjobs.HandInPlan) error {
+func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt restjobs.AttemptHandle, handIn restjobs.HandIn, evidence *restjobs.VerificationEvidence, plan *restjobs.HandInPlan) error {
 	ctx, cancel := context.WithTimeout(ctx, handInRequestTime)
 	defer cancel()
 	files := handIn.Files
@@ -110,13 +110,12 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 		}
 		// All assignments stay in this folder. Its location may have changed since the claim.
 		if run.noPublish {
-			err := h.refuseInDatabase(ctx, run.folder)
-			if err != nil && !errors.Is(err, errNotebookNotAvailable) {
+			if plan.Notebook, err = h.workedOnNotebook(ctx, run.folder, evidence); err != nil {
 				return errHandInWaits
 			}
-			plan.Notebook = err != nil || h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: run.folder}})
 		}
 		run.person.locations = ctx
+		run.evidence = evidence
 		run.records, run.attempt, run.plan, run.late = records, attempt, plan, state.Age >= handInPatience
 		refused := handInLimits(files, h.config.MaxTaskBytes)
 		for i, file := range files {
@@ -198,6 +197,7 @@ type handInRun struct {
 	h                   *Handler
 	records             handInStore
 	plan                *restjobs.HandInPlan
+	evidence            *restjobs.VerificationEvidence
 	attempt             restjobs.AttemptHandle
 	job                 string
 	thread, goal, agent string
@@ -248,6 +248,34 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 	}
 	_, enabled := h.enabledPerson(id)
 	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, noPublish: job.Request.NoPublish, reply: job.Request.Reply != nil, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
+}
+
+// workedOnNotebook says whether the folder of a run is a notebook, also when no Worker has reported its folders lately.
+func (h *Handler) workedOnNotebook(ctx context.Context, folder string, evidence *restjobs.VerificationEvidence) (bool, error) {
+	if err := h.refuseInDatabase(ctx, folder); errors.Is(err, errNotebookNotAvailable) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	return h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: folder}, Verification: evidence}), nil
+}
+
+// noteHome is the notebook that takes the note of a run on folder. A run on a notebook keeps its note there, because the
+// main notebook of the project may be open to more people. So while nobody knows what the folder is, as after a restart
+// and before the Workers have reported, there is no answer: a reply does not say itself what it worked on.
+func (h *Handler) noteHome(ctx context.Context, person viewer, folder string, evidence *restjobs.VerificationEvidence) (string, error) {
+	if worked, err := h.workedOnNotebook(ctx, folder, evidence); err != nil || worked {
+		return folder, err
+	}
+	projects, _ := h.knownProjects()
+	at := slices.IndexFunc(projects, func(project knownProject) bool { return project.alias == folder })
+	if at < 0 {
+		return "", errProjectsUnavailable
+	}
+	if projects[at].notebook {
+		return folder, nil
+	}
+	return person.noteNotebook(ctx, folder)
 }
 
 // agentCreditName is an agent's label without the marks that the credit of a ticket and of a note cannot hold.
@@ -310,7 +338,7 @@ func (r *handInRun) ticket(ctx context.Context, position int, title, body string
 }
 
 func (r *handInRun) note(ctx context.Context, position int, head, title, body string) (string, error) {
-	notebook, err := r.person.noteNotebook(ctx, r.folder)
+	notebook, err := r.h.noteHome(ctx, r.person, r.folder, r.evidence)
 	if err != nil {
 		return "", err
 	}

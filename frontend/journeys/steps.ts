@@ -6,6 +6,7 @@ Given('a new Factory with a computer that is signed in to Claude Code', ({ facto
 Given('a new Factory with a computer that is not signed in', ({ factory }) => factory.startWorker());
 Given('a new Factory with a computer whose login has expired', ({ factory }) => factory.startWorker('expired-login'));
 Given('a computer with the code folder {string}', ({ factory }, name: string) => factory.addCodeFolder(name));
+Given('a computer with the notes folder {string}', ({ factory }, title: string) => factory.addNotesFolder(title));
 Given('a computer with two agent setups', async ({ factory, request }) => {
   factory.startWorker('good-login', true);
   await activateAgent(request, factory.url);

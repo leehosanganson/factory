@@ -96,8 +96,8 @@ var rawReadsAllowed = map[string]string{
 	"agent_access.go agentPage": "a connected agent's change to a page, after the check in serveNotebook",
 	"hand_in.go handInRun":      "a Worker finishes a run",
 	"hand_in.go ticket":         "a new ticket, after the check in make",
-	"hand_in.go newAgentPage":   "a new page, after the check in serveNotebook or noteNotebook",
-	"hand_in.go wroteOwnPage":   "whether a repeated finish made its page before, after noteNotebook",
+	"hand_in.go newAgentPage":   "a new page, after the check in serveNotebook or noteNotebook, or in the notebook of the run itself",
+	"hand_in.go wroteOwnPage":   "whether a repeated finish made its page before, in the notebook that note() chose",
 
 	// Each limits the answer to the person in another way.
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",

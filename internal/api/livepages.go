@@ -346,6 +346,21 @@ func (l *livePages) refreshNotebook(ctx context.Context, pages notebookPages, no
 	}
 }
 
+// saveOpenNotes stores what people typed in the open notes of a notebook in the database, before an agent gets its copy:
+// their screen already calls those words saved. After a restart nobody may have opened such a note again. A note that cannot
+// be saved now is handed out as it was stored last.
+func (h *Handler) saveOpenNotes(ctx context.Context, notebook string) {
+	ctx, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+	defer cancel()
+	unsaved, _ := h.notes.UnsavedNotes(ctx, notebook)
+	for _, id := range unsaved {
+		if live, err := h.live.ensure(ctx, h.pages, notebook, liveNotePrefix+id); err == nil {
+			_, _ = h.checkpointLive(ctx, live, false)
+			h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })
+		}
+	}
+}
+
 // readLivePage reads the page text and its hash through the page store.
 func readLivePage(ctx context.Context, pages notebookPages, notebook, pagePath string) (string, string, error) {
 	data, err := pages.Read(ctx, notebook, pagePath)

@@ -489,6 +489,9 @@
   /* The face says who, so the words fit beside it; screen readers still hear the name. */
   .live-agent-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .live-agents li .live-instruct.is-reply { flex-basis: 100%; margin-left: 0; }
+  /* Where the hint does not fit beside the agent's name, the words go below it. */
+  .live-instruct.is-reply .live-instruct-row { flex-wrap: wrap; }
+  .live-instruct.is-reply textarea { flex-basis: 10em; }
   .live-instruct-agents li { padding: var(--space-3) var(--space-2); }
 }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }

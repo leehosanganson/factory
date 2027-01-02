@@ -41,13 +41,7 @@ func newNoteServer(t *testing.T) *noteServer {
 	s.check(store.CreateNotebook(t.Context(), "plan", "Plan"))
 	s.report("plan", "garden")
 	s.worker = &leakWorker{pages: map[string]string{"plan": "# Old folder\n", "garden": "# Garden\n"}}
-	t.Cleanup(serveNotebookWorker(s.handler, func(op notebookOpDeliver) (any, bool) {
-		answer, ok := s.worker.answer(op)
-		if op.Kind == "create" {
-			answer = map[string]string{"name": "plan", "title": "Another plan"}
-		}
-		return answer, ok
-	}))
+	t.Cleanup(serveNotebookWorker(s.handler, s.worker.answer))
 	return s
 }
 
@@ -319,7 +313,7 @@ func TestPostgresASaveFollowsARenamedNote(t *testing.T) {
 func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("start", ""))
-	served := []string{"", "working", "{name}/pictures", "{name}/pictures/{file}", "{name}/sources", "{name}/download", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore", "{name}/delegations", "{name}/delegations/{delegation}", "{name}/delegations/{delegation}/cancel"}
+	served := []string{"", "working", "{name}/download/{docx}", "{name}/pictures", "{name}/pictures/{file}", "{name}/sources", "{name}/download", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore", "{name}/delegations", "{name}/delegations/{delegation}", "{name}/delegations/{delegation}/cancel"}
 	fill := strings.NewReplacer("{name}", "plan", "{file}", "a.md", "{docx}", "a.docx", "{version}", noteVersionID(1), "{suggestion}", "s-1", "{decision}", "keep",
 		"{comment}", "pc-1", "{message}", "m-1", "{delegation}", "d-1", "{result}", unknownID, "{action}", "keep")
 	for _, spec := range notebookRoutes {
@@ -402,6 +396,7 @@ func workingClaim(h *Handler, id, worker, boot string, able ...string) *httptest
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 	req.Header.Set("Factory-Working-Notes", "1")
+	req.Header.Set("Factory-Notes-Hand-In", "1")
 	for _, header := range able {
 		req.Header.Set(header, "1")
 	}
@@ -459,6 +454,39 @@ func TestPostgresWorkingClaims(t *testing.T) {
 	}
 }
 
+// The Worker released before new notebooks moved here works on these notes, but leaves the agent's new notes, tickets and
+// proof behind. It gets no such work while the server is newer than it is.
+func TestPostgresAWorkerWithoutTheHandInGetsNoNotes(t *testing.T) {
+	s := newNoteServer(t)
+	s.report("garden")
+	if created := principalRequest(s.handler, "POST", "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin")); created.Code >= 300 {
+		t.Fatalf("create %d %s", created.Code, created.Body)
+	}
+	claim := func(id string, more ...string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"claim_id":%q,"worker_id":"east","boot_id":"boot","repositories":["widget"],"thread_sessions":true,"reply_jobs":true,"project_replies":true,"hand_in":true,"execution_ready":true}`, id)
+		r := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+		r.Header.Set("Factory-Criteria", "2")
+		r.Header.Set("Factory-Continue-PR", "2")
+		for _, header := range append(more, "Agent-Sessions", "No-Publish", "Agent-Prompt", "Return-Files", "Ticket-Steps", "Delivery", "Move-PR", "Fresh-Copy", "Ticket-Start", "Ticket-Files", "Steps", "Secret-Check", "Database-Notes", "Working-Notes", "Note-Sources", "Note-Research") {
+			r.Header.Set("Factory-"+header, "1")
+		}
+		w := httptest.NewRecorder()
+		s.handler.ServeHTTP(w, r)
+		return w
+	}
+	if got := claim("old"); got.Code != http.StatusNoContent {
+		t.Fatalf("the Worker of before got %d %s", got.Code, got.Body)
+	}
+	if wait := s.handler.placeWait("", "", "plan", nil); wait != "Update Factory's helper to work on these notes." {
+		t.Errorf("waits for %q", wait)
+	}
+	if got := claim("new", "Notes-Hand-In"); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"hand_in":true`) {
+		t.Errorf("the updated Worker got %d %s", got.Code, got.Body)
+	}
+}
+
 func TestPostgresWorkingPinnedAgent(t *testing.T) {
 	s := newNoteServer(t)
 	h := s.handler
@@ -481,6 +509,7 @@ func TestPostgresWorkingPinnedAgent(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Factory-Agent-Sessions", "1")
 		req.Header.Set("Factory-Working-Notes", capability)
+		req.Header.Set("Factory-Notes-Hand-In", capability)
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
 		return res.Code
@@ -726,13 +755,65 @@ func TestPostgresSearchBothHomes(t *testing.T) {
 	}
 }
 
-// A Worker names a new notebook after its title. It does not know the names of the database.
-func TestPostgresANewFolderCannotTakeADatabaseName(t *testing.T) {
+// The whole way of a new notebook with its Worker gone: made, written, found and read again after a restart.
+func TestPostgresANewNotebookWithoutAWorker(t *testing.T) {
 	s := newNoteServer(t)
-	s.want(409, "page_exists", "POST", "/v1/folder/notebooks", `{"title":"Plan"}`)
-	if body := s.want(200, "", "GET", "/v1/folder/notebooks", ""); !strings.Contains(body, `"title":"Plan"`) || strings.Contains(body, "Another plan") {
+	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
+	made := func() string {
+		var notebook notebookSummary
+		s.check(json.Unmarshal([]byte(s.want(201, "", "POST", "/v1/folder/notebooks", `{"title":"Plan"}`)), &notebook))
+		return notebook.Name
+	}
+	names := make(chan string, 2)
+	for range 2 {
+		go func() { names <- made() }()
+	}
+	name, other := <-names, <-names
+	if name == other || name == "plan" || other == "plan" {
+		t.Fatalf("names = %q %q", name, other)
+	}
+	page := "/v1/folder/notebooks/" + name + "/pages/Seeds.md"
+	s.want(200, "", "PUT", page, saveBody("# Seeds\n\nTomatoes and basil.\n", ""))
+	s.want(200, "", "GET", page+"/live", "")
+	if found := s.search("basil"); len(found.Results) != 1 || found.Results[0].Notebook != name || found.Truncated {
+		t.Errorf("found %+v", found)
+	}
+	s.want(200, "", "GET", "/v1/folder/notebooks/"+name+"/download/Seeds.docx", "")
+	s.want(200, "", "GET", "/v1/folder/notebooks/"+name+"/download", "")
+	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
+	if body := s.want(200, "", "GET", page, ""); !strings.Contains(body, "Tomatoes and basil.") {
+		t.Errorf("after a restart: %s", body)
+	}
+	if body := s.want(200, "", "GET", "/v1/folder/notebooks", ""); !strings.Contains(body, name) || !strings.Contains(body, other) {
 		t.Errorf("notebooks = %s", body)
 	}
+	s.noWorker()
+}
+
+// The database fails in the middle of a new notebook. Nobody, also no admin, then sees a project that is not there.
+func TestPostgresAFailedNotebookLeavesNothing(t *testing.T) {
+	store, db := openLeakDatabaseWithSQL(t)
+	w := newLeakWorldWithStore(t, store)
+	w.handler.keepNotebooksIn(store.(restjobs.NoteStore))
+	w.limit("alice")
+	before, err := store.ProjectAccess(t.Context())
+	w.check(err)
+	projects := w.must(adminAsks, "GET", "/v1/project-groups", "").Body.String()
+	_, err = db.Exec(`ALTER TABLE factory_notebook_homes ADD CONSTRAINT full_disk CHECK (false) NOT VALID`)
+	w.check(err)
+	for _, caller := range []leakCaller{bobAsks, adminAsks} {
+		if answer := w.ask(caller, "POST", "/v1/folder/notebooks", `{"title":"No"}`); answer.Code < 500 {
+			t.Errorf("%s: %d %s", caller, answer.Code, answer.Body)
+		}
+	}
+	after, err := store.ProjectAccess(t.Context())
+	w.check(err)
+	if len(after.Projects) != len(before.Projects) || w.must(adminAsks, "GET", "/v1/project-groups", "").Body.String() != projects {
+		t.Errorf("access = %+v\nwas %+v", after.Projects, before.Projects)
+	}
+	_, err = db.Exec(`ALTER TABLE factory_notebook_homes DROP CONSTRAINT full_disk`)
+	w.check(err)
+	w.opensOnlyFor(w.made(bobAsks, "Yes"), "bob", "admin")
 }
 
 func TestPostgresRemindersIncludeDatabaseNotebooks(t *testing.T) {
@@ -864,6 +945,8 @@ func TestPostgresLimitedNotebooksOfTheDatabase(t *testing.T) {
 	if calls := w.worker.asked(limitedNotebook); len(calls) > 0 {
 		t.Errorf("the Worker was asked %q", calls)
 	}
+	// A new notebook is its maker's own as soon as one project is limited.
+	w.opensOnlyFor(w.made(bobAsks, "Own"), "bob", "admin")
 	for _, caller := range []leakCaller{{"alice", true}, {"admin", true}} {
 		if body := w.must(caller, "GET", "/v1/folder/notebooks/"+limitedNotebook+"/pages/"+leakMarker+".md", "").Body.String(); !strings.Contains(body, "See ["+leakMarker) {
 			t.Errorf("%s reads %s", caller, body)
@@ -893,4 +976,66 @@ func TestPostgresNewRepositoryAvoidsNotebookNames(t *testing.T) {
 	if _, err := s.handler.namesForNewProject(t.Context()); err == nil {
 		t.Fatal("names were given out without knowing the notebooks")
 	}
+}
+
+func TestPostgresDatabaseNotesSayWhenTheyChange(t *testing.T) {
+	s := newNoteServer(t)
+	_, sub := s.handler.threadEvents.subscribe(s.store)
+	news := func(what string, want ...string) {
+		t.Helper()
+		if got := sub.takeNotes(func(string) bool { return true }); !slices.Equal(got, want) {
+			t.Errorf("%s told of %q, want %q", what, got, want)
+		}
+	}
+	made := s.want(200, "", "PUT", planPage, `{"content":"one","base_hash":""}`)
+	news("a new note", "plan")
+	var saved struct{ Page struct{ Hash string } }
+	s.check(json.Unmarshal([]byte(made), &saved))
+	s.want(200, "", "GET", planPage, "")
+	news("a read")
+	s.want(200, "", "PUT", planPage, `{"content":"two","base_hash":"`+saved.Page.Hash+`"}`)
+	news("a save", "plan")
+	s.want(409, "page_changed", "PUT", planPage, `{"content":"three","base_hash":"`+saved.Page.Hash+`"}`)
+	news("a refused save")
+}
+
+// While the Workers are away, a note must not go to another notebook of the project, nor be refused for good.
+func TestPostgresNoteHomeWhileAWorkerIsAway(t *testing.T) {
+	s := newNoteServer(t)
+	s.handler.manager = s.store
+	person := s.handler.viewerOf(restserver.Principal{ID: "admin", Role: "operator"})
+	project := func(name, main string, folders ...string) {
+		t.Helper()
+		s.check(s.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+			id, err := tx.Create(ctx, name, "")
+			for _, folder := range folders {
+				err = errors.Join(err, tx.PlaceFolder(ctx, folder, id, folder == main))
+			}
+			return err
+		}))
+	}
+	project("Away", "garden", "garden")
+	project("Main away", "shed", "plan", "shed")
+	s.check(s.store.CreateNotebook(t.Context(), "older", "Older"))
+	s.check(s.store.CreateNotebook(t.Context(), "alone", "Alone"))
+	project("Code first", "code", "code", "older", "newer")
+	project("Only code away", "code-two", "code-two", "alone")
+	s.report("garden", "shed", "newer")
+	s.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", Projects: []FolderProject{
+		{Name: "code", State: "ready", Versioned: true}, {Name: "code-two", State: "ready", Versioned: true},
+	}})
+	home := func(folder, want string, unknown bool) {
+		t.Helper()
+		got, err := person.noteNotebook(t.Context(), folder)
+		if got != want || errors.Is(err, errProjectsUnavailable) != unknown {
+			t.Errorf("%s: %q, %v", folder, got, err)
+		}
+	}
+	home("garden", "garden", false)
+	home("plan", "shed", false)
+	s.handler.folders.now = func() time.Time { return time.Now().Add(2 * folderReportTTL) }
+	home("garden", "", true)
+	home("plan", "", true)
+	home("older", "", true)
+	home("alone", "alone", false)
 }

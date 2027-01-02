@@ -263,7 +263,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
           ))}
         </ul>
       )}
-      {listing?.uploads && (
+      {listing?.uploads && listing.folder && (
         <details className="hand-source-where">
           <summary>Where are these files kept?</summary>
           <p className="muted">{where}</p>

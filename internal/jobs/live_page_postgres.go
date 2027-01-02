@@ -106,6 +106,17 @@ const pagesAtMove = ` FROM factory_notebook_homes h JOIN factory_notes n ON n.no
  JOIN LATERAL (SELECT path,kind FROM factory_note_versions WHERE note_id=n.id AND created_us<=h.changed_us ORDER BY version DESC LIMIT 1) v ON v.kind<>'remove'
  WHERE h.notebook=$1 AND h.home='database' AND n.deleted_us IS NULL`
 
+// unsavedNotes finds the notes whose journal holds more than the saved note, also when no server has them open.
+const unsavedNotes = `SELECT substr(page,7) FROM factory_live_pages l WHERE notebook=$1 AND page LIKE 'notes/%'
+ AND (rev>(state::json->>'saved_rev')::int OR EXISTS (SELECT 1 FROM factory_live_page_steps s WHERE s.notebook=l.notebook AND s.page=l.page AND s.rev>l.rev))`
+
+func (s *PostgresStore) UnsavedNotes(ctx context.Context, notebook string) ([]string, error) {
+	if err := s.checkLiveOpen(); err != nil {
+		return nil, err
+	}
+	return queryNames(ctx, s.db, unsavedNotes, notebook)
+}
+
 func (s *PostgresStore) MovedNote(ctx context.Context, notebook, page string) (string, error) {
 	if err := s.checkLiveOpen(); err != nil {
 		return "", err

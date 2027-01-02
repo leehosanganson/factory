@@ -236,5 +236,8 @@ func TestNoteSourcesOffer(t *testing.T) {
 		if got.Get("Factory-Note-Sources") != test.documents || got.Get("Factory-Note-Research") != test.search {
 			t.Errorf("%s: %q, %q", test.name, got.Get("Factory-Note-Sources"), got.Get("Factory-Note-Research"))
 		}
+		if got.Get("Factory-Notes-Hand-In") != test.documents {
+			t.Errorf("%s: hand-in %q", test.name, got.Get("Factory-Notes-Hand-In"))
+		}
 	}
 }

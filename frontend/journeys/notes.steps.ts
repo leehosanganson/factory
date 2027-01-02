@@ -55,7 +55,6 @@ When('I create the note {string} in another tab', async ({ page, factory }, titl
   await writeNote(tab, title);
   await tab.close();
 });
-Given('the notes {string} in the database', ({ factory }, title: string) => factory.addDatabaseNotes(title));
 When('I write the note {string}', ({ page }, title: string) => writeNote(page, title));
 Given('the note {string} that says {string}', async ({ page }, title: string, words: string) => {
   await writeNote(page, title);
@@ -101,6 +100,33 @@ Then('{string} is linked from {string}', async ({ page }, title: string, from: s
   await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(from) })).toBeVisible();
 });
 
+// A scenario has a Worker only when one of its steps starts it, so this step checks that none of them did.
+Given('no computer is connected', async ({ page, factory }) => {
+  const workers = await page.request.get(factory.url + '/ui/api/v1/harness');
+  expect((await workers.json()).worker_online).toBe(false);
+});
+When('I start the notes {string}', async ({ page }, title: string) => {
+  await page.getByRole('button', { name: 'Add an asset', exact: true }).click();
+  await page.getByRole('button', { name: 'Start notes', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Start notes', exact: true });
+  await form.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
+  await page.keyboard.press('Enter');
+  await page.getByRole('main').getByRole('link', { name: 'Welcome', exact: true }).click();
+  await expect(pageText(page)).toBeVisible();
+});
+When('I load the page again', async ({ page }) => {
+  await wordsSaved(page);
+  await page.reload();
+  await expect(pageText(page)).toBeVisible();
+});
+Then('the note is in {string}', ({ page }, name: string) => expect(page.getByRole('main').getByRole('link', { name: 'Back to pages', exact: true })).toHaveText(name));
+Then('{string} is in the list of projects', async ({ page }, name: string) => {
+  const list = page.getByRole('navigation').getByRole('link', { name, exact: true });
+  if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(list.first()).toBeVisible();
+  if (page.viewportSize()!.width < 600) await page.keyboard.press('Escape');
+});
+
 When('I leave the note', ({ page }) => openPage(page, 'Board'));
 When('I change the note {string} to {string}', async ({ page }, title: string, words: string) => {
   await closeTicket(page);
@@ -115,7 +141,12 @@ const versions = (page: Page) => page.getByRole('list', { name: 'Versions' }).ge
 const historyHas = async (page: Page, title: string, count: number) => {
   await openPage(page, 'Board');
   await openNote(page, 'Garden', title);
-  await page.getByRole('link', { name: 'History', exact: true }).click();
+  const history = page.getByRole('link', { name: 'History', exact: true });
+  const options = page.getByRole('button', { name: 'Page options', exact: true });
+  await expect(history.or(options).first()).toBeVisible();
+  // A phone keeps it behind the options of the page.
+  if (!await history.isVisible()) await options.click();
+  await history.click();
   await expect(versions(page)).toHaveCount(count);
 };
 Then('the history of {string} has {int} versions', ({ page }, title: string, count: number) => historyHas(page, title, count));

@@ -227,6 +227,8 @@ const mcp = (request: APIRequestContext, method: string, params: object) => requ
 const callTool = (request: APIRequestContext, name: string, input: object) => mcp(request, 'tools/call', { name, arguments: input });
 const writeTicket = (request: APIRequestContext, folder: string, text: string) => callTool(request, 'create_ticket', { folder, text });
 const askFactory = async (request: APIRequestContext, name: string, input: object): Promise<{ isError?: boolean; content: { text: string }[] }> => (await (await callTool(request, name, input)).json()).result;
+const mainFolder = async (request: APIRequestContext, project: string): Promise<string> =>
+  JSON.parse((await askFactory(request, 'list_projects', {})).content[0].text).projects.find(({ name }: { name: string }) => name === project).main_folder;
 
 async function prepareOwn(page: Page, url: string, name: string, choices: [field: string, option: string][]) {
   await page.goto(`${url}/ui#users`);
@@ -299,7 +301,7 @@ Then('my agent cannot clear the reviewer on {string}', async ({ page, request },
   expect(answer.content[0].text).toContain('This ticket changed. Read it again.');
 });
 When('my agent writes the ticket {string} in {string}', async ({ request }, title: string, project: string) => {
-  const answer = await writeTicket(request, project.toLowerCase(), title);
+  const answer = await writeTicket(request, await mainFolder(request, project), title);
   expect(await answer.text()).not.toContain('"isError":true');
 });
 Then('{string} is connected', ({ page }, name: string) => expect(own(page).getByRole('heading', { name: `${name} is connected`, exact: true })).toBeVisible());
