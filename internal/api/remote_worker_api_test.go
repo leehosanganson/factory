@@ -111,6 +111,9 @@ func testAPIKeyObject(t *testing.T) (key restserver.APIKey) {
 func remoteRequest(handler http.Handler, path, body, secret string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	if strings.HasSuffix(path, "/checkout") {
+		req.Header.Set("Factory-Attempt", body) // Its body belongs to Git.
+	}
 	if secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}

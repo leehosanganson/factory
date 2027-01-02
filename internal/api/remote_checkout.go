@@ -13,8 +13,13 @@ import (
 // GitHub personal tokens cannot be downscoped. Only the Controller sees the
 // token; neither the URL nor the Git service comes from the Worker.
 func (h *Handler) remoteCheckout(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, id string) {
+	// The body belongs to Git, so the run and its computer are in a header.
+	identity := []byte(r.Header.Get("Factory-Attempt"))
+	if !workerMaySay(w, r, identity) {
+		return
+	}
 	var input remoteAttemptRequest
-	if json.Unmarshal([]byte(r.Header.Get("Factory-Attempt")), &input) != nil {
+	if json.Unmarshal(identity, &input) != nil {
 		writeNotFound(w)
 		return
 	}
