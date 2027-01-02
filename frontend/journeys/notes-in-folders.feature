@@ -35,3 +35,16 @@ Feature: Notes in a folder on a computer
     Then the result says "Tomatoes, basil, chives and mint."
     And I can keep the combined changes
     And the note "Seeds to buy" in "Garden" says "Tomatoes, basil, chives and mint."
+
+  Scenario: Decide again when the list of notes changes
+    When I leave the note
+    And I ask for "Write three planting notes"
+    Then the agent answers "I wrote three planting notes."
+    When I press "Keep 2 pages that can be kept"
+    And I create the note "Beans" in another tab
+    And I press "Yes, keep the 2 pages"
+    Then the ticket says "The changes are different now. Review them again."
+    When I press "Keep 1 page that can be kept"
+    And I press "Yes, keep the 1 page"
+    Then the ticket is done
+    And the note "Peas" in "Garden" says "Sow in March."

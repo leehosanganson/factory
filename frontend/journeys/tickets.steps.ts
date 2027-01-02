@@ -97,23 +97,24 @@ When('I take {string} off this ticket', async ({ page }, title: string) => {
 When('I undo the removal', async ({ page }) => {
   await review(page).getByRole('button', { name: 'Undo', exact: true }).click();
 });
+// Changes to notes that Factory keeps are picked one by one, and then confirmed.
+const approve = (page: Page) => page.getByRole('button', { name: /^(Approve these changes|Confirm)$/ });
 When('I keep the result', async ({ page }) => {
-  // Changes to notes are kept one by one, and then confirmed.
-  await page.getByRole('button', { name: /^(Approve these changes|Confirm)$/ }).click();
+  await approve(page).click();
 });
 When('I read the changes from the first line', async ({ page }) => {
   await review(page).getByRole('link', { name: 'Review changes', exact: true }).click();
   await expect(review(page).getByText('Week 1: sow a row of beans.')).toBeInViewport();
 });
 Then('Approve is in sight, though the changes go on below', async ({ page }) => {
-  await expect(page.getByRole('button', { name: 'Approve these changes', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(approve(page)).toBeInViewport({ ratio: 1 });
   const last = review(page).getByText('Week 60: sow a row of beans.');
   await expect(last).toHaveCount(1);
   await expect(last).not.toBeInViewport();
 });
 When('I approve once without scrolling', async ({ page }) => {
   // The mouse presses where the button stands; click() would scroll to it.
-  const button = page.getByRole('button', { name: 'Approve these changes', exact: true });
+  const button = approve(page);
   await expect(button).toBeInViewport({ ratio: 1 });
   const box = (await button.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
