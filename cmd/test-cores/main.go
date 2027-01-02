@@ -55,6 +55,7 @@ func main() {
 }
 
 func run(program string, args []string, out io.Writer) error {
+	started := time.Now()
 	processes, err := strconv.Atoi(cmp.Or(os.Getenv("FACTORY_TEST_PROCESSES"), strconv.Itoa(runtime.GOMAXPROCS(0))))
 	if err != nil || processes < 1 {
 		return errors.New("FACTORY_TEST_PROCESSES is not a number above 0")
@@ -103,7 +104,7 @@ func run(program string, args []string, out io.Writer) error {
 	for i := range processes {
 		waiting.Go(func() {
 			for g := range queue {
-				printed, err := runGroup(program, args, groups[g], slots, addresses[i], filepath.Join(work, strconv.Itoa(g)))
+				printed, err := runGroup(program, args, groups[g], started, slots, addresses[i], filepath.Join(work, strconv.Itoa(g)))
 				errs[g] = err
 				printing.Lock()
 				if shown || err != nil {
@@ -227,17 +228,20 @@ func isSet(args []string, name string) bool {
 	})
 }
 
-func runGroup(program string, args, tests []string, slots slots, database, files string) ([]byte, error) {
+func runGroup(program string, args, tests []string, started time.Time, slots slots, database, files string) ([]byte, error) {
+	defer slots.take()()
 	names := make([]string, len(tests))
 	for i, name := range tests {
 		names[i] = regexp.QuoteMeta(name)
 	}
 	mine := []string{"-test.run=^(" + strings.Join(names, "|") + ")$"}
 	for _, arg := range args {
-		switch name, _, _ := strings.Cut(arg, "="); name {
+		switch name, value, _ := strings.Cut(arg, "="); name {
 		case "-test.run":
 		case "-test.coverprofile":
 			mine = append(mine, name+"="+files+name)
+		case "-test.timeout":
+			mine = append(mine, name+"="+timeLeft(value, started))
 		default:
 			mine = append(mine, arg)
 		}
@@ -246,9 +250,18 @@ func runGroup(program string, args, tests []string, slots slots, database, files
 	cmd.Env = testEnv(database)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	defer slots.take()()
 	err := cmd.Run()
 	return out.Bytes(), err
+}
+
+// timeLeft is what remains of the time limit of the whole package. go test ends this program one minute after that limit
+// and shows nothing of the tests. So a group that started late must stop by itself, and then it names the test that hangs.
+func timeLeft(limit string, started time.Time) string {
+	whole, err := time.ParseDuration(limit)
+	if err != nil || whole <= 0 {
+		return limit // Zero means no limit.
+	}
+	return max(whole-time.Since(started), time.Second).String()
 }
 
 // saveCoverage makes one coverage file out of those of all processes.

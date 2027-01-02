@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A test that no computer runs would pass without being tried.
@@ -135,5 +136,33 @@ func TestJoinedCoverageRefusesIncompleteFiles(t *testing.T) {
 		if got, err := joinCoverage([][]byte{[]byte(whole), []byte(bad)}); err == nil {
 			t.Fatalf("%q was joined: %q", bad, got)
 		}
+	}
+}
+
+// Go stops a package one minute after its limit and then shows no test. A late group with the whole limit for itself
+// would never say which of its tests hangs.
+func TestALateGroupNamesTheTestThatHangs(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":        "module small\n\ngo 1.26\n",
+		"small_test.go": "package small\n\nimport \"testing\"\n\nfunc TestHangs(*testing.T) { select {} }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program := filepath.Join(dir, "small.test")
+	build := exec.Command("go", "test", "-c", "-o", program, ".")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	began := time.Now()
+	out, err := runGroup(program, []string{"-test.timeout=10m0s"}, []string{"TestHangs"}, began.Add(-10*time.Minute), slots{filepath.Join(dir, "slot")}, "", dir)
+	if err == nil || !strings.Contains(string(out), "TestHangs (") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := timeLeft("0s", began); got != "0s" {
+		t.Fatalf("a command without a limit got %s", got)
 	}
 }
