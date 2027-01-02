@@ -24,7 +24,7 @@ There is no Go, Python, C compiler or Make.
 - **The internet** over IPv4, Factory's Controller, and the cluster's DNS. [The network rule](../../deploy/kubernetes/base/network-policies.yaml) blocks the private addresses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and 169.254.0.0/16, and all of IPv6. Most home networks and clusters use these. If your network or your Pods have other IPv4 addresses, an agent can reach them. The rule works only if the network plugin of your cluster enforces it.
 - **Not your cluster's own controls.** The Pod gets no Kubernetes account, runs without extra rights and cannot change its own system files. It may use up to 4 GiB of memory.
 
-You cannot [limit a project to some people](../../docs/features/server-install.md#limiting-who-can-open-a-project) while this Worker is connected, because that needs the Docker sandbox on every Worker.
+You cannot [limit a project to some people](../../docs/guides/server-install.md#limiting-who-can-open-a-project) while this Worker is connected, because that needs the Docker sandbox on every Worker.
 
 ## Set it up
 

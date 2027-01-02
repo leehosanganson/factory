@@ -25,7 +25,7 @@ Two goals follow from this. **Factory replaces Obsidian for its owner**, so Fact
 
 ## Where development focuses
 
-Keep projects useful when many people and agents work together. The [project views](../features/rest-web-ui.md), [live notes](../features/notebooks.md), [ticket discussion](../features/ticket-comments.md) and [agent connections](../features/connected-agents.md) already exist. Evaluate changes by whether they help people find context, follow work and make a decision. See the [roadmap](roadmap.md) for open questions.
+Keep projects useful when many people and agents work together. The [project views](../features/rest-web-ui.md), [live notes](../features/notebooks.md), [ticket discussion](../features/ticket-comments.md) and [agent connections](../guides/connected-agents.md) already exist. Evaluate changes by whether they help people find context, follow work and make a decision. See the [roadmap](roadmap.md) for open questions.
 
 ## Who it is for
 

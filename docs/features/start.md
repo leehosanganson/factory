@@ -34,7 +34,7 @@ Factory runs as your own user, and its `data` and `projects` folders belong to y
 
 These commands open Factory on this computer only. To open it from other computers, use a name that points at this one, such as `factory.home.arpa`, instead of `localhost`, and leave out `FACTORY_UI_BIND=127.0.0.1\n`. An IP address does not work. Then open `https://factory.home.arpa:8443`.
 
-More: [your own proxy, updates, backups and other settings](docker-compose.md), or [let `factory install` manage a Docker server for you](server-install.md).
+More: [your own proxy, updates, backups and other settings](docker-compose.md), or [let `factory install` manage a Docker server for you](../guides/server-install.md).
 
 ## Kubernetes
 
@@ -65,7 +65,7 @@ More: [updates, backups, GitOps and other settings](kubernetes.md).
 
 ## NixOS
 
-You need a machine that you manage with a NixOS flake, a nixpkgs that has `pkgs.pi-coding-agent`, and a key for an AI service. The machine runs the Pi agent without a sandbox unless you [turn one on](nixos-server.md).
+You need a machine that you manage with a NixOS flake, a nixpkgs that has `pkgs.pi-coding-agent`, and a key for an AI service. The machine runs the Pi agent without a sandbox unless you [turn one on](../guides/nixos-server.md).
 
 1. Add `inputs.factory.url = "github:leehosanganson/factory";` to your flake, and pass `specialArgs = { inherit inputs; };` to `nixpkgs.lib.nixosSystem`.
 2. In a root shell on the machine, make two private files. After each command, type one line, press Enter, then Ctrl+D. The first line is the password you will sign in with, 16 characters or more. The second is the key for your AI service, such as `ANTHROPIC_API_KEY=` and the key.
@@ -92,12 +92,12 @@ You need a machine that you manage with a NixOS flake, a nixpkgs that has `pkgs.
 ```
 
 4. Rebuild with `sudo nixos-rebuild switch --flake .#your-machine`, using your machine's name.
-5. Open `https://factory.home.arpa/ui/` and sign in as `admin`. Your browser warns you until you [trust Factory's certificate](nixos-server.md#install). On the Board, select **Use Pi**, then write a ticket and assign it to the agent.
+5. Open `https://factory.home.arpa/ui/` and sign in as `admin`. Your browser warns you until you [trust Factory's certificate](../guides/nixos-server.md#install). On the Board, select **Use Pi**, then write a ticket and assign it to the agent.
 
-More: [a public domain, other agents, backups and updates](nixos-server.md).
+More: [a public domain, other agents, backups and updates](../guides/nixos-server.md).
 
 ## Add a computer
 
-Each setup above already has one place where agents run. You need this step only to let them work on another computer, and you repeat it for each one: follow [Add a computer](add-a-computer.md).
+Each setup above already has one place where agents run. You need this step only to let them work on another computer, and you repeat it for each one: follow [Add a computer](../guides/add-a-computer.md).
 
 **A server from the Docker steps cannot take another computer yet.** It can run agents directly on its own Linux computer instead, outside the containers. The same page shows how.

@@ -4,7 +4,7 @@
 let
   inherit (pkgs) lib;
   # Run the actual commands from the guide, not a second copy.
-  blocks = lib.splitString "```sh\n" (builtins.readFile ../../docs/features/nixos-server.md);
+  blocks = lib.splitString "```sh\n" (builtins.readFile ../../docs/guides/nixos-server.md);
   command = n: builtins.toJSON (builtins.head (lib.splitString "```" (builtins.elemAt blocks n)));
 
   # Test fixture only. Caddy uses an authority that is already in its folder, so both machines can know it early.

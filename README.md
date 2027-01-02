@@ -104,8 +104,8 @@ To stop Factory, run `docker compose down` in the same folder. Your projects sta
 | --- | --- |
 | A server with Docker, under your own name | [Docker Compose](docs/features/docker-compose.md) |
 | A Kubernetes cluster | [Kubernetes](docs/features/kubernetes.md) |
-| A NixOS machine, without Docker | [NixOS](docs/features/nixos-server.md) |
-| Agents on another computer, such as a Mac mini | [Add a computer](docs/features/add-a-computer.md) |
+| A NixOS machine, without Docker | [NixOS](docs/guides/nixos-server.md) |
+| Agents on another computer, such as a Mac mini | [Add a computer](docs/guides/add-a-computer.md) |
 
 Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/features/rest-web-ui.md#sign-in-with-google-or-github).
 
@@ -123,7 +123,7 @@ Does your team already run Factory? Ask for an invite link. Your team can also s
 
 **Does my agent keep its own skills and tools?** Yes, for Claude Code and Pi when they [run directly on a computer you own](docs/features/rest-worker.md#use-your-own-agent-setup), without a sandbox. In a sandbox, or in the containers from the commands above, they start without them.
 
-**Can an agent manage Factory for me?** Yes. [Connect the one on your computer](docs/features/connected-agents.md), and it can write tickets and keep projects, goals and the calendar in order.
+**Can an agent manage Factory for me?** Yes. [Connect the one on your computer](docs/guides/connected-agents.md), and it can write tickets and keep projects, goals and the calendar in order.
 
 ## Documentation
 

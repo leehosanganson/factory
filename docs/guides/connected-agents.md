@@ -16,7 +16,7 @@ The key is shown only once. If you lose it, disconnect the agent and connect it 
 
 For another agent that supports MCP over HTTP, open **Not Claude Code?** and copy the address and the `Authorization` header.
 
-If your server uses its own certificate, as the local Docker Compose setup does, the agent's computer must [trust that certificate](compose-local-control-plane.md#trust-the-certificate) first. Claude Code may also need the environment variable `NODE_EXTRA_CA_CERTS` set to the path of `factory-root-ca.crt`.
+If your server uses its own certificate, as the local Docker Compose setup does, the agent's computer must [trust that certificate](../features/compose-local-control-plane.md#trust-the-certificate) first. Claude Code may also need the environment variable `NODE_EXTRA_CA_CERTS` set to the path of `factory-root-ca.crt`.
 
 ## Use Factory as the project's memory
 
@@ -100,11 +100,11 @@ This is an agent with **Read and write** for all projects.
 | Goals | List, read, make and change goals | Delete a goal |
 | Calendar | Read the calendar, make events, change or delete the ones you may change | Change only one day of an event that repeats |
 | Schedules | For the admin only: list and read schedules with their last 5 runs, make, change, pause, resume and delete them, and start a run now | Read what a run answered, or stop it, when it is from before runs made tickets |
-| Notebooks | List, search, read, make a notebook, add a new page with its [type](notebooks.md#page-types), see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
+| Notebooks | List, search, read, make a notebook, add a new page with its [type](../features/notebooks.md#page-types), see the names of a notebook's pictures | Change an existing page itself: it can only suggest a change, which a person keeps or drops. Look at a picture or add one |
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
-- A comment from a connected agent does not start work unless it requests `start: true`. When it can start work, the comment answers a waiting agent’s question. If Factory asks what the builder should try next, the comment goes to the builder with the findings and starts a fresh [build and check](thread-model.md#build-and-check-on-one-ticket). A red GitHub check has no open question, so a comment there does not restart work.
+- A comment from a connected agent does not start work unless it requests `start: true`. When it can start work, the comment answers a waiting agent’s question. If Factory asks what the builder should try next, the comment goes to the builder with the findings and starts a fresh [build and check](../features/thread-model.md#build-and-check-on-one-ticket). A red GitHub check has no open question, so a comment there does not restart work.
 - **Its work is signed with both names**, such as "Release bot, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
 - **Only a person can change a ticket step.** A connected agent may assign an ordinary ticket. While a build or check is queued or running, it cannot replace or clear the agent on that step. The connected agent’s `update_ticket` tool cannot change the reviewer during that time either.
 - **A comment starts no work by itself.** The agent has to say that it wants the work to start.
@@ -112,11 +112,11 @@ This is an agent with **Read and write** for all projects.
 - **A schedule starts work with nobody watching**, again and again, until someone pauses or deletes it. It keeps your local time when your clocks change, and it always belongs to one agent or person. The agent of anyone but the admin is told that it cannot use schedules, as those people have no **Schedules** page either.
 - Each agent can make at most 120 calls a minute.
 
-An agent that runs on one of your computers has no key and none of these rights. It can only leave [new notes and new tickets](ticket-comments.md#new-notes-and-tickets-from-an-agent) when it is done.
+An agent that runs on one of your computers has no key and none of these rights. It can only leave [new notes and new tickets](../features/ticket-comments.md#new-notes-and-tickets-from-an-agent) when it is done.
 
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.
 
-Use `no_publish: true` with `start_agent` in `create_ticket` or with `agent` in `update_ticket` to [run without publishing](thread-model.md#run-without-publishing). This needs the same access as starting the ticket normally.
+Use `no_publish: true` with `start_agent` in `create_ticket` or with `agent` in `update_ticket` to [run without publishing](../features/thread-model.md#run-without-publishing). This needs the same access as starting the ticket normally.
 
 ## Backlog
 
@@ -138,7 +138,7 @@ Only the submitter, current owner or an operator can change the criteria through
 - `list_tasks` takes the ticket's `id` and shows each task, its person, its state and the tasks it still waits for.
 - `add_task` takes the ticket's `id` and the `text`, one line of 1 to 500 characters. It can also take `person` and `waits_for`. The person is a person, not an agent. The task always goes last, so an agent puts nothing ahead of what a person planned.
 
-Changing, finishing, skipping and removing tasks is for people, through the API. The web app does not show [tasks](thread-model.md#tasks-in-a-ticket) yet, and a task starts no work. A ticket with an open task cannot be finished.
+Changing, finishing, skipping and removing tasks is for people, through the API. The web app does not show [tasks](../features/thread-model.md#tasks-in-a-ticket) yet, and a task starts no work. A ticket with an open task cannot be finished.
 
 ## Disconnect it
 

@@ -20,7 +20,7 @@ Without a sandbox for each job, a job can read the files of other projects, and 
 - To see what is in a Worker, what its agents can reach and how to set it up, open its name in the table.
 - To see what a Worker and the server expect of each other, read the [contract](CONTRACT.md).
 - To give the agents more tools, such as Go or Python, start from [this example of your own image](../examples/sandbox-image/Dockerfile). It is for Standard, started with `make up` from a copy of this repository: [the guide](../docs/features/compose-local-control-plane.md#run-agents-in-a-sandbox) has the commands.
-- To add a computer to a server you have, follow [Add a computer](../docs/features/add-a-computer.md).
+- To add a computer to a server you have, follow [Add a computer](../docs/guides/add-a-computer.md).
 
 ## How these pages stay true
 

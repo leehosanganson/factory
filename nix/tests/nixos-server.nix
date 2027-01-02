@@ -1,7 +1,7 @@
 { self, pkgs }:
 let
   # Run the actual commands from the guide, not a second copy.
-  blocks = pkgs.lib.splitString "```sh\n" (builtins.readFile ../../docs/features/nixos-server.md);
+  blocks = pkgs.lib.splitString "```sh\n" (builtins.readFile ../../docs/guides/nixos-server.md);
   command =
     n: builtins.toJSON (builtins.head (pkgs.lib.splitString "```" (builtins.elemAt blocks n)));
   upgrade = {

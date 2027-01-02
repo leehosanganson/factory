@@ -1,6 +1,6 @@
 # Factory Desktop
 
-Factory Desktop is a small Tauri 2 client for an existing Factory server. The server supplies the dashboard, runs the agents and keeps repositories and model credentials. You do not need Docker, a local server or an agent on your computer. The browser remains a full alternative. The [desktop launcher](desktop-launcher.md) is a different tool for operators who run a local server.
+Factory Desktop is a small Tauri 2 client for an existing Factory server. The server supplies the dashboard, runs the agents and keeps repositories and model credentials. You do not need Docker, a local server or an agent on your computer. The browser remains a full alternative. The [desktop launcher](../guides/desktop-launcher.md) is a different tool for operators who run a local server.
 
 ## Connect
 

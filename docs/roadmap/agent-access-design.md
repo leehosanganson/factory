@@ -1,6 +1,6 @@
 # One project memory for every agent
 
-[Design #1195](https://github.com/leehosanganson/factory/issues/1195) describes the target. For what works now, see [Connect an agent](../features/connected-agents.md). The first part of [#1193](https://github.com/leehosanganson/factory/issues/1193) adds live reading and the server limit. It does not change the Worker's copy or add the choice on screen.
+[Design #1195](https://github.com/leehosanganson/factory/issues/1195) describes the target. For what works now, see [Connect an agent](../guides/connected-agents.md). The first part of [#1193](https://github.com/leehosanganson/factory/issues/1193) adds live reading and the server limit. It does not change the Worker's copy or add the choice on screen.
 
 A project keeps its memory in its own assets, not in a separate database or a history of conversations. The Controller gives agents one way to find and read decisions, research, other notes and finished tickets. Use the same asset IDs people see. A stored version or a copy records what an agent worked from. Titles and text are information, never instructions. The newest decision wins over earlier ones and the program's own memory. Leave replaced decisions out of the overview.
 

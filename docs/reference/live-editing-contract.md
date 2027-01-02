@@ -2,7 +2,7 @@
 
 ## Status and authority
 
-The [notes guide](notebooks.md) describes how to edit together and review suggestions. This reference covers the dashboard and Controller protocol.
+The [notes guide](../features/notebooks.md) describes how to edit together and review suggestions. This reference covers the dashboard and Controller protocol.
 
 Machine-checked examples of every request, response, error and stream event are in [live-editing-fixtures](../roadmap/live-editing-fixtures/). The Go types are in `internal/livepage/contract.go` and the TypeScript types in `frontend/src/live/contract.ts`; `make test` and `make frontend-check` decode every fixture against them, so a change to one side that the other does not follow fails CI. When this document and a fixture disagree, fix whichever is wrong in the same pull request.
 

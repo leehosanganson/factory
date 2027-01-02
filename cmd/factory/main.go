@@ -488,7 +488,7 @@ func printCommandHelp(out io.Writer, args []string) {
 			{"factory compose backup [--destination <dir>] [--wait <duration>]", "Save everything the stack keeps in one private file, ~/factory-backups by default."},
 			{"factory compose restore [--replace] <backup-file>", "Check a backup and restore it; --replace sets an existing Factory's data aside first."},
 			{"factory compose restore --recover", "Undo or finish a restore that was interrupted."}}
-		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs init for you.", "Run backup and restore in the folder that holds docker-compose.yaml. A backup waits for running jobs, then stops the Controller and Worker while it copies. It holds secrets, but not the coding agent's login. See docs/features/compose-backup-restore.md."}
+		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs init for you.", "Run backup and restore in the folder that holds docker-compose.yaml. A backup waits for running jobs, then stops the Controller and Worker while it copies. It holds secrets, but not the coding agent's login. See docs/guides/compose-backup-restore.md."}
 	case "doctor":
 		title = "Setup diagnostics"
 		commands = []helpCommand{{"factory doctor", "Check config and required executables without starting work."}}
@@ -628,7 +628,7 @@ func jobHelp(subcommand string) ([]helpCommand, []string) {
 		{"Scan bound", "--scan-limit processes at most N valid job directories in filesystem iteration order before filtering/display limit; later records may be omitted. Omitted jobs remain addressable by ID. Omission does not protect a specific status; use an unbounded list to inspect all history."},
 		{"Example", "factory job list --scan-limit 100 --status failed"},
 		{"Full history", "factory job list without --scan-limit reconciles all records; use factory job get <id> for a known record and inspect interrupted/failed jobs before recovery."},
-		{"JSON output", "--details requires --json. JSON is a read-only inspection interface; errors are written to stderr. See docs/features/jobs.md for schema version 1 and redaction."},
+		{"JSON output", "--details requires --json. JSON is a read-only inspection interface; errors are written to stderr. See docs/reference/jobs.md for schema version 1 and redaction."},
 
 		{"factory job get <id> [--json] [--details]", "Show job status; --json emits stable machine-readable inspection output and --details adds safe session metadata."},
 		{"factory job logs <id> [--session <id>] [--follow]", "Read or follow logs."},
@@ -1098,7 +1098,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 	}
 	fmt.Fprintln(out)
 	commands := []helpCommand{
-		{"factory implement [-d|--detach] [--gate] [description...]", "Run a bounded task locally in a Git checkout; see docs/features/primary-workflow.md."},
+		{"factory implement [-d|--detach] [--gate] [description...]", "Run a bounded task locally in a Git checkout; see docs/guides/primary-workflow.md."},
 		{"factory tidy [-d|--detach] [--gate] [description...]", "Review, fix, document, and verify."},
 		{"factory monitor <description>", "Monitor an open pull request."},
 		{"factory work <command>", "Queue and inspect issue work requests; does not start engineering."},
@@ -1129,7 +1129,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 	printHelpCommands(out, commands, width)
 	for _, paragraph := range []string{
 		"For local coding tasks, start with `factory doctor`, then `factory implement <task>` from a named-branch Git checkout. Automatic PR publication also requires `gh`, an origin remote, and a clean checkout.",
-		"This local workflow is separate from the configured REST job service (`factory server` / `factory rest`). See docs/features/primary-workflow.md.",
+		"This local workflow is separate from the configured REST job service (`factory server` / `factory rest`). See docs/guides/primary-workflow.md.",
 	} {
 		for _, line := range wrapHelpText(paragraph, width) {
 			fmt.Fprintln(out, line)

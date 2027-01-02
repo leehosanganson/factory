@@ -13,7 +13,7 @@ Run Factory on your own Kubernetes cluster, such as k3s on a home server. You co
 - A network plugin that enforces NetworkPolicy, such as the one in k3s, Calico or Cilium. Without one, the rules that keep agents away from the database and your home network do nothing.
 - About 1 GB of free memory, and up to 4 GB more while an agent works.
 
-There is no versioned release yet. The images on `ghcr.io/leehosanganson` follow the newest code, and `FACTORY_VERSION` in `settings.env` picks one: `dev`, `nightly` or a dated tag such as `nightly-20261226`. See [Images and tags](desktop-launcher.md#images-and-tags). To run your own changes, [build the first three images](docker-compose.md#build-the-images) on a computer with Docker, then copy them to every node. For k3s:
+There is no versioned release yet. The images on `ghcr.io/leehosanganson` follow the newest code, and `FACTORY_VERSION` in `settings.env` picks one: `dev`, `nightly` or a dated tag such as `nightly-20261226`. See [Images and tags](../guides/desktop-launcher.md#images-and-tags). To run your own changes, [build the first three images](docker-compose.md#build-the-images) on a computer with Docker, then copy them to every node. For k3s:
 
 ```sh
 registry=ghcr.io/leehosanganson
@@ -237,7 +237,7 @@ This opens `/v1/worker/` at the same `https://` address, for those addresses onl
 
 The list goes by the address that the Ingress controller sees. If it sees the address of a node or a load balancer instead of the Worker's, do not put that one in the list, or everyone is let in. Fix it first, as under [If something is wrong](#if-something-is-wrong), or use [a certificate](#a-certificate-for-the-worker). A Pod in `FACTORY_INGRESS_ADDRESSES` can claim any address, so for other Pods in the cluster only the secret counts.
 
-On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any other computer](add-a-computer.md#another-computer):
+On the other machine, set up a [NixOS or Mac Worker](../guides/nix-worker.md), or [any other computer](../guides/add-a-computer.md#another-computer):
 
 - `controller_base_url` is `https://` and your host name. The machine must trust the certificate.
 - `shared_secret_file` holds the same value as `remote-worker-secret`. Copy the file over a safe connection, such as `scp`. Only the Worker's account may read it.

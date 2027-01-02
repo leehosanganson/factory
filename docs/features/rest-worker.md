@@ -1,6 +1,6 @@
 # REST worker processes
 
-This page is the reference: every setting of a Worker and what it does. To set one up, follow [Add a computer](add-a-computer.md). To compare the Workers that Factory offers, with their system, sandbox, agents and tools, open [Workers](../../workers/README.md).
+This page is the reference: every setting of a Worker and what it does. To set one up, follow [Add a computer](../guides/add-a-computer.md). To compare the Workers that Factory offers, with their system, sandbox, agents and tools, open [Workers](../../workers/README.md).
 
 | To find | Read |
 | --- | --- |
@@ -29,7 +29,7 @@ factory worker remote --config /etc/factory/remote-worker.json
 
 This process polls the Controller over HTTP, receives assigned work, runs it with local repository and harness settings, and reports cancellation checks and bounded terminal results through heartbeat and finish calls. It has no database configuration and does not connect to PostgreSQL. The Controller must use PostgreSQL and explicitly enable `remote_worker_api`. This is a separate path from the legacy Worker below; enabling it does not disable the legacy mode or the all-in-one server workers.
 
-To run it as a service on a NixOS server or a Mac with nix-darwin, see [Standalone Workers with Nix](nix-worker.md).
+To run it as a service on a NixOS server or a Mac with nix-darwin, see [Standalone Workers with Nix](../guides/nix-worker.md).
 
 ### Model use
 
@@ -63,7 +63,7 @@ Add this strict block to the Controller server JSON:
 
 ### A key for each computer
 
-A computer can have a key of its own instead of the shared secret. An admin makes a code with `POST /v1/worker-codes`. It works once, for 15 minutes. `factory worker join <address>` on the other computer asks for it and trades it for the key. [Add a computer](add-a-computer.md#another-computer) has the steps.
+A computer can have a key of its own instead of the shared secret. An admin makes a code with `POST /v1/worker-codes`. It works once, for 15 minutes. `factory worker join <address>` on the other computer asks for it and trades it for the key. [Add a computer](../guides/add-a-computer.md#another-computer) has the steps.
 
 When more than one server process uses the database, update all of them before the first computer joins. An older one does not know the keys, and can let a Worker with the shared secret use the name of a computer that joined. As with any update that changes the database, an older version does not start with it any more: to go back, [restore the backup](rest-server-config.md) from before.
 
@@ -429,7 +429,7 @@ An older Controller refuses `hand_in` in a claim, so the Worker leaves it out an
 
 ### Manage the computers
 
-Open **Settings → Compute** or follow the compute name from an agent. The plus opens the [setup guide](add-a-computer.md). Select a machine to rename it, pause new work, resume or forget it.
+Open **Settings → Compute** or follow the compute name from an agent. The plus opens the [setup guide](../guides/add-a-computer.md). Select a machine to rename it, pause new work, resume or forget it.
 
 An admin sees each computer that runs agents at `GET /v1/compute`: whether it is online and when it was last seen, whether its agents run in the sandbox, its harnesses with the reason why one is not ready, its agents, and how many runs go on there. The [OpenAPI file](../openapi/rest-api-v1.json) has every field.
 
@@ -533,11 +533,11 @@ Use this when agents run directly on your own Linux machine, without a container
 - **Facts about the machine.** An agent can read its name, its user names, its kernel, its CPU and memory use, and the list of its network connections.
 - **All the CPU, memory and disk space** that the Worker's user may use. There are no limits.
 
-To turn it on, follow [Turn on the host sandbox](add-a-computer.md#turn-on-the-host-sandbox). If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it.
+To turn it on, follow [Turn on the host sandbox](../guides/add-a-computer.md#turn-on-the-host-sandbox). If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it.
 
 Some work folders have no visible Git metadata. Every program in the sandbox, agent or check, gets `-buildvcs=false` added to `GOFLAGS` (other flags in `GOFLAGS` stay), and `go build` works.
 
-This repository's detached CLI tests on Linux use `/bin/sh` and need Git, Go (`go_1_26` in Nix), `coreutils` (`sleep`) and `procps` (`ps`) on the Worker's `PATH`. The Nix Worker includes Bash by default, but the tests do not need `bash` on `PATH`. Without `ps`, a test can report that a running Worker is not live. On NixOS, [add the Go check packages](nix-worker.md#go-checks-for-this-repository) after any replacements you supply.
+This repository's detached CLI tests on Linux use `/bin/sh` and need Git, Go (`go_1_26` in Nix), `coreutils` (`sleep`) and `procps` (`ps`) on the Worker's `PATH`. The Nix Worker includes Bash by default, but the tests do not need `bash` on `PATH`. Without `ps`, a test can report that a running Worker is not live. On NixOS, [add the Go check packages](../guides/nix-worker.md#go-checks-for-this-repository) after any replacements you supply.
 
 If an agent needs a tool that is somewhere else, such as `/opt`, or a check needs the files beside its program, name the folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
 
@@ -563,11 +563,11 @@ If an agent needs a tool that is somewhere else, such as `/opt`, or a check need
 
 **Known limits.**
 
-- Linux only, 5.4 or later. On NixOS, set it in the [Worker module](nix-worker.md#agents-without-docker).
+- Linux only, 5.4 or later. On NixOS, set it in the [Worker module](../guides/nix-worker.md#agents-without-docker).
 - When the sandbox refuses to run an agent or a check, the job shows only that it failed. The reason is in the Worker's log, on a line with `host sandbox did not run a program:`.
 - A stop ends the agent at once. It gets no time to save its work or its session. When an agent or a check ends, by itself or not, everything it started in the background ends too, before the Worker looks at the files.
 - A Claude Code Thread that started before you turned the sandbox on keeps its files, but its next run does not remember the earlier conversation.
-- The Worker reports such runs as `process` and does not claim `sandboxed`, so it gets no work from [limited projects](server-install.md#limiting-who-can-open-a-project), and no project can be limited while it is connected.
+- The Worker reports such runs as `process` and does not claim `sandboxed`, so it gets no work from [limited projects](../guides/server-install.md#limiting-who-can-open-a-project), and no project can be limited while it is connected.
 - The sandbox relies on the Linux kernel. Someone who can break the kernel's user namespaces can break out.
 
 #### Share skills in the host sandbox
