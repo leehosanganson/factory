@@ -278,7 +278,7 @@ func TestJoinLeavesAllAsItWasWhenItFails(t *testing.T) {
 		{"a server that sends it elsewhere", refused(302, ""), "answered with HTTP 302", true},
 		{"no sandbox", func(_ *testing.T, f *joinFixture) {
 			f.sandbox = func(context.Context, restserver.RemoteWorkerConfig) error { return errors.New("bwrap is missing") }
-		}, "host sandbox is not ready: bwrap is missing. See", false},
+		}, sandboxAdvice(runtime.GOOS, errors.New("host sandbox is not ready: bwrap is missing")).Error(), false},
 		{"no agent", func(t *testing.T, f *joinFixture) {
 			if err := os.Remove(filepath.Join(f.bin, "pi")); err != nil {
 				t.Fatal(err)
@@ -750,5 +750,15 @@ func TestShownCommandsCanBePasted(t *testing.T) {
 	}
 	if got := restserver.ShellWord("https://factory.example:8443"); got != "https://factory.example:8443" {
 		t.Errorf("a plain address became %s", got)
+	}
+}
+
+func TestAMacIsNotSentToTheLinuxSandbox(t *testing.T) {
+	cause := errors.New("host sandbox is not ready")
+	if got := sandboxAdvice("darwin", cause).Error(); !strings.Contains(got, "--no-sandbox") || !strings.Contains(got, "On a Mac") || strings.Contains(got, "Turn on") {
+		t.Errorf("on a Mac: %s", got)
+	}
+	if got := sandboxAdvice("linux", cause); !errors.Is(got, cause) || !strings.Contains(got.Error(), "Turn on the host sandbox") {
+		t.Errorf("on Linux: %v", got)
 	}
 }

@@ -45,7 +45,7 @@ export function readScreen() {
     if (box.width < 3 || box.height < 3 || !one.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || one.closest('.sr-only')) continue;
     const kind = one.getAttribute('role') ?? ({ A: 'link', BUTTON: 'button', TIME: 'time' } as Record<string, string>)[one.tagName] ?? one.tagName.toLowerCase();
     const field = one instanceof HTMLInputElement || one instanceof HTMLTextAreaElement;
-    const shown = one.closest('time') ? 'time' : (field ? one.value || one.placeholder : control ? one.innerText : [...one.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join(' ')) || '';
+    const shown = one.matches('code[aria-label=Code]') ? '[one-time code]' : one.closest('time') ? 'time' : (field ? one.value || one.placeholder : control ? one.innerText : [...one.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join(' ')) || '';
     const words = shown.replace(/\s+/g, ' ').trim().slice(0, 80), label = one.getAttribute('aria-label') ?? '';
     const state = [one.matches(':disabled, [aria-disabled=true]') && 'disabled', one.matches(':checked, [aria-checked=true], [aria-pressed=true], [aria-selected=true], [aria-current]') && 'chosen'].filter(Boolean);
     const place = !before ? `at ${Math.round(box.x)},${Math.round(box.y)}` : box.top >= before.bottom - 1 ? `below ${Math.round(box.top - before.bottom)} x${Math.round(box.x) - left}` : `${box.left >= before.right - 1 ? `right ${Math.round(box.left - before.right)}` : `over x${Math.round(box.x) - left}`}${shift(box, before)}`;

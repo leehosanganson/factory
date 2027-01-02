@@ -216,7 +216,8 @@ type joinedComputerView struct {
 
 func listJoinedComputers(h *Handler, c routeCall) {
 	views := []joinedComputerView{}
-	if store, ok := h.workerKeys(); ok {
+	store, enabled := h.workerKeys()
+	if enabled {
 		joined, err := store.JoinedWorkers(c.r.Context())
 		if err != nil {
 			workerKeysAway(c.w)
@@ -234,7 +235,10 @@ func listJoinedComputers(h *Handler, c routeCall) {
 		}
 		h.harness.mu.Unlock()
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"computers": views})
+	_, local := h.config.RepositoryAliases[joinedRepository]
+	writeJSON(c.w, http.StatusOK, map[string]any{
+		"computers": views, "can_join": enabled && local, "local_only": loopbackOrigin(serverAddress(c.r)),
+	})
 }
 
 // removeJoinedComputer ends the key of a computer. A run it has now ends like that of any Worker that is gone: nothing of it
