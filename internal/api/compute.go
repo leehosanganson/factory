@@ -242,7 +242,7 @@ func (h *Handler) harnessProblemLocked(workerID, setupName string, setup harness
 			switch {
 			case c != nil && c.status == "passed":
 				passed = true
-			case c == nil || c.status == "pending":
+			case c == nil || c.status == "pending" && !c.programMissing:
 				problem = "checking"
 			case problem != "checking":
 				problem = cmp.Or(c.reason, "unknown")

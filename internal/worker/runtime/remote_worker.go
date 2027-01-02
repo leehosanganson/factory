@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -60,6 +59,7 @@ type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
 	harnessMu   sync.Mutex
 	harnessRuns map[string]*harnessAgentRun
+	modelLists  sync.WaitGroup
 	baseURL     string
 	delivery    atomic.Bool
 	secretCheck atomic.Bool
@@ -143,8 +143,12 @@ func (c *remoteWorkerClient) useSandbox(executor *sandboxExecutor) {
 	c.harnessMu.Lock()
 	defer c.harnessMu.Unlock()
 	c.sandbox = executor
+	warnings := newVersionWarnings(true)
 	for _, run := range c.harnessRuns {
 		run.native.sandbox = executor
+		if version := executor.agentVersions[strings.TrimPrefix(run.native.adapter, "a2a-")]; version != "" {
+			warnings.check(run.native.name(), version)
+		}
 	}
 }
 
@@ -217,6 +221,9 @@ type remoteWorkerClaim struct {
 	Attempt remoteWorkerAttempt `json:"attempt"`
 	// liveNotesAdapter is set on this Worker when the claimed agent can resume, so steer notes can reach it.
 	liveNotesAdapter bool
+	// liveNotesOffered is set on this Worker when its claim asked for live notes. The agent's program can be away for a
+	// moment during an update, so a run that was already claimed must not ask again.
+	liveNotesOffered bool
 }
 type remoteWorkerProjectReply struct {
 	// ThreadID names the ticket whose earlier work the agent may see. It is empty when there is none to show.
@@ -463,7 +470,7 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 	defer c.harnessMu.Unlock()
 	ready := false
 	for _, run := range c.harnessRuns {
-		ready = ready || c.runCredentialsReadyLocked(run)
+		ready = ready || (run.native.adapter == "" || run.native.programAvailable()) && c.runCredentialsReadyLocked(run)
 	}
 	return &ready
 }
@@ -479,18 +486,30 @@ func (c *remoteWorkerClient) executionReadiness() *bool {
 	return c.credentialReadiness()
 }
 
-func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
+// claimOffer is what a Worker says with a claim about its agents.
+type claimOffer struct {
+	ready                         *bool
+	agents                        *[]string
+	replies, projectReplies, live bool
+}
+
+func (c *remoteWorkerClient) newClaimOffer() claimOffer {
+	return claimOffer{ready: c.executionReadiness(), agents: c.claimReadyAgents(), replies: c.offersReplies(), projectReplies: c.offersProjectReplies(), live: c.offersLiveNotes()}
+}
+
+// claimJob asks for a job. A retry of the same ID must carry the same offer: the Controller may have assigned a job
+// already, and it hands that job out again only to a Worker that is ready.
+func (c *remoteWorkerClient) claimJob(ctx context.Context, id string, offer claimOffer) (*remoteWorkerClaim, error) {
 	var claim remoteWorkerClaim
 	sendPresets := !c.checksPresetsRejected.Load()
 	sendSources := c.folderProjects && !c.notebookSourcesRejected.Load()
 	sendResearch := c.offersWebResearch()
-	sendReplies := c.offersReplies()
-	sendLive := c.offersLiveNotes()
-	liveSent := sendLive
+	sendReplies := offer.replies
+	liveSent := offer.live
 	// Every agent of a Worker with the sandbox on runs in it; see useSandbox.
 	sendSandboxed := c.sandbox != nil && !c.sandboxedRejected.Load()
 	sendNotes := c.folderProjects && !c.projectNotesRejected.Load()
-	sendProjectReplies := c.offersProjectReplies()
+	sendProjectReplies := offer.projectReplies
 	var former []string
 	if !c.formerWorkerIDsRejected.Load() {
 		former = c.formerWorkerIDs
@@ -500,12 +519,12 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	sendHandIn := c.hasNativeRuns() && time.Since(time.Unix(c.handInRejected.Load(), 0)) >= createdAgentsPause
 	// As for the briefs: such a Worker runs an agent that can read files.
 	sendPast := c.hasNativeRuns() && time.Since(time.Unix(c.pastTicketsRejected.Load(), 0)) >= createdAgentsPause
-	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, sendPast, &claim)
+	status, err := c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, sendPast, &claim)
 	if err != nil && sendPast && status == http.StatusBadRequest {
 		// The newest field goes first. A Controller that rejects an older one rejects this too, so no retry below
 		// carries it.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, sendHandIn, false, &claim)
 		defer func() {
 			if err == nil {
 				c.pastTicketsRejected.Store(time.Now().Unix())
@@ -515,7 +534,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendHandIn && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, sendBriefs, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.handInRejected.Store(time.Now().Unix())
@@ -525,7 +544,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendBriefs && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, sendProjectReplies, former, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.agentBriefsRejected.Store(time.Now().Unix())
@@ -535,7 +554,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendProjectReplies && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, former, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, former, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.projectRepliesRejected.Store(true)
@@ -545,7 +564,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && len(former) > 0 && status == http.StatusBadRequest {
 		// The next field, the same way.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, sendNotes, false, nil, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.formerWorkerIDsRejected.Store(true)
@@ -555,7 +574,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendNotes && status == http.StatusBadRequest {
 		// And the next.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, sendSandboxed, false, false, nil, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.projectNotesRejected.Store(true)
@@ -565,7 +584,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendSandboxed && status == http.StatusBadRequest {
 		// And one more. Such a Controller cannot limit a project.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, liveSent, false, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, liveSent, false, false, false, nil, false, false, false, &claim)
 		defer func() {
 			if err == nil {
 				c.sandboxedRejected.Store(true)
@@ -577,7 +596,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// without it; only a successful retry shows that this field was the one rejected. liveSent stays
 		// set, so a reply_jobs retry below still carries it: that is how a Controller refusing both is told apart.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, sendReplies, false, false, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, sendReplies, false, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.liveNotesRejected.Store(true)
 		}
@@ -587,12 +606,12 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// retry; if that is refused too, the Controller rejected live_notes and reply_jobs together, so
 		// the retry without either field decides it and both refusals are remembered.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, liveSent, false, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, false, liveSent, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.replyJobsRejected.Store(true)
 		} else if liveSent && status == http.StatusBadRequest {
 			claim = remoteWorkerClaim{}
-			status, err = c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, false, false, false, false, false, nil, false, false, false, &claim)
+			status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, sendResearch, false, false, false, false, false, nil, false, false, false, &claim)
 			if err == nil {
 				c.replyJobsRejected.Store(true)
 				c.liveNotesRejected.Store(true)
@@ -602,7 +621,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if err != nil && sendResearch && status == http.StatusBadRequest {
 		// Keep sources available on Controllers that predate web research.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, false, liveSent, false, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, sendSources, false, false, liveSent, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.webResearchRejected.Store(true)
 		}
@@ -611,7 +630,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
 		// without it; such a Controller never admits a hand-off with sources.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, false, false, false, liveSent, false, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, sendPresets, false, false, false, liveSent, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.notebookSourcesRejected.Store(true)
 		}
@@ -620,7 +639,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
 		// it makes any claim. Retry once without the field, and send no presets from now on.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, false, false, false, false, false, false, false, false, nil, false, false, false, &claim)
+		status, err = c.postClaim(ctx, id, offer, false, false, false, false, false, false, false, false, nil, false, false, false, &claim)
 		if err == nil {
 			c.checksPresetsRejected.Store(true)
 		}
@@ -634,6 +653,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		}
 		return nil, nil
 	}
+	claim.liveNotesOffered = offer.live && !c.liveNotesRejected.Load()
 	return c.validateClaim(&claim)
 }
 
@@ -645,7 +665,7 @@ func (c *remoteWorkerClient) offersWebResearch() bool {
 	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
 }
 
-func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies bool, former []string, agentBriefs, handIn, pastTickets bool, claim *remoteWorkerClaim) (int, error) {
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, offer claimOffer, checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies bool, former []string, agentBriefs, handIn, pastTickets bool, claim *remoteWorkerClaim) (int, error) {
 	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
 		ClaimID         string    `json:"claim_id"`
 		WorkerID        string    `json:"worker_id"`
@@ -669,7 +689,7 @@ func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPre
 		AgentBriefs     bool      `json:"agent_briefs,omitempty"`
 		HandIn          bool      `json:"hand_in,omitempty"`
 		PastTickets     bool      `json:"past_tickets,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies, former, agentBriefs, handIn, pastTickets}, claim)
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, offer.ready, c.githubProjects, c.gitProjects, c.folderProjects, offer.agents, checksPresets, notebookSources, webResearch, replyJobs, liveNotes, sandboxed, projectNotes, projectReplies, former, agentBriefs, handIn, pastTickets}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.
@@ -1175,11 +1195,18 @@ func runRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
 		if !sandboxed {
+			var missing []string
 			for _, name := range sortedNativeNames(natives) {
 				native := natives[name]
-				if _, err := exec.LookPath(native.executable); err != nil {
-					return fmt.Errorf("configured %s executable is unavailable", native.name())
+				if !native.programAvailable() {
+					missing = append(missing, fmt.Sprintf("%s (%s)", name, native.name()))
 				}
+			}
+			if len(missing) == len(natives) {
+				return fmt.Errorf("no agent program available: %s. %s", strings.Join(missing, ", "), installAgent)
+			}
+			for _, agent := range missing {
+				log.Printf("agent %s is not ready: program not found. %s", agent, installAgent)
 			}
 		}
 		lock, err := lockNativeWorker()
@@ -1246,7 +1273,10 @@ func openHostSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	}
 	var programs []string
 	for _, profile := range config.HarnessProfiles {
-		programs = append(programs, profile.Executable)
+		// A missing agent has no folder to probe. Each launch checks its mounts again.
+		if _, err := agentPath(profile.Executable); err == nil {
+			programs = append(programs, profile.Executable)
+		}
 	}
 	return hostsandbox.Open(ctx, hostsandbox.Config{Home: home, ReadOnly: config.HostSandbox.ReadOnly, Protected: hostProtectedPaths(config, results), Programs: programs})
 }
@@ -1325,11 +1355,12 @@ func runRemoteWorkerSlot(ctx, claimsCtx context.Context, config restserver.Remot
 		if err != nil {
 			return err
 		}
+		offer := client.newClaimOffer()
 		var claim *remoteWorkerClaim
 		for claimsCtx.Err() == nil {
 			// Let a sent claim resolve: the Controller may already have assigned a job.
 			requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
-			claim, err = client.claim(requestCtx, claimID)
+			claim, err = client.claimJob(requestCtx, claimID, offer)
 			cancel()
 			if err == nil {
 				break

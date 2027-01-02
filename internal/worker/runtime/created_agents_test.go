@@ -77,7 +77,7 @@ func TestWorkerTakesAndDropsTheAgentsAnAdminMade(t *testing.T) {
 }
 
 func TestAProgramThatNeedsAModelIsNotCheckedWithoutOne(t *testing.T) {
-	client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"gemini": {adapter: "gemini", executable: "/nonexistent"}, "boxed": {adapter: "claude", sandbox: &sandboxExecutor{}}})}
+	client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"gemini": {adapter: "gemini", executable: "/bin/sh"}, "boxed": {adapter: "claude", sandbox: &sandboxExecutor{}}})}
 	for _, name := range []string{"gemini", "boxed"} {
 		client.harnessRuns[name].settings = restapi.HarnessSettings{Revision: 1, Validation: 1, Status: "pending"}
 		client.validateRun(t.Context(), name)
@@ -155,6 +155,17 @@ func TestAMadeAgentFromTheAdminToTheWorkerAndBack(t *testing.T) {
 	if got := choice(); got.Label != "Writer" || got.Program != "Claude Code" || got.Model != "" || !slices.Contains(client.readyAgents(), made.Name) {
 		t.Fatalf("agent %+v, the Worker is ready with %v", got, client.readyAgents())
 	}
+	client.harnessMu.Lock()
+	exe := client.harnessRuns["claude"].native.executable
+	client.harnessMu.Unlock()
+	if err := os.Rename(exe, exe+".away"); err != nil {
+		t.Fatal(err)
+	}
+	until("a missing program takes its agent out of work", func() bool { return !choice().Ready })
+	if err := os.Rename(exe+".away", exe); err != nil {
+		t.Fatal(err)
+	}
+	until("the saved agent comes back without another setup", func() bool { return choice().Ready })
 	if code, body := admin("POST", `{"action":"remove","agent":"`+made.Name+`"}`); code != http.StatusOK {
 		t.Fatalf("remove: %d %s", code, body)
 	}

@@ -85,6 +85,16 @@ func (w *testWorker) report() {
 	}
 }
 
+// reportMissing says that the program of Claude Code is gone, and does no check.
+func (w *testWorker) reportMissing() {
+	w.f.t.Helper()
+	r := w.reports["claude"]
+	body := fmt.Sprintf(`{"worker_id":%q,"boot_id":%q,"agents":[{"name":"claude","adapter":"claude","revision":%d,"validation":%d,"result":"idle","reason":"program_missing"}]}`, w.id, w.boot, r.Revision, r.Validation)
+	if got := remoteRequest(w.f.h, "/v1/worker/harness", body, remoteTestSecret); got.Code != 200 {
+		w.f.t.Fatalf("report: %d %s", got.Code, got.Body)
+	}
+}
+
 // offered lists the agents whose jobs a claim of this Worker could get, although it names every agent ready.
 func (w *testWorker) offered() []string {
 	w.f.h.harness.mu.Lock()
@@ -175,6 +185,133 @@ func TestTwoWorkersDoNotRestartEachOthersChecks(t *testing.T) {
 		t.Fatalf("checks after a restart = %d and %d, want 0 and 1", a.checks, b.checks)
 	}
 	b.wantOffered("claude")
+}
+
+func TestAgentProgramMissingStopsMentionUntilRestored(t *testing.T) {
+	f, a, _ := twoWorkers(t, map[string]string{"pi": "passed", "codex": "passed"})
+	for _, missing := range []bool{true, false} {
+		r := a.reports["pi"]
+		if missing {
+			r.Result, r.Reason = "idle", "program_missing"
+		} else {
+			r.Result, r.Reason = "passed", ""
+		}
+		a.report()
+		policy := &restjobs.ReplyPolicy{}
+		f.h.mentionDirectory(httptest.NewRequest("GET", "/", nil), restjobs.ThreadSnapshot{}, policy)
+		if slices.Contains(policy.ReadyAgents, "pi") == missing {
+			t.Errorf("missing %t, reply agents %v", missing, policy.ReadyAgents)
+		}
+		if missing {
+			a.wantOffered("codex")
+		} else {
+			a.wantOffered("codex", "pi")
+		}
+	}
+}
+
+// A computer without the program cannot answer, so the failure of the only other one is the agent's. Its own check
+// follows when the program is there again.
+func TestAgentProgramMissingDoesNotHideAFailureElsewhere(t *testing.T) {
+	type round struct{ aPassed, confirmed bool }
+	for name, tc := range map[string]round{"confirmed, never checked": {false, true}, "confirmed, passed before": {true, true}, "new choice": {false, false}} {
+		t.Run(name, func(t *testing.T) {
+			f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+			b := f.join("worker-b", "boot-b", map[string]string{"claude": "credentials_unavailable"})
+			settings := func() HarnessSettings { return f.h.harness.agents["claude"].settings }
+			missing := a.reportMissing
+			missing()
+			switch {
+			case !tc.confirmed:
+				b.report()
+				f.operator(`{"action":"save","agent":"claude","revision":1,"provider":"fake","model":"new"}`)
+				f.operator(`{"action":"validate","agent":"claude","revision":2}`)
+			case !tc.aPassed:
+				// A changed key asks every Worker again and keeps the confirmation.
+				f.h.startRevalidationLocked(f.h.harness.agents["claude"])
+			}
+			rounds(2, b)
+			if s := settings(); s.Status != "failed" || s.FailureReason != "credentials_unavailable" {
+				t.Fatalf("worker-b failed and worker-a cannot answer: %+v", s)
+			}
+			missing()
+			rounds(1, b)
+			if s := settings(); s.Status != "failed" || a.checks != 0 {
+				t.Fatalf("still missing: %+v", s)
+			}
+			if problem := f.h.harnessProblemLocked("worker-a", "claude", harnessSetup{}); problem == "checking" {
+				t.Error("the computer without the program says that it checks")
+			}
+			rounds(3, a, b)
+			if s := settings(); s.Status != "passed" || s.Confirmed != tc.confirmed || a.checks == 0 {
+				t.Fatalf("the program is back: %+v, %d checks", s, a.checks)
+			}
+			b.wantOffered()
+			if tc.confirmed {
+				a.wantOffered("claude")
+			}
+		})
+	}
+}
+
+// worker-b is shown the choice in use again after the new one failed there, so it says no more about the new one.
+func TestAgentProgramGoneSettlesANewChoice(t *testing.T) {
+	for _, before := range []string{"pending", "passed"} {
+		t.Run(before, func(t *testing.T) {
+			f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+			b := f.join("worker-b", "boot-b", map[string]string{"claude": "passed"})
+			b.models = map[string]string{"new": "model_unavailable"}
+			rounds(3, b)
+			f.operator(`{"action":"save","agent":"claude","revision":1,"provider":"fake","model":"new"}`)
+			f.operator(`{"action":"validate","agent":"claude","revision":2}`)
+			rounds(3, b)
+			if before == "passed" {
+				rounds(3, a)
+			}
+			agent := f.h.harness.agents["claude"]
+			if s := agent.settings; s.Model != "new" || s.Status != before || b.reports["claude"].Revision != 1 {
+				t.Fatalf("before: %+v, worker-b at %d", s, b.reports["claude"].Revision)
+			}
+			a.reportMissing()
+			if s := agent.settings; s.Status != "failed" || s.FailureReason != "model_unavailable" {
+				t.Fatalf("no Worker can pass the new choice: %+v", s)
+			}
+			a.wantOffered()
+			b.wantOffered("claude")
+			checks := a.checks
+			rounds(4, a, b)
+			if s := agent.settings; s.Status != "passed" || s.Confirmed || a.checks == checks {
+				t.Fatalf("the program is back: %+v, %d checks", s, a.checks-checks)
+			}
+			a.wantOffered("claude")
+		})
+	}
+}
+
+// Both programs went away before worker-a could say anything, and only the one that failed the new choice came back.
+func TestAgentProgramBackWithItsFailureSettlesANewChoice(t *testing.T) {
+	f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+	b := f.join("worker-b", "boot-b", map[string]string{"claude": "passed"})
+	b.models = map[string]string{"new": "model_unavailable"}
+	rounds(3, b)
+	f.operator(`{"action":"save","agent":"claude","revision":1,"provider":"fake","model":"new"}`)
+	f.operator(`{"action":"validate","agent":"claude","revision":2}`)
+	rounds(3, b)
+	b.reportMissing()
+	a.reportMissing()
+	agent := f.h.harness.agents["claude"]
+	if s := agent.settings; s.Model != "new" || s.Status != "pending" {
+		t.Fatalf("before: %+v", s)
+	}
+	b.report()
+	if s := agent.settings; s.Status != "failed" || s.FailureReason != "model_unavailable" {
+		t.Fatalf("only worker-b is left, and it failed: %+v", s)
+	}
+	b.models = nil
+	rounds(4, a, b)
+	if s := agent.settings; s.Status != "passed" {
+		t.Fatalf("both programs are back: %+v", s)
+	}
 }
 
 func TestMentionNeedsOneReadyReplyWorker(t *testing.T) {

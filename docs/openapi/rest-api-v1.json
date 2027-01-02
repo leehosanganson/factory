@@ -6212,7 +6212,7 @@
           "revision": {"type": "integer", "minimum": 0},
           "validation": {"type": "integer", "minimum": 0},
           "result": {"type": "string", "enum": ["idle", "passed", "failed", "execution_failed"]},
-          "reason": {"type": "string"},
+          "reason": {"type": "string", "description": "With idle, program_missing means this Worker cannot run this agent until its executable returns. It does not erase a saved model check."},
           "models": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessModel"}},
           "api_key_providers": {"type": "array", "items": {"type": "string"}},
           "isolation": {"type": "string"},

@@ -355,7 +355,7 @@ func TestLiveTurnsThroughThePiBridge(t *testing.T) {
 // A Worker asks for live notes only when one of its agents can resume.
 func TestLiveNotesAreOfferedByAgentsThatResume(t *testing.T) {
 	for adapter, want := range map[string]bool{"pi": true, "a2a-pi": true, "claude": true, "codex": true, "opencode": true, "gemini": false} {
-		client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"agent": {adapter: adapter}})}
+		client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"agent": {executable: "/bin/sh", adapter: adapter}})}
 		if got := client.offersLiveNotes(); got != want {
 			t.Errorf("%s offers live notes = %v, want %v", adapter, got, want)
 		}

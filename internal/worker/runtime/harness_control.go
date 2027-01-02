@@ -30,6 +30,7 @@ type harnessAgentRun struct {
 	revision, validation uint64
 	result, reason       string
 	models               []restapi.HarnessModel
+	listing              bool // a model list runs now
 	settings             restapi.HarnessSettings
 	// key is the saved API key for settings.Provider, when that provider is one this agent uses.
 	key                                    string
@@ -92,7 +93,7 @@ func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, 
 	}
 	c.harnessMu.Lock()
 	run, ok := c.harnessRuns[agent]
-	if !ok {
+	if !ok || !run.native.programAvailable() {
 		c.harnessMu.Unlock()
 		return
 	}
@@ -131,10 +132,12 @@ func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harness
 		report = report.withoutCapabilities()
 	}
 	hasCapabilities := slices.ContainsFunc(report.Agents, func(agent harnessAgentReport) bool { return len(agent.Capabilities) > 0 })
-	hasQuotaReason := slices.ContainsFunc(report.Agents, func(agent harnessAgentReport) bool { return agent.Reason == harness.ReasonQuotaExhausted })
+	hasNewReason := slices.ContainsFunc(report.Agents, func(agent harnessAgentReport) bool {
+		return agent.Reason == harness.ReasonQuotaExhausted || agent.Reason == harness.ReasonProgramMissing
+	})
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
-	if hasQuotaReason && err != nil && status == http.StatusBadRequest {
-		report = report.withoutQuotaReason()
+	if hasNewReason && err != nil && status == http.StatusBadRequest {
+		report = report.withoutNewReasons()
 		*reply = restapi.WorkerHarnessReply{}
 		status, err = c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
 	}
@@ -181,6 +184,11 @@ func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
 			keyUsers = run.native.apiKeyProviders()
 		}
 		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: keyUsers, Isolation: run.native.isolation(), Harness: run.harness, NeedsModel: run.harness == "" && run.native.needsModel()})
+		// A missing file is not a failed model check. Keep the check for when it returns.
+		if !run.native.programAvailable() {
+			a := &report.Agents[len(report.Agents)-1]
+			a.Result, a.Reason = "idle", harness.ReasonProgramMissing
+		}
 		if run.harness == "" && len(run.native.declarations) > 0 {
 			report.Agents[len(report.Agents)-1].Capabilities = run.capabilities()
 		}
@@ -230,10 +238,13 @@ func (r harnessAgentsReport) withoutIsolation() harnessAgentsReport {
 	return r
 }
 
-func (r harnessAgentsReport) withoutQuotaReason() harnessAgentsReport {
+func (r harnessAgentsReport) withoutNewReasons() harnessAgentsReport {
 	r.Agents = slices.Clone(r.Agents)
 	for i := range r.Agents {
-		if r.Agents[i].Reason == harness.ReasonQuotaExhausted {
+		switch r.Agents[i].Reason {
+		case harness.ReasonProgramMissing:
+			r.Agents[i].Reason = ""
+		case harness.ReasonQuotaExhausted:
 			r.Agents[i].Reason = harness.ReasonUnknown
 		}
 	}
@@ -241,7 +252,7 @@ func (r harnessAgentsReport) withoutQuotaReason() harnessAgentsReport {
 }
 
 // readyAgents lists the native agents this Worker can run now. Without
-// required credentials every configured agent is offered, except a sandboxed
+// required credentials every installed agent is offered, except a sandboxed
 // one with an operator login, which is offered only while that login is usable.
 func (c *remoteWorkerClient) readyAgents() []string {
 	c.harnessMu.Lock()
@@ -249,7 +260,7 @@ func (c *remoteWorkerClient) readyAgents() []string {
 	var ready []string
 	for _, name := range sortedRunNames(c.harnessRuns) {
 		run := c.harnessRuns[name]
-		if name == "" {
+		if name == "" || !run.native.programAvailable() {
 			continue
 		}
 		if !c.requireCredentials && !run.native.hasOperatorLogin() || c.runCredentialsReadyLocked(run) {
@@ -285,20 +296,27 @@ func parseHarnessModels(output string) []restapi.HarnessModel {
 	return models
 }
 
-// refreshRunModels reads one agent's choices from its own CLI or catalog.
-func (c *remoteWorkerClient) refreshRunModels(ctx context.Context, name string) {
+// startModelList reads one agent's choices from its own CLI or catalog in the background, because a slow program must not
+// hold back the reports of the other agents. It reports false when an earlier list of this agent still runs.
+func (c *remoteWorkerClient) startModelList(ctx context.Context, name string) bool {
 	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
 	run := c.harnessRuns[name]
-	if run == nil || run.harness != "" {
-		c.harnessMu.Unlock()
-		return // No model is chosen for an agent an admin made, so none is listed.
+	if run == nil || run.harness != "" || !run.native.programAvailable() {
+		return true // No model is chosen for an agent an admin made, so none is listed.
 	}
+	if run.listing {
+		return false
+	}
+	run.listing = true
 	native := run.native
-	c.harnessMu.Unlock()
-	models := native.models(ctx)
-	c.harnessMu.Lock()
-	run.models = models
-	c.harnessMu.Unlock()
+	c.modelLists.Go(func() {
+		models := native.models(ctx)
+		c.harnessMu.Lock()
+		defer c.harnessMu.Unlock()
+		run.models, run.listing = models, false
+	})
+	return true
 }
 
 // logHarnessFailure logs the bounded reason and, when the check could not run
@@ -354,7 +372,7 @@ func (c *remoteWorkerClient) applyAgentReplyLocked(reply restapi.WorkerHarnessRe
 func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	c.harnessMu.Lock()
 	run := c.harnessRuns[name]
-	if run == nil {
+	if run == nil || !run.native.programAvailable() {
 		c.harnessMu.Unlock()
 		return
 	}
@@ -364,7 +382,7 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	run.result, run.reason = "idle", ""
 	ready := c.runCredentialsReadyLocked(run)
 	c.harnessMu.Unlock()
-	c.refreshRunModels(ctx, name)
+	c.startModelList(ctx, name)
 	result, reason := "failed", harness.ReasonUnknown
 	var cause error
 	// An unknown provider is named first: a key is never kept for one, so a
@@ -416,10 +434,17 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 		return
 	}
 	c.startCapabilityChecks(ctx)
-	for _, name := range c.runNames() {
-		c.refreshRunModels(ctx, name)
-	}
+	defer c.modelLists.Wait()
+	listed := map[string]bool{}
 	for ctx.Err() == nil {
+		// A program that was missing and is there now can offer other models.
+		for _, name := range c.runNames() {
+			c.harnessMu.Lock()
+			run := c.harnessRuns[name]
+			available := run != nil && run.native.programAvailable()
+			c.harnessMu.Unlock()
+			listed[name] = available && (listed[name] || c.startModelList(ctx, name))
+		}
 		if c.syncAgents(ctx) == nil {
 			for _, name := range c.runNames() {
 				c.harnessMu.Lock()
