@@ -114,6 +114,24 @@ func TestPreflightWarnsWhenAddressPoolsRunLow(t *testing.T) {
 	}
 }
 
+func TestPreflightThatOnlyLooksChangesNothing(t *testing.T) {
+	cfg, dir := preflightSetup(t, "ok", hostInfo)
+	cfg.WorkerID, cfg.Gateway = "worker-a", "factory-model-gateway"
+	look := sandbox.PreflightOptions{LookOnly: true}
+	if _, err := sandbox.Preflight(t.Context(), cfg, look); err != nil {
+		t.Fatalf("Preflight: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "image-present")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sandbox.Preflight(t.Context(), cfg, look); preflightCheck(err) != "image" {
+		t.Fatalf("Preflight with the image missing = %v, want the image check to fail", err)
+	}
+	if fakeCalls(t, dir, "pull") != 0 || fakeCalls(t, dir, "network create") != 0 {
+		t.Fatal("Preflight pulled an image or made a network")
+	}
+}
+
 func TestPreflightPullsAMissingImageAndChecksItsDigest(t *testing.T) {
 	cfg, dir := preflightSetup(t, "ok", hostInfo)
 	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); err != nil {
