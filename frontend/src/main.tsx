@@ -1,30 +1,27 @@
 import { dockedReview } from './layout';
 import { changeRequest, ChangeRequestContext } from './change-request';
 import { IconLink } from './icons';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import { StrictMode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, StrictMode, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek, TicketPage } from './request-peek';
 import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
-import { appear } from './motion';
 import { Announcer, useAnnounce, announce } from './announcer';
-import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
 import type { TicketAsset } from './ticket-assets';
 import { startPair } from './ticket-steps';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
-import { InboxList, type Notification } from './inbox';
-import { type CardAction, type Thread } from './thread-card';
+import { InboxList } from './inbox';
+import type { CardAction, Thread } from './thread-card';
 import { answerPending, personWorking, requestStatus } from './status';
 import { threadAgentLabel } from './agent-field';
 import { AdminInvites } from './assignee-picker';
 import { shownAssignment, usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels } from './ticket-fields';
-import { clearComments, commentFailure, nextSequence, removeStoredComment, restoreWrites, storeComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
+import { clearComments, commentFailure, nextSequence, removeStoredComment, storeComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
 import type { Entry } from './discussion-rows';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
@@ -51,7 +48,7 @@ import { AccountName } from './account-name';
 import { ChoosePasswordPage, PasswordSettings } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
-import { type RequestTemplate, RequestTemplatesPanel, startNextRequestFrom, takeNextStart } from './request-templates';
+import { RequestTemplatesPanel, startNextRequestFrom, takeNextStart, type RequestTemplate } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { CalendarPage } from './calendar';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
@@ -60,7 +57,7 @@ import { NewProject } from './project-edit';
 import { ProjectPage } from './project-page';
 import { startFolder, useProjects } from './project-directory';
 import { EverythingPage } from './everything';
-import { confirmLeave, hasUnsavedWork } from './notebook-page';
+import { confirmLeave } from './notebook-page';
 import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
@@ -75,193 +72,51 @@ import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
-import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
+import { api, idempotency, type ApiError } from './api';
 import { limitationWords } from './limitation-words';
 import type { History } from './operations';
 import { Activity } from './activity';
 import { shorten } from './recent-requests';
-import { agentAddress, agentFromHash, type Route, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash } from './route';
+import { agentFromHash, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash, type Route } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
-import { type Loaded, RunSheet, TasksAndSchedules } from './tasks-and-schedules';
+import { RunSheet, TasksAndSchedules, type Loaded } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
-import { type ThreadPage, type ThreadRead, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, savedAfter, withSaved } from './thread-reads';
+import { newestThreadRead, mergeThreadReads, patchThread, savedAfter, withSaved, type ThreadPage, type ThreadRead, type SavedFields } from './thread-reads';
 import { readPages, type ThreadPagination, type ThreadReadMode } from './thread-pages';
 import { useLatestCallback } from './use-latest-callback';
+import { useSession, projectsOf } from './use-session';
+import { useAddress } from './use-address';
+import { useNotices } from './use-notices';
+import { useInbox } from './use-inbox';
 import './style.css';
 
 const threadListTimeoutMs = 10_000;
 // Loaded history is several reads, so it rests between two refreshes.
 const historyRestMs = 3000;
 
-// projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
-const projectsOf = (session: Session) => JSON.stringify([session.repositories ?? [], session.folder_projects ?? [], session.limited_projects ?? []]);
 const noFolders: string[] = [];
 
 replaceOldLinks();
 
 function App() {
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
-  const [hash, setHash] = useState(() => window.location.hash);
-  const request = /^#request\/([^/]+)(\/page)?$/.exec(hash);
-  const requestID = request ? decodeRequestID(request[1]) : '';
-  const fullPage = Boolean(request?.[2]);
+  const auth = useSession(unmount);
+  const { session, setSession, sessionFailed, checkSession, overtakeChecks, mounted, loginGeneration } = auth;
+  const address = useAddress(auth);
+  const { route, hash, requestID, fullPage, replaceAddress, markShown, newRequest, setNewRequest } = address;
+  const notices = useNotices(route);
+  const { notice, setNotice, setupNotice } = notices;
   const [unavailable, setUnavailable] = useState('');
   const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
-  const [sessionFailed, setSessionFailed] = useState(false);
-  const [session, setSession] = useState<Session>({ authenticated: false });
-  const { authenticated, role, csrf, principal_id, must_change_password } = session;
-  const signedIn = useRef({ authenticated, role, csrf, principal_id, must_change_password, read: 0, prompted: '' });
-  useLayoutEffect(() => {
-    signedIn.current = { authenticated, role, csrf, principal_id, must_change_password, read: 0, prompted: '' };
-  }, [authenticated, role, csrf, principal_id, must_change_password]);
-
-  const checkSession = useCallback(async (): Promise<'same' | 'changed' | 'unknown' | 'overtaken'> => {
-    const started = signedIn.current;
-    if (!started.authenticated || started.must_change_password) return 'changed';
-    const read = ++started.read;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 4000);
-    let current: Session | undefined;
-    try {
-      const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      if (response.ok) current = await response.json();
-    } catch { /* A failed check says nothing about who is signed in. */ }
-    finally { window.clearTimeout(timeout); }
-    if (!mounted.current || started !== signedIn.current) return 'changed';
-    const fallback = started.prompted ? 'changed' : 'unknown';
-    if (read !== started.read) return started.prompted ? 'changed' : 'overtaken';
-    if (typeof current?.authenticated !== 'boolean') { setSessionFailed(true); return fallback; }
-    setSessionFailed(false);
-    if (!current.authenticated || current.role !== started.role || current.csrf !== started.csrf || current.principal_id !== started.principal_id) {
-      // A note can block the reload. Ask only once for the same answer, but keep checking.
-      const replacement = current.authenticated ? JSON.stringify([current.principal_id, current.role, current.csrf]) : 'signed out';
-      if (started.prompted === replacement) return 'changed';
-      started.prompted = replacement;
-      // Unmount first so the old editor cannot block navigation or write back a draft after cleanup.
-      const replaced = current.authenticated && (!started.principal_id || current.principal_id !== started.principal_id);
-      if (replaced || !current.authenticated) clearComments();
-      else ticketWrites.reset();
-      if (replaced) root.unmount();
-      // Without a personal ID we cannot tell who returns, so remove the words even on expiry.
-      if (replaced || !started.principal_id) clearUnsentText();
-      window.location.reload();
-      return 'changed';
-    }
-    started.prompted = '';
-    if (typeof current.execution_ready === 'boolean') setSession((previous) => {
-      // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
-      const can_invite = current.can_invite || previous.can_invite && routeFromHash(window.location.hash) === 'users';
-      return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && previous.account_name === current.account_name && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
-        ? previous : { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
-    });
-    return 'same';
-  }, []);
-  useEffect(() => {
-    // Back can bring a signed-in page out of the browser's memory. Nobody sees it until the server says that it is still theirs.
-    if (!authenticated) return;
-    let visit = 0;
-    const hide = (event: PageTransitionEvent) => {
-      visit++;
-      if (event.persisted) document.documentElement.hidden = true;
-    };
-    const show = async (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      const mine = ++visit;
-      let answer;
-      let failed = 0;
-      // The checks on focus and every five seconds can overtake this one. That says nothing, so ask again.
-      // A check left over from an earlier visit stops, or the two would overtake each other for ever.
-      do {
-        answer = await checkSession();
-        if (mine !== visit) return;
-      } while (answer === 'overtaken' || answer === 'unknown' && failed++ === 0);
-      if (answer !== 'same') { root.unmount(); window.location.reload(); }
-      else document.documentElement.hidden = false;
-    };
-    window.addEventListener('pagehide', hide);
-    window.addEventListener('pageshow', show);
-    return () => { window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); };
-  }, [authenticated, checkSession]);
-  const [newRequest, setNewRequest] = useState(false);
-  const lastHash = useRef(window.location.hash);
-  const placeOf = useRef(new Map<string, number>());
-  const revertingHash = useRef(false);
-  // leaving is set while a navigation the person agreed to in the leave confirm goes ahead.
-  const leaving = useRef(false);
-  useEffect(() => {
-    // A navigation that would leave unsaved notebook text or a picture still being added is undone unless the person agrees to leave.
-    const changed = () => {
-      if (revertingHash.current) {
-        revertingHash.current = false;
-        return;
-      }
-      if (leaving.current) leaving.current = false;
-      else if (!lastHash.current.startsWith('#request/') && hasUnsavedWork()) {
-        const target = window.location.hash;
-        revertingHash.current = true;
-        window.location.hash = lastHash.current;
-        void confirmLeave().then((ok) => {
-          if (!ok) {
-            setNewRequest(false);
-            return;
-          }
-          leaving.current = true;
-          window.location.hash = target;
-        });
-        return;
-      }
-      // Board and Inbox come back where they were left. A ticket has its own way back (openThread).
-      if (!lastHash.current.startsWith('#request/')) placeOf.current.set(routeFromHash(lastHash.current), window.scrollY);
-      replaceOldLinks();
-      lastHash.current = window.location.hash;
-      const next = routeFromHash(window.location.hash);
-      setRoute(next);
-      setHash(window.location.hash);
-      if (next === 'workbench') void checkSession();
-    };
-    window.addEventListener('hashchange', changed);
-    return () => window.removeEventListener('hashchange', changed);
-  }, [checkSession]);
-  // A finished action's message does not follow the person to another page.
-  useEffect(() => leavePage(pageOf(hash)), [hash]);
   const roles = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.role ?? ''])), [session.agents]);
   const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
   const agentNames = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.label])), [session.agents]);
   const [newProject, setNewProject] = useState('');
   const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '', route === 'everything');
-  // The AI model settings became each agent's own page, so their addresses, which are still in links and notes, lead there.
-  const moved = session.authenticated && session.role === 'operator' ? agentAddress(hash, session.agents ?? []) : undefined;
-  const replaceAddress = useCallback((address: string) => {
-    if (!address.startsWith('#')) { window.location.replace(address); return; }
-    window.history.replaceState(null, '', address);
-    lastHash.current = address;
-    setRoute(routeFromHash(address));
-    setHash(address);
-  }, []);
-  useLayoutEffect(() => { if (moved) replaceAddress(moved); }, [moved, replaceAddress]);
-  useEffect(() => {
-    if (route === 'harness' || route === 'agents' || route === 'users') {
-      const id = hash === '#setup' ? 'setup-checklist-title' : route === 'harness' ? 'settings-title' : `${route}-title`;
-      const heading = (route === 'agents' && document.getElementById('agent-title')) || document.getElementById(id);
-      // Setup is first in Settings. Keep any load error above it in view too.
-      window.scrollTo(0, 0);
-      heading?.focus({ preventScroll: true });
-    } else if (route === 'inbox' || hash === '#workbench') window.scrollTo(0, placeOf.current.get(route) ?? 0);
-    else if (route === 'project') window.scrollTo(0, 0);
-  }, [route, hash, session.authenticated]);
-  const lastRoute = useRef(route);
-  useLayoutEffect(() => {
-    if (lastRoute.current === route) return;
-    lastRoute.current = route;
-    const page = document.querySelector('.page-frame');
-    if (page) appear(page);
-  }, [route]);
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
-  const loginGeneration = useRef(0);
   const [loginPending, setLoginPending] = useState(false);
   // A provider sign-in comes back to the page with its outcome, which can be the second step still to do.
   const [loginError, setLoginError] = useState('');
@@ -272,21 +127,7 @@ function App() {
   const [secondStep, setSecondStep] = useState(() => signInOutcome().secondStep);
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
-  const [notice, setNoticeText] = useState('');
-  const [setupNotice, setSetupNotice] = useState(() => setupOutcome().signedIn ? setupOutcome().message : '');
   const [loginHint, setLoginHint] = useState(() => setupOutcome().signedIn ? '' : setupOutcome().message);
-  // A message belongs to the page that produced it, so leaving the page clears it.
-  const shownRoute = useRef(route);
-  useEffect(() => {
-    if (shownRoute.current !== route) { shownRoute.current = route; setNoticeText(''); setSetupNotice(''); }
-  }, [route]);
-  // The inline notice holds a failure to read the page's data, announced each time it is set, even with the same words.
-  // The result of the person's own action goes to the action toast instead, as one message.
-  const setNotice = useCallback((message: string, tone: 'error' | 'success' = 'error') => {
-    if (tone === 'success') { if (message) notify(message); return; }
-    setNoticeText(message);
-    announce(message, 'assertive');
-  }, []);
   const [jobs, setJobs] = useState<Loaded<Job>>({});
   const selectionGeneration = useRef(0);
   const activeSelection = useRef('');
@@ -312,12 +153,6 @@ function App() {
   const [threadReadOnly, setThreadReadOnly] = useState(false);
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
-  // Before the effects of the pages, whose first reads belong to the new session.
-  useLayoutEffect(forgetActions, [session.authenticated]);
-  useLayoutEffect(() => {
-    if (authenticated) restoreWrites(principal_id);
-    return () => ticketWrites.reset();
-  }, [authenticated, principal_id, csrf, must_change_password]);
   const { people, loaded: peopleLoaded, peopleError } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
@@ -351,73 +186,10 @@ function App() {
   const [threadLoading, setThreadLoading] = useState('');
   const [threadPageError, setThreadPageError] = useState('');
   const [threadJobs, setThreadJobs] = useState<Job[]>([]);
-  const [notifications, setNotifications] = useState<Notification[]>();
-  const [inboxError, setInboxError] = useState('');
-  const [lastSeen, setLastSeen] = useState(0);
-  const [opened, setOpened] = useState<number[]>([]);
-  // What had been read when the Inbox opened. Its rows keep their unread marks until the person leaves the page.
-  const [visit, setVisit] = useState<{ seen: number }>();
-  const inboxRead = useRef<AbortController | null>(null);
-  const refreshInbox = useCallback(async () => {
-    if (inboxRead.current) return;
-    const controller = new AbortController();
-    inboxRead.current = controller;
-    try {
-      const page = await api<{ notifications?: Notification[] }>('/v1/notifications?limit=50', { signal: controller.signal }, session.csrf);
-      if (!controller.signal.aborted) {
-        setNotifications(page.notifications ?? []);
-        setInboxError('');
-      }
-    } catch {
-      if (!controller.signal.aborted) setInboxError("Couldn't load Inbox.");
-    } finally {
-      if (inboxRead.current === controller) inboxRead.current = null;
-    }
-  }, [session.csrf]);
-  // Completion IDs are ordered, but the API has no read receipts.
-  const seenKey = session.principal_id && 'factory.inbox.lastSeen.' + session.principal_id;
-  useLayoutEffect(() => { setOpened([]); setLastSeen(0); setVisit(undefined); }, [seenKey]);
-  useLayoutEffect(() => {
-    if (route !== 'inbox') setVisit(undefined);
-    if (!notifications) return;
-    const newest = route === 'inbox' ? Math.max(0, ...notifications.map(item => item.id)) : 0;
-    let seen = newest;
-    // The open ticket's latest notice counts as read, however the ticket was opened.
-    const read = notifications.find(item => item.thread_id === requestID)?.id;
-    const add = (ids: number[]) => read && !ids.includes(read) ? [...ids, read] : ids;
-    let saved: number[] = [];
-    let stored = 0;
-    if (seenKey) {
-      try {
-        const value = Number(localStorage.getItem(seenKey));
-        const listed = new Set(notifications.map(item => item.id));
-        saved = (localStorage.getItem(seenKey + '.opened') ?? '').split(',').map(Number).filter(id => listed.has(id));
-        if (newest) localStorage.removeItem(seenKey + '.opened');
-        else if (read && !saved.includes(read)) localStorage.setItem(seenKey + '.opened', add(saved).join(','));
-        stored = Number.isSafeInteger(value) ? value : 0;
-        seen = Math.max(stored, newest);
-        if (newest > stored) localStorage.setItem(seenKey, String(newest));
-      } catch { /* Keep tracking this tab when browser storage is blocked. */ }
-    }
-    setOpened(previous => add([...new Set([...previous, ...saved])]));
-    if (route === 'inbox') setVisit(previous => previous ?? { seen: Math.max(stored, lastSeen) });
-    setLastSeen(previous => Math.max(previous, seen));
-  }, [route, requestID, notifications, seenKey, lastSeen]);
-  // Newest first. A comment or assignment doesn't settle an earlier question.
-  const notices = new Map<string, Notification>();
-  const transitions = new Map<string, string>();
-  for (const item of notifications ?? []) {
-    if (!notices.has(item.thread_id)) notices.set(item.thread_id, item);
-    if (!transitions.has(item.thread_id) && (item.status === 'needs_answer' || item.status === 'done')) {
-      transitions.set(item.thread_id, item.status);
-    }
-  }
-  const inboxRows = [...notices.values()];
-  const unreadSince = (seen: number) => (item: Notification) => item.id > seen && !opened.includes(item.id);
-  const unread = inboxRows.filter(unreadSince(visit?.seen ?? lastSeen)).length;
+  const inbox = useInbox(session, address);
+  const { refreshInbox } = inbox;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
-  const mounted = useRef(true);
   const activeThreadID = useRef('');
   const threadHeading = useRef<HTMLHeadingElement>(null);
   const boardScroll = useRef<number | null>(null);
@@ -572,11 +344,6 @@ function App() {
       if (loginGeneration.current === 0) setLoginError(signInOutcome().message);
     }).finally(() => setSessionLoaded(true));
   }, []);
-  useEffect(() => {
-    const requireChange = () => setSession((previous) => previous.authenticated && !previous.must_change_password ? { ...previous, must_change_password: true } : previous);
-    window.addEventListener(passwordChangeRequiredEvent, requireChange);
-    return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
-  }, []);
   const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
   useEffect(() => {
     if (!session.authenticated || session.must_change_password) return;
@@ -595,8 +362,7 @@ function App() {
       if (activeThreadID.current) void inspectThread(activeThreadID.current, undefined, true);
     }, 5000);
     return () => {
-      inboxRead.current?.abort();
-      inboxRead.current = null;
+      inbox.stop();
       const read = threadListRead.current;
       threadListRead.current = null;
       read?.controller.abort();
@@ -606,13 +372,9 @@ function App() {
     // inspectThread is a new function each render; depending on it would restart the session timers every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, checkSession, refreshInbox]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      stream.current?.close();
-      window.clearTimeout(refreshTimer.current);
-    };
+  useEffect(() => () => {
+    stream.current?.close();
+    window.clearTimeout(refreshTimer.current);
   }, []);
 
   const historyOpen = () => !!threadPaginationRef.current.depth || boardScope === 'project' && !!projectPagination.current.depth;
@@ -695,7 +457,7 @@ function App() {
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
       moving.current.clear(); setMoves(new Map());
-      clearUnsentText(); savedFields.current.clear(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); savedFields.current.clear(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); inbox.reset(); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); notices.reset(); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -1010,8 +772,7 @@ function App() {
       boardScroll.current = window.scrollY;
       history.pushState({ fromBoard: true }, '', target);
     }
-    lastHash.current = target;
-    setHash(target);
+    markShown(target);
   }
   function closePeek() {
     if (history.state?.fromBoard) history.back();
@@ -1263,8 +1024,8 @@ function App() {
   useAnnounce(!!requestID && thread?.id !== requestID && unavailable === requestID && 'This ticket is not available.', 'assertive');
   useAnnounce(threadPageError, 'assertive');
   useAnnounce(boardScope === 'project' && projectError, 'assertive');
-  useAnnounce(route === 'inbox' && inboxError, 'assertive');
-  useAnnounce(route === 'inbox' && !inboxError && !notifications && 'Loading Inbox', 'polite', 1000);
+  useAnnounce(route === 'inbox' && inbox.inboxError, 'assertive');
+  useAnnounce(route === 'inbox' && !inbox.inboxError && !inbox.rows && 'Loading Inbox', 'polite', 1000);
   useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading tickets', 'polite', 1000);
 
   const [imported, setImported] = useState(false);
@@ -1338,7 +1099,7 @@ function App() {
           pages={pages}
           projects={directory.links}
           activeProject={directory.current?.href}
-          unread={unread}
+          unread={inbox.unread}
           current={navPage}
           theme={<ThemeSwitch />}
           onSwitchTheme={() => chooseTheme(getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'light' : 'dark')}
@@ -1375,18 +1136,18 @@ function App() {
     const name = thread && threadAgentLabel(session.agents, thread);
     return name === 'Any agent' ? undefined : name;
   };
-  const inbox = <InboxList rows={notifications && inboxRows} asked={(id) => transitions.get(id) === 'needs_answer'}
-    unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
-    open={selectThread} canAnswer={!operator}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
   if (current === 'project') return frame(<ProjectPage showBacklog={() => { setImported(true); window.location.hash = '#workbench'; void refreshBoard(); }} key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={checkSession} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={checkSession} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'asset') return frame(<AssetAddress hash={hash} open={replaceAddress}/>);
-  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
+  if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>
+    <InboxList rows={inbox.rows} asked={inbox.asked} unread={inbox.isUnread} threads={threads} agentOf={agentOf} error={inbox.inboxError} retry={() => void inbox.refreshInbox()}
+      open={selectThread} canAnswer={!operator}/>
+  </Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
-    {session.password_change && <PasswordSettings onChanged={() => { signedIn.current.read++; }} csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
+    {session.password_change && <PasswordSettings onChanged={overtakeChecks} csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns oidcName={session.sign_in_names?.oidc} key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents' || current === 'users') {
     if (hash.startsWith('#users/')) return frame(<PersonPage key={hash} id={decodeRequestID(hash.slice('#users/'.length))} threads={teamThreads}/>);
@@ -1559,4 +1320,5 @@ function App() {
 
 // An invite link opens its own page, before any account or setup check.
 const root = createRoot(document.getElementById('root')!);
+const unmount = () => root.unmount();
 root.render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? insecure ? <InsecureAddress/> : <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);
