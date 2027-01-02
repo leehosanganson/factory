@@ -16,8 +16,11 @@ endif
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
 DASHBOARD = internal/web/assets/index.html
-DASHBOARD_SOURCES := $(shell find frontend/src frontend/public 2>/dev/null) $(addprefix frontend/,index.html package.json package-lock.json tsconfig.json vite.config.ts dev-server.mjs)
-NODE_MODULES = frontend/node_modules/.package-lock.json
+DASHBOARD_SOURCES := $(shell find frontend/src frontend/public 2>/dev/null) $(addprefix frontend/,index.html package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json vite.config.ts dev-server.mjs)
+NODE_MODULES = frontend/node_modules/.modules.yaml
+# pnpm and its one version come from "packageManager" in package.json, which corepack reads. Corepack is part of Node.js 24.
+INSTALL_FRONTEND = command -v pnpm >/dev/null || { echo 'Building the dashboard needs Node.js 24 and pnpm. With Node.js 24, run: mkdir -p ~/.local/bin && corepack enable --install-directory ~/.local/bin pnpm (that folder must be on your PATH; on NixOS, install the package pnpm instead). For the factory commands without the dashboard: go build -o bin/factory ./cmd/factory' >&2; exit 1; }; \
+	cd frontend && pnpm install --frozen-lockfile
 GO_DASHBOARD = -tags dashboard
 
 build: $(DASHBOARD)
@@ -25,11 +28,10 @@ build: $(DASHBOARD)
 	go build $(GO_DASHBOARD) -o bin/factory ./cmd/factory
 
 $(DASHBOARD): $(DASHBOARD_SOURCES) | $(NODE_MODULES)
-	npm run build --prefix frontend
+	cd frontend && pnpm run build
 
-$(NODE_MODULES): frontend/package.json frontend/package-lock.json
-	@command -v npm >/dev/null || { echo 'Building the dashboard needs Node.js 24. For the factory commands without the dashboard: go build -o bin/factory ./cmd/factory' >&2; exit 1; }
-	npm ci --prefix frontend
+$(NODE_MODULES): frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml
+	@$(INSTALL_FRONTEND)
 	@touch $@
 
 .PHONY: desktop-check desktop-build
@@ -42,31 +44,31 @@ desktop-build:
 	cd desktop && cargo tauri build --ci
 
 frontend-dev:
-	npm ci --prefix frontend
-	npm run dev --prefix frontend
+	@$(INSTALL_FRONTEND)
+	cd frontend && pnpm run dev
 
 frontend-build:
-	npm ci --prefix frontend
-	npm run build --prefix frontend
+	@$(INSTALL_FRONTEND)
+	cd frontend && pnpm run build
 
 # The web app's rules, without a browser or a server.
 test-frontend-unit: $(NODE_MODULES)
-	npm run test:unit --prefix frontend
+	cd frontend && pnpm run test:unit
 
 frontend-check:
-	npm ci --prefix frontend
-	npm run lint --prefix frontend
+	@$(INSTALL_FRONTEND)
+	cd frontend && pnpm run lint
 	node frontend/import-rules.mjs
 	node frontend/typed-values.mjs
 	@# Screens announce through frontend/src/announcer.tsx only (ui-design skill, section 8).
 	@if grep -rnE 'aria-live|role="(status|alert)"|role=\{[^}]*(status|alert)' frontend/src --include='*.tsx' --include='*.ts' | grep -v '^frontend/src/announcer.tsx:'; then echo 'Use announce() from frontend/src/announcer.tsx instead of aria-live, role="status" or role="alert".'; exit 1; fi
-	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json && npx tsc -p ../e2e/tsconfig.check.json
-	npm run test:unit --prefix frontend
+	cd frontend && pnpm exec tsc -p e2e/tsconfig.json --noEmit && pnpm exec tsc -p journeys/tsconfig.json && pnpm exec tsc -p ../e2e/tsconfig.check.json
+	cd frontend && pnpm run test:unit
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
 	node --test frontend/e2e/changed-tests.test.mjs
 	node --test frontend/journey.test.mjs frontend/typed-values.test.mjs
-	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; export FACTORY_ASSET_OUT_DIR="$$output"; npm run build --prefix frontend; \
+	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; export FACTORY_ASSET_OUT_DIR="$$output"; (cd frontend && pnpm run build); \
 	node --test frontend/inter-assets.test.mjs; \
 	test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16
 
@@ -75,22 +77,25 @@ frontend-check:
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
 test-dashboard-e2e: build $(NODE_MODULES)
-	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
+	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then cd frontend && pnpm exec playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
 	cd frontend && node --test library.test.mjs
-	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend -- $(PLAYWRIGHT_ARGS)
+	cd frontend && pnpm run $(DASHBOARD_E2E_SCRIPT) $(PLAYWRIGHT_ARGS)
+
+PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.58.2-noble
+# That image has corepack, but no pnpm. The store stays outside the mounted folder.
+CONTAINER_INSTALL = corepack pnpm install --frozen-lockfile --silent --store-dir /tmp/pnpm-store
 
 # Run dashboard browser specs in the Playwright image the end-to-end suite uses, so no local browser is needed:
 # `make e2e-spec SPEC=e2e/theme.spec.ts`. GREP picks tests by title, PLAYWRIGHT_ARGS adds options such as
 # --repeat-each=20, and FACTORY_E2E_WORKERS sets how many workers (and fixture servers) run. A spec with its own
 # fixture needs its variable, such as FACTORY_E2E_SETUP_DIR=1 for teammate-accounts.
-PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.58.2-noble
 e2e-spec: $(DASHBOARD)
 	mkdir -p bin
 	CGO_ENABLED=0 go build $(GO_DASHBOARD) -o bin/factory ./cmd/factory
-	docker run --rm --init --ipc=host --user "$$(id -u):$$(id -g)" --env HOME=/tmp --env NPM_CONFIG_UPDATE_NOTIFIER=false --env CI --env FACTORY_E2E_WORKERS \
+	docker run --rm --init --ipc=host --user "$$(id -u):$$(id -g)" --env HOME=/tmp --env CI --env FACTORY_E2E_WORKERS \
 		--env FACTORY_E2E_SETUP_DIR --env FACTORY_E2E_SIGN_IN_PROVIDERS --env FACTORY_E2E_PASSWORD_LOGIN \
 		--volume "$(CURDIR):/work" --workdir /work/frontend $(PLAYWRIGHT_IMAGE) \
-		sh -c '[ -d node_modules ] || npm ci --no-audit --no-fund --silent; exec npx playwright test "$$@"' sh $(SPEC) $(if $(GREP),--grep '$(GREP)') $(PLAYWRIGHT_ARGS)
+		sh -c '[ -d node_modules ] || $(CONTAINER_INSTALL); exec node_modules/.bin/playwright test "$$@"' sh $(SPEC) $(if $(GREP),--grep '$(GREP)') $(PLAYWRIGHT_ARGS)
 
 # Local three-service stack. The Worker runs Claude Code; with SANDBOX=off it
 # mounts your Claude Code login (~/.claude/.credentials.json) when it exists,
@@ -249,14 +254,14 @@ logs:
 	$(COMPOSE)$(SANDBOX_FILES) logs --follow
 
 # Back up the Compose stack to one private file, and restore it. They run the
-# Factory CLI on the host; without Go and Node.js installed, Docker builds it.
+# Factory CLI on the host; without Go and pnpm installed, Docker builds it.
 DESTINATION ?=
 BACKUP ?=
 REPLACE ?=
 RECOVER ?=
 .PHONY: backup restore host-cli
 host-cli:
-	@if command -v go >/dev/null && command -v npm >/dev/null; then $(MAKE) --no-print-directory build; else \
+	@if command -v go >/dev/null && command -v pnpm >/dev/null; then $(MAKE) --no-print-directory build; else \
 	  case "$$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=amd64 ;; esac; \
 	  docker build --quiet --target cli --platform "$$(uname -s | tr '[:upper:]' '[:lower:]')/$$arch" --output type=local,dest=bin . >/dev/null; fi
 
@@ -442,8 +447,8 @@ ifeq ($(E2E_SANDBOX),1)
 	@# Every agent run starts a sandbox container, and none is left after its job.
 	@set -eu; events="$$(mktemp)"; docker events --filter type=container --filter event=start --filter "$(E2E_SANDBOX_LABEL)" --format '{{.Actor.Attributes.name}}' >"$$events" & watcher=$$!; \
 	  trap 'kill $$watcher 2>/dev/null || true; rm -f "$$events"' EXIT; \
-	  $(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test 01 02 03 --grep-invert "@after-restart|@github|@sign-in-off"'; \
-	  $(E2E_PLAYWRIGHT) npx playwright test --grep @github; \
+	  $(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test 01 02 03 --grep-invert "@after-restart|@github|@sign-in-off"'; \
+	  $(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep @github; \
 	  for attempt in $$(seq 30); do \
 	    left="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)") $$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
 	    if [ -z "$$(echo $$left)" ]; then break; fi; sleep 1; \
@@ -452,13 +457,13 @@ ifeq ($(E2E_SANDBOX),1)
 	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge 3 || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
 	  test -z "$$(echo $$left)" || { echo "Sandbox containers or networks left after their jobs: $$left" >&2; exit 1; }
 else
-	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert "@after-restart|@github|@sign-in-off"'
+	$(E2E_PLAYWRIGHT) sh -c '$(CONTAINER_INSTALL) && node_modules/.bin/playwright test --grep-invert "@after-restart|@github|@sign-in-off"'
 	$(E2E_COMPOSE) restart controller worker
 	$(E2E_COMPOSE) up --detach --wait
-	$(E2E_PLAYWRIGHT) npx playwright test --grep @after-restart
-	$(E2E_PLAYWRIGHT) npx playwright test --grep @github
+	$(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep @after-restart
+	$(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep @github
 	$(E2E_ENV) FACTORY_SIGN_IN=off $(E2E_COMPOSE_ARGS) up --detach --wait controller
-	$(E2E_PLAYWRIGHT) npx playwright test --grep @sign-in-off
+	$(E2E_PLAYWRIGHT) node_modules/.bin/playwright test --grep @sign-in-off
 endif
 
 e2e-up:
@@ -594,8 +599,8 @@ code-users:
 GOVULNCHECK_VERSION ?= v1.11.0
 vulncheck:
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
-	cd frontend && npm audit --audit-level=high
-	cd e2e && npm audit --audit-level=high
+	cd frontend && pnpm audit --audit-level=high
+	cd e2e && pnpm audit --audit-level=high
 
 # Override the name for parallel test runs. No application volumes are mounted.
 POSTGRES_TEST_CONTAINER ?= factory-postgres-test
@@ -679,7 +684,7 @@ help:
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
 		lint 'Run staticcheck at a pinned version' \
-		vulncheck 'Scan Go and npm dependencies for known vulnerabilities (govulncheck and npm audit)' \
+		vulncheck 'Scan Go and npm dependencies for known vulnerabilities (govulncheck and pnpm audit)' \
 		test-postgres-up 'Start the disposable PostgreSQL 18 test service' \
 		test-postgres 'Run PostgreSQL integration tests and remove the disposable container' \
 		test-postgres-down 'Stop the PostgreSQL 18 test service' \

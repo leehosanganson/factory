@@ -185,7 +185,11 @@ func main() {
 		web = false
 	}
 	if web {
-		run("npm", "--offline", "--prefix", "frontend", "run", "test:unit")
+		// Node.js runs the script itself, so a Worker without pnpm or a network can do it.
+		if err := os.Chdir("frontend"); err != nil {
+			log.Fatal(err)
+		}
+		run("node", "--run", "test:unit")
 	} else if !tested {
 		fmt.Println("No tests were run: no matching local unit tests for these changes.")
 		os.Exit(77)

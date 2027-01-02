@@ -32,7 +32,7 @@ export const test = base.extend<{ factory: Factory; users: Map<string, User>; ph
   // paper holds the ID of an asset that a person wrote down.
   // eslint-disable-next-line no-empty-pattern
   paper: async ({}, use) => use({ id: '' }),
-  // recorder writes the journey down for people and agents, only when `npm run journey` asks for it.
+  // recorder writes the journey down for people and agents, only when `pnpm run journey` asks for it.
   recorder: async ({ page }, use, info) => {
     const out = process.env.JOURNEY_OUT;
     if (!out) return use(undefined);

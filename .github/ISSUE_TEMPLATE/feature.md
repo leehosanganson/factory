@@ -45,7 +45,7 @@ Agreed journey: <!-- link to the folder on the mock-ups branch by its commit, an
 
 **What changes from today**
 
-<!-- The lines that `npm run journey -- "<scenario>" --out <draft> --against <today>` prints. Mark each part that the app does not have yet with "New". Keep only the lines that belong to this change. -->
+<!-- The lines that `pnpm run journey "<scenario>" --out <draft> --against <today>` prints. Mark each part that the app does not have yet with "New". Keep only the lines that belong to this change. -->
 
 ```diff
 ```

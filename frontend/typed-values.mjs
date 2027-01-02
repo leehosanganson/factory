@@ -1,6 +1,6 @@
 // Keeps hand-typed sizes and colours from growing (#1243). Run by `make frontend-check`.
 // typed-values.json holds how often each file types each value. A new one fails with its place: use a name from src/styles/base.css.
-// `npm run typed-values` writes the list again after values are gone, or moved to another file. It refuses when there are more.
+// `pnpm run typed-values` writes the list again after values are gone, or moved to another file. It refuses when there are more.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +65,7 @@ function main() {
     return 0;
   }
   if (more.length) console.error(`New values typed by hand. Use a name from src/styles/base.css, as docs/ux/taste.md says. Each line shows every place of the value in that file:\n${more.join('\n')}`);
-  if (fewer.length) console.error(`Fewer typed values than listed. Run \`npm run typed-values --prefix frontend\` to keep it so:\n${fewer.join('\n')}`);
+  if (fewer.length) console.error(`Fewer typed values than listed. Run \`pnpm run typed-values\` in frontend/ to keep it so:\n${fewer.join('\n')}`);
   return more.length || fewer.length ? 1 : 0;
 }
 
