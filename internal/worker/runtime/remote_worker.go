@@ -116,6 +116,8 @@ type remoteWorkerClient struct {
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished
+	// signIns are hidden in everything that is sent.
+	signIns ownSignIns
 	// sandbox runs every agent when the Worker's sandbox is on.
 	sandbox *sandboxExecutor
 	// host runs every agent and check in the host sandbox when it is on.
@@ -1460,6 +1462,7 @@ func monitorRemoteAttempt(ctx context.Context, cancel context.CancelCauseFunc, c
 		deadline := time.Now().Add(grace)
 		var lastExtra time.Time
 		for {
+			client.ownSignInValues() // an agent can renew its sign-in more than once in a run
 			sent := time.Now()
 			requestCtx, stopRequest := context.WithTimeout(ctx, min(remoteWorkerHTTPTimeout, time.Until(deadline)))
 			requested, err := client.heartbeat(requestCtx, attempt)
@@ -1762,7 +1765,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if status == restjobs.StatusCanceled {
 		evidence.Failure, evidence.Reply, evidence.ReplyTruncated = "", "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut, AwaitingAnswer: evidence.AwaitingAnswer}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: hideAttemptChanges(evidence.Changes, client, claim), ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut, AwaitingAnswer: evidence.AwaitingAnswer}}
 	if status == restjobs.StatusSucceeded {
 		// It goes with the result, so the run is not over before the Controller has decided about each file.
 		outcome.HandIn = handIn

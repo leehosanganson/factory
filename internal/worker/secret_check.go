@@ -124,11 +124,20 @@ func (s *publicationScan) delta(base, tip string) error {
 		if s.add("File name", 1, name) != nil {
 			return errIncomplete
 		}
-		if fields[1] == "160000" || lockFile(name) {
+		if fields[1] == "160000" {
 			continue
 		}
 		old, newID := fields[2], fields[3]
 		if old == newID {
+			continue
+		}
+		if lockFile(name) {
+			if fields[0] == ":000000" || fields[0] == ":160000" {
+				old = ""
+			}
+			if err := s.knownInLockFile(name, old, newID); err != nil {
+				return err
+			}
 			continue
 		}
 		if size, err := s.git(32, "cat-file", "-s", newID); err != nil {
@@ -174,6 +183,30 @@ func (s *publicationScan) delta(base, tip string) error {
 		}
 	}
 	return nil
+}
+
+// knownInLockFile looks for known texts only: the checksums in a lock file look like secrets to the rules.
+func (s *publicationScan) knownInLockFile(name, old, newID string) error {
+	if len(secretscan.Known(s.ctx)) == 0 {
+		return nil
+	}
+	text, err := s.object("blob", newID, secretscan.MaxTotal)
+	if err != nil {
+		return err
+	}
+	before := ""
+	if old != "" {
+		if before, err = s.object("blob", old, secretscan.MaxTotal); err != nil {
+			return err
+		}
+	}
+	for _, match := range secretscan.FindKnown(s.ctx, text, before) {
+		if err := s.add(name, match.Line+1, match.Text); err != nil {
+			return err
+		}
+		s.blobs[len(s.pieces)-1] = newID
+	}
+	return s.ctx.Err()
 }
 
 func (s *publicationScan) hunks(name, diff string) error {

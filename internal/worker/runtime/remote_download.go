@@ -96,12 +96,9 @@ func buildDownload(ctx context.Context, worktree, title string, info *copyInfo) 
 	if !secretscan.Scan(ctx, []secretscan.Piece{{Path: "Title", Text: title}}).Clean() {
 		title = "Factory work"
 	}
-	readme := []byte(remoteDownloadReadme(title, deleted, notIncluded))
+	readme := []byte(remoteDownloadReadme(title, deleted, notIncluded) + info.leftOutNote())
 	if info.Commit != "" {
 		readme = append(readme, []byte("\nBase: "+base+"\nGit: git fetch change.bundle factory-change\n")...)
-		if info.LeftOut > 0 {
-			readme = append(readme, []byte("Some files are not in this copy.\n")...)
-		}
 		bundle, err := zw.CreateHeader(downloadHeader("change.bundle"))
 		if err != nil {
 			return failed(err)

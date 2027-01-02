@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -70,12 +71,7 @@ func (f *handInFolder) uploadFiles(ctx context.Context, c *remoteWorkerClient, c
 	}
 	secrets := attemptSecrets(c, claim)
 	private := func(b []byte) bool {
-		for _, secret := range secrets {
-			if secret != "" && bytes.Contains(b, []byte(secret[:min(len(secret), minSecretPrefix)])) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(secrets, func(secret knownSecret) bool { return bytes.Contains(b, []byte(secret.value)) })
 	}
 	returned := false
 	count, total := 0, 0
