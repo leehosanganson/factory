@@ -533,6 +533,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 				}
 				request.Task = step.feedback
 			}
+			if len(current.Steps) > 0 {
+				request.line = current.Current().stepLine("build")
+			}
 			lines, err := stepCriteria(ctx, tx, current.Thread)
 			if err != nil {
 				return AgentAssignment{}, err
