@@ -22,9 +22,9 @@ var (
 	factVersionPattern = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
 )
 
-// addRunFacts keeps with each choice what the Worker says of itself and of the agent that would run. A part without its
+// AddRunFacts keeps with each choice what the Worker says of itself and of the agent that would run. A part without its
 // strict form is left out, and nothing says so: these facts only inform, and a claim must not fail on them.
-func addRunFacts(selections []restjobs.HarnessSelection, header http.Header) {
+func AddRunFacts(selections []restjobs.HarnessSelection, header http.Header) {
 	var worker restjobs.RunFacts
 	if name, version, _ := strings.Cut(onlyHeader(header, workerProfileHeader), "/"); len(name) <= maxProfileName && profileNamePattern.MatchString(name) {
 		worker.WorkerProfile = name

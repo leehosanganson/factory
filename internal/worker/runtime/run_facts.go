@@ -45,7 +45,8 @@ func (c *remoteWorkerClient) setRunFacts(header http.Header) {
 	var agents []string
 	for _, name := range sortedRunNames(c.harnessRuns) {
 		native := c.harnessRuns[name].native
-		if name == "" || !isNativeAdapter(native.adapter) {
+		// The server knows an agent that an admin made by its setup, which is in the list too.
+		if name == "" || c.harnessRuns[name].harness != "" || !isNativeAdapter(native.adapter) {
 			continue
 		}
 		var version string

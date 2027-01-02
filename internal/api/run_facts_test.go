@@ -48,7 +48,7 @@ func TestRunFactsKeepOnlyTheStrictForm(t *testing.T) {
 		"too long":               {nil, []string{"claude=claude/2.1.358" + strings.Repeat(", x=pi", 1000)}, restjobs.RunFacts{}},
 	} {
 		selections := []restjobs.HarnessSelection{{Agent: "claude"}, {Agent: "made", Setup: "claude"}, {}}
-		addRunFacts(selections, http.Header{workerProfileHeader: test.profile, agentVersionsHeader: test.agents})
+		AddRunFacts(selections, http.Header{workerProfileHeader: test.profile, agentVersionsHeader: test.agents})
 		if selections[0].RunFacts != test.want || selections[1].RunFacts != test.want {
 			t.Errorf("%s: %+v, want %+v", name, selections[:2], test.want)
 		}

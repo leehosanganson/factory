@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -207,6 +210,28 @@ func TestOnlyAnAgentItselfSaysItsVersion(t *testing.T) {
 	} {
 		if got := isAgentFile(test.path, test.text); got != test.want {
 			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+}
+
+// A Worker with all the agents it can have, each with the longest name, goes through the server's own claim.
+func TestServerKeepsTheFactsOfTheMostAgents(t *testing.T) {
+	c := &remoteWorkerClient{profile: "Linux/1.0.0", harnessRuns: map[string]*harnessAgentRun{}}
+	box := &sandboxExecutor{agentVersions: map[string]string{"opencode": "123456.123456.123456"}}
+	setup := func(i int) string { return fmt.Sprintf("%s%02d", strings.Repeat("s", 62), i) }
+	for i := range restserver.MaxWorkerAgents {
+		c.harnessRuns[setup(i)] = &harnessAgentRun{native: nativeHarness{adapter: "opencode", sandbox: box}}
+	}
+	for i := range restserver.MaxCreatedAgents {
+		c.harnessRuns[fmt.Sprintf("%s%02d", strings.Repeat("m", 62), i)] = &harnessAgentRun{native: nativeHarness{adapter: "opencode", sandbox: box}, harness: setup(i)}
+	}
+	header := claimHeaders(t, c)
+	selections := []restjobs.HarnessSelection{{Agent: setup(15)}, {Agent: strings.Repeat("m", 62) + "00", Setup: setup(0)}}
+	restapi.AddRunFacts(selections, header)
+	want := restjobs.RunFacts{WorkerProfile: "Linux", WorkerProfileVersion: "1.0.0", Program: "OpenCode", ProgramVersion: "123456.123456.123456"}
+	for _, selection := range selections {
+		if selection.RunFacts != want {
+			t.Errorf("of %d bytes the server kept %+v for %s", len(header.Get("Factory-Agent-Versions")), selection.RunFacts, selection.Agent)
 		}
 	}
 }
