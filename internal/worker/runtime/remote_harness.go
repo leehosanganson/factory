@@ -548,7 +548,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 		pullRequest = handIn.pullRequest(redact)
 		proof = readProof(ctx, handIn, &pullRequest, &reply.Text, redact)
-		left = handIn.read(redact)
+		left = handIn.read(func(text string) string { return redactWholeSecrets(text, client, claim) })
 	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.
@@ -987,6 +987,15 @@ func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, 
 // redactAttemptSecrets hides every secret this Worker holds for claim, and its own sign-in values.
 func redactAttemptSecrets(text string, client *remoteWorkerClient, claim remoteWorkerClaim) string {
 	return hideSecrets(text, attemptSecrets(client, claim))
+}
+
+// redactWholeSecrets is redactAttemptSecrets for a text that nothing cut. Another token that only starts like one stays.
+func redactWholeSecrets(text string, client *remoteWorkerClient, claim remoteWorkerClaim) string {
+	secrets := attemptSecrets(client, claim)
+	for i := range secrets {
+		secrets[i].start = len(secrets[i].value)
+	}
+	return hideSecrets(text, secrets)
 }
 
 // hideAttemptChanges hides the same in the list of changed files.

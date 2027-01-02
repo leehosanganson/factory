@@ -46,7 +46,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		limit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
 	}
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
-	result, err := client.runInNotes(ctx, claim.Attempt, output, readOnly, redact, func(dir string, report *sandbox.NoteReport) error {
+	result, err := client.runInNotes(ctx, claim, output, readOnly, func(dir string, report *sandbox.NoteReport) error {
 		agent, sandboxed := runner.(sandboxAgent)
 		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)

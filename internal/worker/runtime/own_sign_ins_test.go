@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -324,6 +325,26 @@ func TestOwnSignInInANote(t *testing.T) {
 	if len(changes) != 1 || string(changes[0].Text) != "login [redacted]" {
 		t.Errorf("sent %+v", changes)
 	}
+	// A whole note is not cut, so another token that only starts like the Worker's own stays as it is.
+	start := "eyJhbGciOiJub25lIn0." + strings.Repeat("Same", 10)
+	t.Setenv("CODEX_API_KEY", start+"own-end")
+	changes = nil
+	note := "example " + start + "other-end\n"
+	if _, err = client.withWorkingNotes(t.Context(), remoteWorkerAttempt{JobID: "job"}, t.TempDir(), func(dir string, _ *sandbox.NoteReport) error {
+		mustWrite(t, filepath.Join(dir, "pages/old.md"), note, 0o600)
+		mustWrite(t, filepath.Join(dir, "pages/own.md"), start+"own-end", 0o600)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sent := map[string]string{}
+	for _, change := range changes {
+		sent[change.Path] = string(change.Text)
+	}
+	// A note that was there has an ID in place of a path.
+	if len(sent) != 2 || sent[""] != note || sent["pages/own.md"] != "[redacted]" {
+		t.Errorf("sent %q", sent)
+	}
 	if got := result.warning(client, remoteWorkerClaim{}); !strings.Contains(got, "[redacted]") || strings.Contains(got, "made-up") {
 		t.Errorf("warned %q", got)
 	}
@@ -527,5 +548,33 @@ func TestCutTextBesideAWholeSecret(t *testing.T) {
 	// What looks like the start of a value can hold the first characters of a whole one.
 	if got := hideSecrets("log ab"+repeats+" rest", secrets); got != "log [redacted] rest" {
 		t.Errorf("kept %q", got)
+	}
+}
+
+func TestHandedInNoteKeepsAnotherToken(t *testing.T) {
+	p := newReplyProject(t)
+	testHome(t)
+	start := "eyJhbGciOiJub25lIn0." + strings.Repeat("Same", 10)
+	t.Setenv("CODEX_API_KEY", start+"own-end")
+	claim := remoteWorkerClaim{HandIn: true, ProjectReply: &remoteWorkerProjectReply{}, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
+	claim.Job.Request.Reply, claim.Job.Request.Task = true, "Write it down"
+	want := []string{"note/example.md: " + start + "other-end", "note/own.md: [redacted]"}
+	if got := handInFiles(p.run(codexReply+`
+in=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
+printf '`+start+`other-end' > "$in/notes/example.md"; printf '`+start+`own-end' > "$in/notes/own.md"
+say done
+`, claim).HandIn); !slices.Equal(got, want) {
+		t.Errorf("a reply handed in %q", got)
+	}
+	root, controller := resolvedTempDir(t), &agentGitController{handIn: true}
+	initE2ERepository(t, root)
+	agent := runnerFunc(func(task harness.Task) error {
+		mustWrite(t, filepath.Join(task.HandInDir, "notes/example.md"), start+"other-end", 0o600)
+		mustWrite(t, filepath.Join(task.HandInDir, "notes/own.md"), start+"own-end", 0o600)
+		return nil
+	})
+	runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, resolvedTempDir(t), nil)
+	if got := handInFiles(controller.finished.HandIn); !slices.Equal(got, want) {
+		t.Errorf("a run handed in %q", got)
 	}
 }

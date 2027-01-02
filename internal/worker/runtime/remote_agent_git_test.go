@@ -251,6 +251,7 @@ type agentGitController struct {
 	rejectDownloads, downloads int
 	finished                   remoteWorkerFinish
 	finishBody, zipped, intent string
+	handIn                     bool
 	// decide replaces the fake's own answer to a finish with that of a real store.
 	decide    func(remoteWorkerFinish) error
 	uncertain bool
@@ -377,6 +378,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	claim.Attempt.steps = script.steps
 	claim.Job.Update = controller.update
 	claim.Job.Request.NoPublish = controller.noPublish
+	claim.HandIn = controller.handIn
 	if controller.worker != "" {
 		client.workerID, claim.Attempt.WorkerID = controller.worker, controller.worker
 	}
