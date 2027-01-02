@@ -1,74 +1,57 @@
-# REST job client
+# REST client
 
-`factory rest` is an opt-in CLI client for the existing versioned REST job API. The remote server remains authoritative for execution and job state; these commands do not run a local job or use the local detached-job store. Use `factory job` for locally managed detached workflows, and `factory server --config ...` to operate a server. Client configuration is separate from the server's configuration and API-key file.
+`factory rest` sends jobs to a Factory server and follows them from a terminal. For jobs on your own computer without a server, see [Detached jobs](jobs.md).
 
-## Client configuration and credentials
+## Configuration
 
-Create a private configuration and a separate bearer-token file. The defaults are `$XDG_CONFIG_HOME/factory/rest-client.json` (or `~/.config/factory/rest-client.json`) and a token file path relative to that JSON file. Both files must be regular files with no group/other permission bits (normally mode `0600`). The parent directory should also be private. The client config accepts only `base_url` and `token_file`:
-
-```sh
-umask 077
-install -d -m 700 "${XDG_CONFIG_HOME:-$HOME/.config}/factory"
-printf '%s\n' 'https://factory.example.internal' > "${XDG_CONFIG_HOME:-$HOME/.config}/factory/base-url.tmp"
-# Provision the token using your secret manager; do not put it in shell history.
-# Save the bearer token alone in factory/rest-api-token with mode 0600.
-```
-
-Create `rest-client.json` with an operator-selected URL and a token-file reference, for example:
+The file is `$XDG_CONFIG_HOME/factory/rest-client.json`, or `~/.config/factory/rest-client.json`. Put `--config <path>` right after the command to use another one.
 
 ```json
-{
-  "base_url": "https://factory.example.internal",
-  "token_file": "rest-api-token"
-}
+{"base_url": "https://factory.example.com", "token_file": "factory-token"}
 ```
 
-The config may alternatively point at a private absolute token-file path. Use HTTPS except for trusted loopback/local test servers. Do not put the token in the URL, command arguments, task text, environment variables, or logs. The client reads the credential file locally and sends it only as the HTTP bearer authorization header. `--config <path>` selects this client config; it never selects the server config. Errors are sanitized and do not print response bodies or credentials.
+| Setting | Rule |
+| --- | --- |
+| `base_url` | HTTPS. HTTP works only for loopback. |
+| `token_file` | The raw token of your [principal](server-config.md#principals). Absolute, or relative to this file. |
+
+Both files must be regular files that only you can read (`chmod 600`), not symbolic links. Never put the token in the URL, an argument or an environment variable.
 
 ## Commands
 
-```text
-factory rest submit --repository <configured-alias> [--idempotency-key <key>] [--json] <task>
-factory rest issue --repository <server-configured-alias> --issue-repository <owner/repo> [--confirm-version <sha256>] [--json] <issue-number>
-factory rest get [--json] <job-id>
-factory rest issue-provenance [--json] <job-id>
-factory rest provider-recovery [--json] <job-id>
-factory rest list [--limit 1..100] [--after <sequence> --snapshot <sequence>] [--json]
-factory rest list --mine [--limit 1..100] [--cursor <opaque-cursor>] [--json]
-factory rest history [--json] <job-id>
-factory rest watch [--poll-interval <duration>] [--json] <job-id>
-factory rest cancel [--json] <job-id>
-factory rest operations [--json]
-factory rest disposition --confirm [--json] <failed|canceled> <job-id>
-factory rest reconcile [--json] <job-id>
-```
+Flags come before the other arguments. A submitter reaches [their own jobs](job-api.md#permissions) and an operator all.
 
-Add `--config <path>` to any command to select a non-default client config.
+| Command | Does |
+| --- | --- |
+| `submit --repository <alias> [--idempotency-key <key>] <task>` | Queues a job. It may not be done when the command returns. |
+| `issue --repository <alias> --issue-repository <owner/repo> <number>` | Queues a job from a [GitHub issue](#jobs-from-github-issues). |
+| `get <job-id>`, `history <job-id>` | Shows a job or its events. |
+| `watch [--poll-interval <duration>] <job-id>` | Follows a job until it ends. Ctrl-C stops the watching, not the job. |
+| `cancel <job-id>` | Asks a job to stop. The agent may run on for a while. |
+| `list --mine [--limit <1..100>] [--cursor <cursor>]` | Lists the jobs of a submitter. |
+| `list [--limit <1..100>] [--after <n> --snapshot <n>]` | Lists all jobs. Operator. |
+| `operations` | Shows [job counts](server-health.md#operations). Operator. |
+| `issue-provenance <job-id>` | Shows the GitHub issue of a job. |
+| `provider-recovery <job-id>`, `reconcile <job-id>` | [Checks an interrupted publication](../guides/interrupted-work.md). Operator. |
+| `disposition --confirm <failed\|canceled> <job-id>` | Closes an interrupted job. Operator. |
 
-Submission uses the existing `POST /v1/jobs` route and an idempotency key; if one is omitted, the client generates a fresh key. Supply a stable key when retrying the same submission after an uncertain connection failure. `get`, `list`, and `history` use the existing authenticated inspection routes. `issue-provenance` calls `GET /v1/jobs/{id}/issue-provenance` and returns only the job ID and bounded issue identity metadata, never request/task text; it returns not found when the job has no provenance. `provider-recovery` calls the read-only operator-only `GET /v1/jobs/{id}/provider-recovery` and returns bounded persisted provider-attempt identity plus optional observed PR number/state/time. Its status always says `provider_outcome_unresolved`: an observation does not prove an earlier provider write has stopped. The route does not call a provider or mutate job/provider state, and omits provider URLs, paths, credentials, task text, and raw errors. Submitters receive non-disclosing not found. Memory storage provides the view while the attempt remains in memory; it is lost on eviction or restart. Missing attempts and malformed/inapplicable recovery records return a sanitized conflict, while operational store-read failures return a sanitized 503. Operators can inspect any retained job, while submitters can inspect only their own. The default `list` is the operator-wide listing; continue a bounded listing with both `--after` and `--snapshot` from the previous page, and omit both to start a fresh snapshot. `list --mine` explicitly selects the authenticated submitter's own jobs, including on the first page; continue it with `--cursor` from `next_cursor`. The opaque submitter cursor cannot be combined with `--after` or `--snapshot`, and `--cursor` requires `--mine`. Submitter cursors are server-side, principal-bound process-memory state, expire after 15 minutes, and are invalid after server restart. Operator listings retain their numeric sequence pagination. `cancel` calls the existing per-job cancellation route and is cooperative: it requests that one running executor stop; it is not forced termination and may remain pending until the executor exits. `operations` calls only the existing authenticated `GET /v1/operations` route and reports its curated aggregate counts and capacity indicators; it does not list or inspect individual jobs and performs no writes.
+Every command takes `--json`: output with `"schema_version": 1`, without task text, paths or credentials. Only the preview of `issue` contains the task.
 
-`factory rest issue` is a two-step, explicit dispatch of one GitHub issue snapshot into the ordinary REST job lifecycle. It reads the current issue once through the existing read-only `IssueTracker` (`gh` authentication is managed outside Factory), then prints the issue identity, exact SHA-256 snapshot version, and exact generated task that would be submitted. Preview performs no REST request and admits no job. The generated task includes source repository, issue number/version, title, and body inside clearly delimited context that explicitly frames issue content as untrusted input. Terminal control characters and bidi formatting controls in issue title/body are rendered as visible `\uXXXX` escapes (ordinary joiner text such as ZWJ is preserved), and occurrences of either reserved context delimiter are escaped so issue content cannot impersonate task framing. The same escaped task is previewed and submitted; the task is rejected rather than truncated if it exceeds the REST API's 256 KiB task limit.
+If `submit` breaks off before you see a job ID, repeat it with the same `--idempotency-key` so that the work is not done twice. For this, choose a key yourself from the start.
 
-To dispatch, rerun with `--confirm-version <sha256>` copied from the preview. The client fetches the snapshot again and submits only if its exact version still matches and the issue remains open. A changed version, closed issue, pull request, tracker error, or invalid snapshot causes no admission; request a fresh preview and confirm that version. No interactive prompt is used. The submission is a nonempty ordinary task through the existing `POST /v1/jobs` endpoint; its `repository` field is the configured destination alias, and the numeric `issue` field matches an additive `issue_provenance` object containing only `tracker: github`, source repository, positive issue number, lowercase 64-character SHA-256 version, matching HTTPS GitHub issue URL, and sanitized title (at most 4 KiB). The issue body is not duplicated in provenance: it remains in the exact ordinary `request.task` sent by the client and is visible through the existing authenticated job-detail response. The separate `factory rest issue-provenance <job-id>` command (and matching read-only API route) returns a provenance-only projection without that task text. This provenance is caller-supplied; the server does not fetch GitHub or verify snapshot authenticity. A changed version maps to a new provenance identity only after this command's explicit confirmation and second fetch. The client uses the same deterministic idempotency key as before.
+## Jobs from GitHub issues
 
-The idempotency key is a deterministic SHA-256 digest over an unambiguously length-prefixed tuple of destination alias, source repository, issue number, and exact issue version. The server additionally reserves the tuple `(tracker, source_repository, issue_number, version)` across idempotency keys for as long as its job record is retained. The exact same complete request returns the original job and attaches the newly supplied key; any changed task, destination, title, URL, issue context, or other request field conflicts with sanitized HTTP 409. Ordinary idempotency-key replay still compares provenance and task exactly, so omitting provenance cannot reuse a provenance-generated key. A different version needs a new confirmation. Dispatch creates a standalone job, not a ticket. On a server with project restrictions, a submitter needs a known GitHub source and access to its projects as well as the destination. Factory returns the same `400 invalid_request` for a hidden source whether or not the issue has a ticket. If the repository and issue number already have a ticket, a new dispatch returns `409 issue_provenance_conflict`; start work from the ticket instead. Exact retained retries still replay. `--idempotency-key` is rejected for `issue` because an arbitrary key would break the deterministic retry mapping. Text preview shows the exact task in a bounded framed block; `--json` emits a `schema_version: 1` preview object containing the version and exact task. Confirmed dispatch uses the standard safe submission envelope (and JSON also identifies the confirmed source issue/version). The command creates no local work item, autonomous poller, or provider write.
+`issue` reads the issue with `gh`, so you must be signed in there.
 
-Recovery commands call only the server's existing authenticated, bodyless `POST` routes; they accept no evidence, PR identity, provider data, or arbitrary request payload. Before acting, inspect remote status and history with `get` and `history`. `factory rest disposition` requires both an explicit outcome (`failed` or `canceled`) and the separate `--confirm` flag. It is only eligible for a SQLite or PostgreSQL job classified by this server instance as interrupted while running, with no persisted provider attempt or outcome. It records only the chosen non-success status and a fixed audit event. It does not certify work or alter retained verification evidence. The explicit confirmation is required even though the server may still reject a stale or ineligible job; memory mode has no durable interrupted-job classification and rejects disposition.
+1. Run the command. It shows the issue and its version, and sends nothing.
+2. Read the text: it becomes the agent's task.
+3. Run it again with `--confirm-version <sha256>`.
 
-`factory rest reconcile` requests a read-only provider lookup. The server permits only an interrupted SQLite or PostgreSQL job still classified as running or a terminal failed job, and requires a persisted provider attempt, a configured read-only-capable provider, and a valid retained workspace. Reconciliation is unavailable through a PostgreSQL API process configured with `workers_enabled: false`; that control plane has no worker-local workspace or provider lookup executor callback. The server checks the configured checkout and persisted worktree branch/commit. An exact matching open PR is recorded as a separate provider observation and audit event; it does not record a provider outcome or change the job status because an earlier provider write may still complete. The route returns a sanitized conflict. Repeating an identical observation does not add another event; conflicting observations are rejected. This command does not rerun the harness/checks or write to the provider. Ineligible, ambiguous, mismatched, unavailable, or unpersistable results remain unresolved. Neither command operates on local detached jobs (`factory job`), and neither can recover a memory-store job. See the [operator recovery guide](../features/rest-server-operations.md#restart-and-interrupted-work) for exact server behavior and investigation cautions.
+The client reads the issue again and refuses a changed or closed issue and a pull request. It makes its own idempotency key and refuses `--idempotency-key`. The task has at most 256 KiB and the title 4 KiB.
 
-`watch` first follows the existing bounded Server-Sent Events route and resumes with `Last-Event-ID` after a stream reconnect. The server limits each connection's lifetime; the client reconnects and checks status/history between connections. If the cursor expires or streaming is unavailable, it reconciles status/history and switches to polling at the configured interval. A terminal status ends the watch. Ctrl-C cancels only the client's wait/request; it does not cancel the remote job (use `factory rest cancel` explicitly for that).
+The result is a job without a ticket. The server stores the link to the issue as the client gives it and does not check it on GitHub.
 
-All commands print concise human-readable text by default. `--json` opts into one stable JSON value for submit/issue/get/issue-provenance/provider-recovery/list/history/cancel/operations; each object has `schema_version: 1`. The operations JSON contains only the aggregate count/capacity fields returned by the existing endpoint—never job IDs, task or provider details, event messages, logs, credentials, or host paths. Submitter-list JSON contains only `jobs`, `has_more`, and the opaque `next_cursor`; it does not expose operator numeric sequence fields or `submitted_by`. General job JSON output omits task text, provider details, event messages, logs, credentials, and host paths. The `provider-recovery` JSON is the narrow exception: it contains only the documented provider attempt and observation fields, never a provider URL, task text, raw errors, paths, or credentials. `watch --json` emits the terminal status and bounded curated history as one JSON object when the job completes; it does not emit a stream of JSON fragments. JSON shape changes require an intentional schema-version change.
-
-The operations result is a read-only aggregate snapshot, not a health or readiness probe and not a correctness verdict about any job, verification result, or provider state. Use the server's unauthenticated `/healthz` and `/readyz` routes for their distinct probe purposes.
-
-For recovery, `--json` follows the same `{"schema_version":1,"result":{"job":...}}` envelope as `get` and `cancel`. The returned job contains only ID, status, cancellation flag when present, and timestamps. Text and JSON output omit task text, provider data, history messages, logs, credentials, and host paths. HTTP failures include status and a small generic hint only; arbitrary server/provider response text and returned snapshots are never printed raw. Recovery commands make a single request and do not retry an action automatically.
-
-The client speaks the existing `/v1` API only and does not negotiate or silently fall back across incompatible API versions. Server errors include the HTTP status and a small set of actionable generic hints for authentication, readiness, cancellation conflict, and cursor expiry; arbitrary server response text is never shown.
-
-## Tests and trust boundary
-
-The subprocess/integration tests use isolated in-process HTTP servers backed by the same REST handler and memory manager. They cover synthetic submission; issue preview with no POST; confirmed issue dispatch through the production handler with an accepted nonempty task, matching issue number, bounded provenance wire fields without duplicated body, stable retry key/replay, separate changed-version key, stale/closed/provider-error no-admission paths, task bounds, terminal-control and bidi-control escaping, reserved-delimiter escaping, and preservation of ordinary ZWJ text; listing, inspection, cancellation, terminal watch, operations text and JSON redaction, authenticated operations failure, readiness failure, and proof that the operations command sends only `GET /v1/operations` without changing job state. Recovery subprocess tests check pre-HTTP confirmation/argument validation, authenticated bodyless POST routes, sanitized conflicts and auth errors, SQLite disposition and provider-observation eligibility, memory-mode rejection, unchanged unrelated job state, and read-only lookup with no provider writes. REST API handler tests cover malformed provenance and sanitized `issue_provenance_conflict`; shared memory/SQLite store contracts and SQLite reopen/cross-connection tests cover provenance uniqueness, complete-request equality, key attachment, changed versions, and retained mapping behavior. Coverage requires no live provider, repository, GitHub credentials, or provider writes. Client event cursor/error behavior is unit-tested against `httptest` SSE responses. These deterministic tests do not validate a deployed remote service or live provider.
-
-The bearer token's server-configured role controls its authority. The shared legacy API key is an operator credential; named submitter credentials can submit jobs and inspect/list only their own jobs, while named operators retain operator-wide job access and operator actions. Use `factory rest list --mine` with a named submitter credential; the client does not infer the role. Limit token access and server network exposure accordingly. A local or remote Factory process is not a sandbox; this client does not change server trust assumptions.
+| Answer | Cause |
+| --- | --- |
+| 409 `issue_provenance_conflict` | This issue already has a ticket or a job. |
+| 400 `invalid_request` | The server does not show you this source. |
