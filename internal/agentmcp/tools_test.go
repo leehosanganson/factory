@@ -246,6 +246,13 @@ func TestGetTicket(t *testing.T) {
 	api.refused("get_ticket", `{"id":"t2"}`, "Not found.")
 }
 
+func TestPairTasks(t *testing.T) {
+	api := newFakeAPI(t)
+	const pair = `{"tasks":[{"id":"build","text":"Build","agent":"builder","state":"done","waits_for":[],"open_waits":[],"runs":[{"job_id":"j1","round":1,"state":"succeeded"}]}]}`
+	api.on("GET /v1/threads/t1/tasks", 200, pair)
+	api.want("list_tasks", `{"id":"t1"}`, pair)
+}
+
 func TestTicketTasks(t *testing.T) {
 	api := newFakeAPI(t)
 	const sand = `{"id":"k1","text":"Sand","state":"ready","waits_for":[],"open_waits":[]}`

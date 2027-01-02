@@ -2,6 +2,7 @@ package agentmcp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 )
 
@@ -9,14 +10,16 @@ import (
 type task struct {
 	ID     string `json:"id"`
 	Text   string `json:"text"`
+	Agent  string `json:"agent,omitempty"`
 	Person *struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"person,omitempty"`
-	State     string   `json:"state"`
-	WaitsFor  []string `json:"waits_for"`
-	OpenWaits []string `json:"open_waits"`
-	Result    string   `json:"result,omitempty"`
+	State     string            `json:"state"`
+	WaitsFor  []string          `json:"waits_for"`
+	OpenWaits []string          `json:"open_waits"`
+	Result    string            `json:"result,omitempty"`
+	Runs      []json.RawMessage `json:"runs,omitempty"`
 }
 
 type taskList struct {

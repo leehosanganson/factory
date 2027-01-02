@@ -18,7 +18,7 @@ var toolList = []tool{
 	define("create_ticket", "Create a ticket", "Only start_agent starts work.", adds, runCreateTicket),
 	define("add_criterion", "Add a success criterion", "Adds one line at the end of a ticket's success criteria.", adds, runAddCriterion),
 	define("set_criterion_checked", "Tick or untick a success criterion", "Changes one line only if its revision still matches. This does not complete the ticket.", changes, runSetCriterionChecked),
-	define("list_tasks", "List a ticket's tasks", "The tasks for people in a ticket, each done, skipped, ready or waiting.", reads, runListTasks),
+	define("list_tasks", "List a ticket's tasks", "Task states and read-only Build and Check runs.", reads, runListTasks),
 	define("add_task", "Add a task to a ticket", "Adds a task for a person, or for nobody yet. It starts no work.", adds, runAddTask),
 	define("update_ticket", "Change a ticket", "Change only given fields.", changes, runUpdateTicket),
 	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. It starts an agent only when start_work is true.", adds, runCommentOnTicket),

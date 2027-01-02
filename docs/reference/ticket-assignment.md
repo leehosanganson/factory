@@ -63,7 +63,7 @@ A ticket keeps at most 20 links. A new one replaces the link to the oldest finis
 
 | Request | Result |
 | --- | --- |
-| `GET /v1/threads/{id}/tasks` | The tasks in order |
+| `GET /v1/threads/{id}/tasks` | The tasks in order. For a [build and check](ticket-build-check.md), the submitter and current owner get two read-only tasks with their runs and reports instead |
 | `POST /v1/threads/{id}/tasks` | Adds one |
 | `PATCH /v1/threads/{id}/tasks/{task}` | Changes the text, person, place or what it waits for |
 | `DELETE /v1/threads/{id}/tasks/{task}` | Removes it |
@@ -77,7 +77,7 @@ A ticket keeps at most 20 links. A new one replaces the link to the oldest finis
 
 Every change needs an `Idempotency-Key`. A change to an existing task also needs its `revision` in `If-Match`. Moving a task does not change its `revision`: the last move wins.
 
-`state` is `ready`, `waiting`, `done` or `skipped`. A new task waits for all tasks above it unless it says otherwise. Reopening a task also reopens the done tasks that waited for it. Removing or skipping a task does not free later tasks from what it waited for.
+For editable tasks, `state` is `ready`, `waiting`, `done` or `skipped`. A new task waits for all tasks above it unless it says otherwise. Reopening a task also reopens the done tasks that waited for it. Removing or skipping a task does not free later tasks from what it waited for.
 
 **Who may change tasks:** whoever may change the ticket. The person of a task, if they can open the project, may complete it and reopen it after completing it themselves. With an API key, that person can read the task list but not the ticket.
 
@@ -106,7 +106,7 @@ All are 409 unless the table says otherwise.
 | `task_forbidden` (403) | Someone else finished the task |
 | `unknown_task` (400) | The named task is not in this ticket |
 | `revision_conflict` | The task changed; the answer has the current list |
-| `build_and_check` | A ticket cannot have both tasks and a build and check |
+| `build_and_check` | A ticket cannot have both editable tasks and a build and check |
 | `step_active`, `step_running`, `step_changed`, `step_partner` | See [build and check](ticket-build-check.md#change-a-step) |
 | `not_plain`, `owned_by_other` | You cannot start working on it yourself: it has runs, is completed or has another owner |
 | `merged_not_done` | The pull request is merged, but tasks are still open |

@@ -13,10 +13,12 @@ import (
 )
 
 type ticketTask struct {
-	ID     string       `json:"id"`
-	Text   string       `json:"text"`
-	Person *namedPerson `json:"person,omitempty"`
-	State  string       `json:"state"`
+	ID     string                `json:"id"`
+	Text   string                `json:"text"`
+	Agent  string                `json:"agent,omitempty"`
+	Runs   []restjobs.TicketStep `json:"runs,omitempty"`
+	Person *namedPerson          `json:"person,omitempty"`
+	State  string                `json:"state"`
 	// WaitsFor is what somebody chose, and OpenWaits what still holds the task now.
 	WaitsFor   []string    `json:"waits_for"`
 	OpenWaits  []string    `json:"open_waits"`
@@ -72,10 +74,78 @@ func (h *Handler) ticketTasks(tasks []restjobs.TicketTask) ticketTasks {
 	return answer
 }
 
+// A pair remains governed by the step controls, not by editable task rows.
+// Group its run history without counting a withdrawn assignment as a run.
+func (h *Handler) pairTasks(s restjobs.ThreadSnapshot) ticketTasks {
+	last := s.Steps[len(s.Steps)-1]
+	jobs := make(map[string]restjobs.Snapshot, len(s.Jobs))
+	for _, job := range s.Jobs {
+		jobs[job.ID] = job
+	}
+	first := jobs[s.Steps[0].JobID]
+	if first.ID == "" {
+		// Only an unclaimed, withdrawn assignment remains.
+		return ticketTasks{Tasks: []ticketTask{}}
+	}
+	makeTask := func(kind, text, role string) ticketTask {
+		task := ticketTask{ID: kind, Text: text, State: "ready", WaitsFor: []string{}, OpenWaits: []string{},
+			AddedBy: h.namedChanger(first.Submitter, restjobs.ChangerPerson), AddedAt: first.CreatedAt, Revision: 1}
+		switch role {
+		case restjobs.OwnerStep:
+			if owner := s.Thread.Owner; owner != "" {
+				task.Person = &namedPerson{owner, h.PersonName(owner)}
+			}
+		case restjobs.SkipStep:
+			task.State = "skipped"
+		default:
+			task.Agent = role
+		}
+		return task
+	}
+	build := makeTask("build", "Build", last.Builder)
+	check := makeTask("check", "Check", last.Checker)
+	check.WaitsFor = []string{build.ID}
+	for _, step := range s.Steps {
+		job, ok := jobs[step.JobID]
+		if !ok {
+			continue
+		}
+		task := &build
+		if step.Kind == "check" {
+			task = &check
+		}
+		if step.State == restjobs.StatusQueued {
+			step.WaitReason = h.ticketStepWait(step, restjobs.ThreadRepository(s))
+		}
+		task.Runs = append(task.Runs, step)
+		if task.Agent == "" {
+			continue
+		}
+		switch {
+		case step.State == restjobs.StatusRunning && s.Thread.Status == restjobs.ThreadStatusNeedAttention:
+			task.State = "need_attention"
+		case job.AwaitingAnswer():
+			task.State = "needs_answer"
+		case step.State == restjobs.StatusSucceeded:
+			task.State = "done"
+		default:
+			task.State = string(step.State)
+		}
+	}
+	if build.State != "skipped" && build.State != "done" && check.State != "skipped" {
+		check.State, check.OpenWaits = "waiting", check.WaitsFor
+	}
+	return ticketTasks{Tasks: []ticketTask{build, check}}
+}
+
 func (h *Handler) readTicketTasks(c routeCall) {
-	_, tasks, err := h.viewer(c.r, c.caller).taskList(c.r.Context(), c.params["id"])
+	thread, tasks, err := h.viewer(c.r, c.caller).taskList(c.r.Context(), c.params["id"])
 	if err != nil {
 		h.writeManagerError(c.w, err)
+		return
+	}
+	if len(thread.Steps) > 0 && restjobs.HoldsThread(c.caller.ID, thread.Thread.Submitter, thread.Thread.Owner) {
+		writeJSON(c.w, http.StatusOK, h.pairTasks(thread))
 		return
 	}
 	writeJSON(c.w, http.StatusOK, h.ticketTasks(tasks))
