@@ -115,7 +115,7 @@ func gitRunRaw(ctx context.Context, dir string, args ...string) (string, error) 
 	return gitInput(ctx, dir, "", args...)
 }
 
-func gitInput(ctx context.Context, dir, input string, args ...string) (string, error) {
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	full := append([]string{
 		// The projects folder may be owned by another account inside a container,
 		// so git must trust this exact repository path.
@@ -132,8 +132,13 @@ func gitInput(ctx context.Context, dir, input string, args ...string) (string, e
 	}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = gitEnvironment()
+	return cmd
+}
+
+func gitInput(ctx context.Context, dir, input string, args ...string) (string, error) {
+	cmd := gitCommand(ctx, dir, args...)
+	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

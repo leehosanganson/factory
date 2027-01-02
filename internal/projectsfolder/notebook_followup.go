@@ -107,6 +107,10 @@ func (f *Folder) WaitingResults(ctx context.Context, name string) ([]string, err
 	if err != nil {
 		return nil, err
 	}
+	return waitingResults(ctx, dir)
+}
+
+func waitingResults(ctx context.Context, dir string) ([]string, error) {
 	refs, err := gitRaw(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/heads/factory/")
 	if err != nil {
 		return nil, ErrUnsupportedLayout

@@ -26,6 +26,61 @@ func notebookCallFor(t *testing.T, id, kind, notebook string, args any) notebook
 	return notebookCall{ID: id, Kind: kind, Notebook: notebook, Args: raw}
 }
 
+func TestMoveOversizedFolder(t *testing.T) {
+	root := t.TempDir()
+	f, err := projectsfolder.Open(root, projectsfolder.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.NewNotebookNamed(t.Context(), "plan", "Plan", "blank"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range projectsfolder.DefaultLimits.MaxFiles + 1 {
+		if err := os.WriteFile(filepath.Join(root, "plan/pages", fmt.Sprint(i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	op := notebookCallFor(t, "one", "move_list", "plan", projectsfolder.MoveRequest{})
+	op.move = &projectsfolder.MoveReader{}
+	if res := deliverNow(t.Context(), root, op); res.OK || res.Code != "notebook_too_large" {
+		t.Fatal(res.Code)
+	}
+}
+
+func TestMoveCallsThroughTheFolder(t *testing.T) {
+	root := t.TempDir()
+	folder, err := projectsfolder.Open(root, projectsfolder.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := folder.NewNotebook(t.Context(), "Plan", "blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reader projectsfolder.MoveReader
+	call := func(kind string, q any) notebookResult {
+		op := notebookCallFor(t, "one", kind, name, q)
+		op.move = &reader
+		return deliverNow(t.Context(), root, op)
+	}
+	result := call("move_list", projectsfolder.MoveRequest{})
+	var list projectsfolder.MoveList
+	if !result.OK || json.Unmarshal(result.Data, &list) != nil || len(list.Items) != 1 {
+		t.Fatal(result)
+	}
+	q := projectsfolder.MoveRequest{Head: list.Head}
+	result = call("move_read", q)
+	var piece projectsfolder.MovePiece
+	if !result.OK || json.Unmarshal(result.Data, &piece) != nil || piece.SHA256 != list.Items[0].SHA256 || len(piece.Data) != list.Items[0].Size {
+		t.Fatal(result)
+	}
+	q.Index = 1
+	q.Verify = true
+	if !call("move_list", q).OK || call("move_read", projectsfolder.MoveRequest{Head: list.Head}).OK {
+		t.Fatal("finished inventory reused")
+	}
+}
+
 func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 	root := t.TempDir()
 	ctx := context.Background()

@@ -1022,6 +1022,41 @@
         }
       }
     },
+    "/v1/folder/notebooks/{name}/move-check": {
+      "get": {
+        "operationId": "checkNotebookMove",
+        "summary": "Check a Worker folder without moving it (admin or dashboard operator only)",
+        "description": "Counts distinct note and picture paths, readable note versions including removals and direct edits, uploads and verified bytes. A complete check may still have blockers. Incomplete counts are partial. No file contents are returned.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Check report", "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["complete", "notes", "versions", "pictures", "uploads", "bytes", "read_ms", "blockers"],
+            "properties": {
+              "complete": {"type": "boolean"},
+              "notes": {"type": "integer"}, "versions": {"type": "integer"},
+              "pictures": {"type": "integer"}, "uploads": {"type": "integer"},
+              "bytes": {"type": "integer", "format": "int64"}, "read_ms": {"type": "integer", "format": "int64"},
+              "head": {"type": "string"}, "sha256": {"type": "string", "description": "Checksum of the ordered, verified inventory"},
+              "blockers": {"type": "array", "items": {"type": "string"}},
+              "changed": {"type": "array", "items": {"type": "string"}},
+              "other_omitted": {"type": "integer", "description": "Additional entries not shown"},
+              "other": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 1100}, "description": "Tracked files left in the folder"},
+              "unreadable": {"type": "array", "items": {"type": "string"}},
+              "skipped_omitted": {"type": "integer", "description": "Additional entries not shown"},
+              "skipped": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 1100}, "description": "Unreadable old versions, commit:path"},
+              "waiting": {"type": "array", "items": {"type": "string"}, "description": "Short IDs of results awaiting review"},
+              "reviews": {"type": "array", "items": {"type": "string"}, "description": "Review links for matching retained jobs"}
+            }
+          }}}},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed"},
+          "503": {"description": "Notebook location unavailable"}
+        }
+      }
+    },
     "/v1/folder/notebooks/{name}/download": {
       "get": {
         "operationId": "downloadNotebookZIP",
