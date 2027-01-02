@@ -104,6 +104,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			if len(args) > 1 && (args[1] == "install" || args[1] == "status" || args[1] == "uninstall") {
 				return runWorkerService(args[1:], out)
 			}
+			if len(args) > 1 && args[1] == "check" {
+				return runWorkerCheck(args[2:], out)
+			}
 			if len(args) > 1 && args[1] == "join" {
 				return runWorkerJoin(args[2:], in, out)
 			}
@@ -359,6 +362,12 @@ func validateImageRoleArgs(role string, args []string) error {
 		if len(args) == 1 && args[0] == "version" || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json"}) || slices.Equal(args, []string{"worker", "remote", "--config", "/etc/factory/remote-worker.json", "--check"}) {
 			return nil
 		}
+		// Only looks, at the same config.
+		if len(args) > 1 && args[0] == "worker" && args[1] == "check" {
+			if rest := slices.DeleteFunc(slices.Clone(args[2:]), func(arg string) bool { return arg == "--json" }); len(rest) == 0 || slices.Equal(rest, []string{"--config", imageWorkerConfig}) {
+				return nil
+			}
+		}
 		return errors.New("remote worker image only supports the configured HTTP Worker")
 	}
 	if role == "worker" {
@@ -498,6 +507,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		commands = []helpCommand{
 			{"factory worker join <address> [<code>] [--certificate <fingerprint>] [--no-sandbox]", "Let this computer work for a Factory server, with the line and the code that an admin of it made. Without the code it asks for it, or reads one line of standard input."},
 			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service, for Compose or after factory worker join. Build with make build. Only --no-sandbox gives agents full account access."},
+			{"factory worker check [--config <absolute-path>] [--json]", "Say what this computer has and what it lacks: programs, agents and their versions, sandbox and sign-in. It changes nothing, also while the Worker runs."},
 			{"factory worker status [--json]", "Check the host Worker. Success means connected."},
 			{"factory worker uninstall", "Remove the user service, or what factory worker join wrote, not your projects or logins."},
 			{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
@@ -1109,6 +1119,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory server backup|restore", "Save or restore a server created by factory install."},
 		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
 		{"factory server --config <absolute-path>", "Start the REST API server."},
+		{"factory worker check", "Say what this computer lacks to work for Factory."},
 		{"factory worker install|status|uninstall", "Manage a Linux host Worker for Docker Compose."},
 		{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."},
 		{"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."},

@@ -16,8 +16,8 @@ classify_path() {
     # Their commands have one quick test, which runs with the build.
     README.md | docs/guides/start.md) build=true consumers=internal/localstack/prepare_test.go ;;
 
-    # What a Worker is said to hold. One quick test compares it with the files, and the server checks with the real images.
-    workers/*.json) build=true server=true consumers=internal/workerfolder/workers_test.go ;;
+    # What a Worker is said to hold, which factory worker check reads too. One quick test compares it with the files, and the server checks with the real images.
+    workers/*.json | workers/*.go) build=true server=true consumers=internal/workerfolder/workers_test.go ;;
     workers/*) build=true consumers=internal/workerfolder/workers_test.go ;;
 
     # These Markdown files are embedded in the binaries, not just documentation.

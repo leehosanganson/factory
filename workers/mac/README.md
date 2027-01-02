@@ -4,7 +4,7 @@ For projects that need a Mac. The agents run directly on it. **There is no sandb
 
 ## What is in it
 
-Only the Worker program. The system, the agents and the tools are **your own packages**, so Factory cannot name their versions.
+Only the Worker program. The system, the agents and the tools are **your own packages**. [worker.json](worker.json) has the oldest version of each agent that Factory was tried with, under `accepts`. An older one gives a warning.
 
 - **System:** macOS.
 - **Processor types:** Apple silicon (arm64). There is no package for a Mac with an Intel processor, and nobody has tried one.
@@ -12,7 +12,7 @@ Only the Worker program. The system, the agents and the tools are **your own pac
 - **Tools:** the ones you installed. With nix-darwin, bash and git are always there, and you add others with `extraPackages`.
 - **User:** with nix-darwin, `factory-worker`, unless you name another. Without it, your own user.
 
-To see your versions, run for example `claude --version` and `git --version` as the Worker's user.
+To compare your computer with this, run [`factory worker check`](../../docs/reference/worker.md#check-a-computer) as the Worker's user.
 
 ## What an agent can reach
 
