@@ -70,14 +70,10 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 		return project, false
 	}
 	projects, _ := f.knownLocked(nil)
-	seen, alone := map[string]string{}, map[string]bool{}
+	seen := map[string]string{}
 	for _, p := range projects {
 		worker, _ := f.holderLocked(p.Name)
 		seen[p.Name] = strings.Join([]string{worker, f.workers[worker].bootID, p.State}, " ")
-		// Two Workers had it a moment ago, and the one that is gone may have the newer notes.
-		_, reason := f.moveHolderLocked(p.Name)
-		at, both := f.both[p.Name]
-		alone[p.Name] = both && reason != moveDuplicate && now.Sub(at) < moveDuplicatePause
 	}
 	f.mu.Unlock()
 
@@ -101,7 +97,7 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 			try.seen = seen[p.Name]
 			try.early()
 		}
-		if !alone[p.Name] && !try.next.After(now) && (first == nil || try.next.Before(first.next)) {
+		if !try.next.After(now) && (first == nil || try.next.Before(first.next)) {
 			first, project = try, p
 		}
 	}

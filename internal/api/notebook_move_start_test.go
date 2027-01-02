@@ -247,6 +247,9 @@ func TestMoveWaits(t *testing.T) {
 			b.after(tt.pause - time.Second)
 			b.shows("folder", tt.reason)
 			b.after(time.Second)
+			if tt.reason == moveDuplicate {
+				b.after(moveMinPause) // The look just before the end counts.
+			}
 			b.shows("database", "")
 			b.says(planMoved)
 		})

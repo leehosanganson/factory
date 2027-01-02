@@ -108,6 +108,10 @@ func (f *folderRegistry) moveHolderLocked(name string) (moveHolder, string) {
 			return moveHolder{}, moveIncomplete
 		}
 	}
+	// Two Workers had it a moment ago, and the one that is gone may have the newer notes.
+	if at, ok := f.both[name]; ok && f.now().Sub(at) < moveDuplicatePause {
+		return moveHolder{}, moveDuplicate
+	}
 	return moveHolder{worker, report.bootID}, ""
 }
 
