@@ -184,10 +184,13 @@ test('the options button closes its menu, and a form stays when the ticket is gi
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.click();
-  await button(page, 'When').click();
+  await button(page, 'Edit task').click();
+  await page.getByPlaceholder('Task', { exact: true }).fill('Find quiet hotels');
+  await options.click();
+  await page.getByText('When', { exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(button(page, 'No wait')).toHaveCount(0);
-  await expect(page.getByPlaceholder('Task', { exact: true })).toBeVisible();
+  await expect(page.getByPlaceholder('Task', { exact: true })).toHaveValue('Find quiet hotels');
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await button(page, 'Add a task').click();

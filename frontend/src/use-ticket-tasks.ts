@@ -39,8 +39,14 @@ export function useTicketTasks(review: OwnerProps) {
   const [readError, setReadError] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState<Form>();
-  const openForm = (task?: Task, timing?: boolean) => setForm({ key: idempotency(), task, timing, text: task?.text ?? '',
-    who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '', waits: task?.waits_for ?? tasks.map(t => t.id) });
+  // The same task opened again keeps what was typed, unless somebody changed the task since.
+  const openForm = (task?: Task, timing?: boolean) => setForm(f => {
+    const typed = f && f.task?.id === task?.id && f.task?.revision === task?.revision ? f : {
+      text: task?.text ?? '', who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '',
+      waits: task?.waits_for ?? tasks.map(t => t.id),
+    };
+    return { ...typed, key: idempotency(), task, timing };
+  });
   // An answer that comes late belongs to the form that asked, not to a form opened since.
   const changeForm = (key: string, change?: Partial<Form>) => setForm(f => f?.key !== key ? f : change && { ...f, ...change });
   useAnnounce(error || readError, 'assertive');
