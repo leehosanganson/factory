@@ -51,7 +51,7 @@ test.describe("@github", () => {
 
     const review = page.getByRole("dialog", { name: "Ticket review" });
     await expect(review.getByText("Created github-change.txt.")).toBeVisible();
-    const pullRequest = review.getByRole("region", { name: "Changed" }).getByRole("link", { name: /Pull request #\d+$/ });
+    const pullRequest = review.getByRole("region", { name: "Changed" }).getByRole("link", { name: /Pull request #\d+ Open$/ });
     await expect(pullRequest).toBeVisible();
     await expect(pullRequest).toHaveAttribute("href", /^https:\/\/github\.com\/e2e-owner\/sample-app\/pull\/\d+$/);
     await shot(page, "17-github-pull-request");
