@@ -5,6 +5,7 @@ import { expect, test, reopen } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { noteChange, noteReview } from './note-result.js';
 
 // Automated WCAG 2.0 A and AA checks on the main pages, at desktop and phone widths.
 // The pages use the same mocked fixtures as the feature specs. No axe rules are disabled.
@@ -317,58 +318,27 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
-    name: 'notebook review clash',
+    name: 'notebook review versions',
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
       await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
-      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-      await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-      await expect(page.locator('[data-message="error"]').filter({ hasText: 'Your pages changed while Factory was working' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Combine the changes', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Choose version for Hallway', exact: true }).click();
+      await expect(page.getByRole('radio')).toHaveCount(2);
     },
   },
   {
-    name: 'notebook review combining',
+    name: 'notebook review changed notes',
     open: async (page, fixture) => {
       await mockNotebooks(page);
-      await mockCombine(page, 'running');
       await signIn(page, fixture, fixture.token);
       await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
       await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
-      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-      await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-      await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
-      await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: "Combining your changes with Factory's" })).toBeVisible();
-    },
-  },
-  {
-    name: 'notebook combined review',
-    open: async (page, fixture) => {
-      await mockNotebooks(page);
-      await mockCombine(page, 'running');
-      await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/combine-job-1'; });
-      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-      await expect(page.getByText("This combines your changes with Factory's.", { exact: true })).toBeVisible();
-    },
-  },
-  {
-    name: 'notebook hand choices',
-    open: async (page, fixture) => {
-      await mockNotebooks(page);
-      await mockCombine(page, 'limit');
-      await signIn(page, fixture, fixture.token);
-      await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
-      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
-      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-      await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-      await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
-      await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Keep mine', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Choose version for Hallway', exact: true }).click();
+      await page.getByRole('radio', { name: 'Your version', exact: true }).check();
+      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(page.locator('[data-recheck]')).toHaveCount(1);
     },
   },
   {
@@ -400,10 +370,13 @@ async function mockNotebooks(page: Page) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === '/ui/api/v1/folder/notebooks') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
-    // An agent's result: its review, and a Keep that clashes with the page as the server answers it.
+    // An agent's result: its review, and a Confirm that the server refuses because a note changed.
     if (path.includes('/results/')) {
-      if (request.method() === 'POST') return route.fulfill({ status: 409, json: { error: { code: 'notebook_changes_clash', message: "Some pages changed both in this notebook and in Factory's result, so the changes clash. Nothing was kept.", pages: ['pages/plan.md'] } } });
-      return route.fulfill({ json: { kept: false, pages: [{ path: 'pages/plan.md', title: 'Renovation plan', status: 'changed', regions: [{ before_start: 3, before_end: 3, after_start: 3, after_end: 3, before: 'The kitchen needs new cabinets.', after: 'The kitchen needs new cabinets and a sink.' }] }], truncated: false } });
+      if (request.method() === 'POST') return route.fulfill({ status: 409, json: { error: { code: 'notes_changed', message: 'Review these notes again.' }, notes: ['Renovation plan'] } });
+      return route.fulfill({ json: noteReview([
+        noteChange('Renovation plan', 'The kitchen needs new cabinets.', 'The kitchen needs new cabinets and a sink.'),
+        noteChange('Hallway', 'Paint it white.', 'Paint it green.', { choice: true, original: { path: 'pages/hallway.md', text: 'Paint it.' } }),
+      ]) });
     }
     if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [info], truncated: false, skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }] } });
     if (request.method() === 'PUT') return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
@@ -412,25 +385,6 @@ async function mockNotebooks(page: Page) {
     if (version) return route.fulfill({ json: { version, content: `# Renovation plan\n\nAn old version for the accessibility check.\n\n## Budget\n\nThe kitchen costs ${version.who === 'Leo' ? 'more' : 'less'} than the bathroom.` } });
     return route.fulfill({ json: { page: info, content } });
   });
-}
-
-// mockCombine answers the combine route: 'running' starts a combine job that stays running, and 'limit' refuses
-// with the server's combine limit. The combined job's review carries the original request. Other routes fall through
-// to mockNotebooks, which is registered first.
-async function mockCombine(page: Page, answer: 'running' | 'limit') {
-  await page.route('**/ui/api/v1/folder/notebooks/house-plan/results/**', (route: Route) => {
-    const request = route.request();
-    const action = new URL(request.url()).pathname.split('/').pop();
-    if (request.method() === 'POST' && action === 'combine') {
-      if (answer === 'limit') return route.fulfill({ status: 409, json: { error: { code: 'combine_limit', message: 'Factory has already combined these changes twice. Keep one of the results, or discard them.' } } });
-      return route.fulfill({ status: 202, json: { job: { id: 'combine-job-1', status: 'queued' }, replayed: false, links: {} } });
-    }
-    if (request.method() === 'GET' && action === 'combine-job-1') {
-      return route.fulfill({ json: { kept: false, pages: [], truncated: false, combined: { request: 'Add the builder questions and the kitchen sink to the plan.' } } });
-    }
-    return route.fallback();
-  });
-  await page.route('**/ui/api/v1/jobs/combine-job-1', (route: Route) => route.fulfill({ json: { id: 'combine-job-1', status: 'running' } }));
 }
 
 function describe(violations: Violation[]) {

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { cropScreen } from './notebook-screens.js';
+import { noteChange, noteReview } from './note-result.js';
 
 // A notebook hand-off in This week names its notebook and links to the review of its waiting changes. A
 // phone or browser alert opens the same review page. Every route the screenshotted pages read is mocked here.
@@ -47,18 +48,7 @@ async function serveNotebook(route: Route) {
   if (parts[0] !== 'house-plan' || parts[1] !== 'results' || parts[2] !== jobID || parts[3] !== undefined) {
     return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This result is not in this notebook.' } } });
   }
-  return route.fulfill({
-    json: {
-      kept: false,
-      truncated: false,
-      pages: [{
-        path: 'pages/questions.md',
-        title: 'Questions for the builder',
-        status: 'added',
-        regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 3, before: '', after: '# Questions for the builder\n\n- Who is the builder?' }],
-      }],
-    },
-  });
+  return route.fulfill({ json: noteReview([noteChange('Questions for the builder', null, '# Questions for the builder\n\n- Who is the builder?')]) });
 }
 
 // signIn mocks the digest and the notebook routes, then signs in as the operator.

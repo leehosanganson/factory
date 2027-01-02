@@ -24,7 +24,7 @@ export async function settle(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-const notebookTargets = '.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
+const notebookTargets = '.notebook-page button, .notebook-page a.icon-action, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
 
 export async function expectTapTargets(page: Page, selector = notebookTargets, minimum?: number) {
   const size = minimum ?? await minimumButtonSize(page);

@@ -373,7 +373,7 @@ export function Decision({ review, frame, job, agent, todo }: { review: OwnerPro
   const approval = useApprove(review, offered ?? saved, thread.review?.latest_id ?? job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
   const pairApproval = notesRow && review.notes && review.notes.job.id === thread.review?.job_id
     ? notebookRow(review.notes.decision, open && <CompleteButton review={review}/>)
-    : offered ? approval : { button: null, question: null, error: approval.error };
+    : offered ? approval : { button: null, error: approval.error };
   const checks = useRunChecks(decided && !decided.pull_request?.update && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
@@ -525,7 +525,7 @@ export function Decision({ review, frame, job, agent, todo }: { review: OwnerPro
         const parts = notebookRow(notes, open && <CompleteButton review={review}/>);
         return <DecisionRow thread={thread} approval={parts} checks={{}}
           changes={notes.review && notes.loadError !== 'missing' && <a className="pr-link result-place" href="#changes" onClick={event => { event.preventDefault(); showResult(); }}>Review changes</a>}>
-          {!parts.question && back}
+          {back}
         </DecisionRow>;
       }
       return <DecisionRow thread={thread} job={target} earlier={earlier} approval={approvable ? { ...approval, error: <>{notesRefused && notebookRow(notesResult!.decision).error}{approval.error}</> } : {}} checks={checks}>

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Page, Route } from '@playwright/test';
-import { isPagePath, linkedPage, pageFileName, pageLink, pageTitle } from '../src/page-names.js';
+import { linkedPage, pageFileName, pageLink, pageTitle } from '../src/page-names.js';
 import { expect, test } from './fixture.js';
 import { LiveMock } from './live-mock.js';
 import { openPageHistory } from './navigation.js';
@@ -178,16 +178,10 @@ test('the browser names and reads pages as the server does', () => {
     ['..\\..\\etc/passwd', 1, 'etc-passwd.md'], ['-rf ~', 1, 'rf ~.md'], ['The end...', 1, 'The end.md'], [`a${override}b`, 1, 'ab.md'], [`Cook ${woman}${joiner}${pan}`, 1, `Cook ${woman}${joiner}${pan}.md`],
     ['con', 1, 'Page con.md'], ['con', 2, 'con 2.md'], ['id_card', 1, 'Page id_card.md'], ['my.env', 1, 'Untitled.md'], ['???', 1, 'Untitled.md'], ['', 2, 'Untitled 2.md'],
     ['a'.repeat(200), 1, `${'a'.repeat(120)}.md`], ['a'.repeat(200), 12, `${'a'.repeat(117)} 12.md`], [long, 1, `${'日'.repeat(66)}.md`], [long, 2, `${'日'.repeat(66)} 2.md`],
-  ] as const) {
-    expect(pageFileName(title, attempt), title).toBe(want);
-    expect(isPagePath(`pages/${want}`), want).toBe(true);
-  }
+  ] as const) expect(pageFileName(title, attempt), title).toBe(want);
   for (const file of names) {
-    expect(isPagePath(`pages/${file}`), file).toBe(true);
     expect(linkedPage(/\((.*)\)$/.exec(pageLink({ file, title: 'x' }))![1]), file).toBe(file);
   }
-  expect(isPagePath('pages/con.md')).toBe(true);
-  for (const path of ['pages/a/b.md', 'pages/-a.md', 'pages/..md', 'pages/a.txt', 'notes.txt', 'pages/a?.md', `pages/a${override}b.md`, 'pages/Café.md'.normalize('NFD'), 'pages/Con.md', 'pages/my.env.md', 'pages/A .md']) expect(isPagePath(path), path).toBe(false);
   expect(pageTitle('house-plan.md', '')).toBe('House plan');
   expect(pageTitle('Opening-hours v2.md', '')).toBe('Opening-hours v2');
 });

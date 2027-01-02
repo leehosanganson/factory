@@ -4,7 +4,7 @@ import { expectNoHorizontalScroll, settle } from './notebook-screens.js';
 
 function note(id: string, text = 'Look east.') {
   const current = { path: `pages/${id}.md`, text };
-  return { id, title: id, seen: 'old', path: current.path, status: 'changed', regions: [], choice: false, original: current, current, proposed: 'Look west.', combined: 'Look west.' };
+  return { id, title: id, seen: 'old', path: current.path, status: 'changed', choice: false, original: current, current, proposed: 'Look west.', combined: 'Look west.' };
 }
 const review = { agent: 'Pip', pictures: [], kept: false, truncated: false };
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });

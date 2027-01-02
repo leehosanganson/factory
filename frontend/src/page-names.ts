@@ -4,8 +4,6 @@ import { splitHead } from './page-types.js';
 
 // kept matches the characters a page name may hold. An invisible one is kept only where it is part of an emoji.
 const kept = /(?<=\p{So}(?:\u{fe0f}|[\u{1f3fb}-\u{1f3ff}])*)\u{200d}(?=\p{So})|(?<=\p{So})\u{fe0f}|\u{fe0f}(?=\u{20e3})|(?![\p{Default_Ignorable_Code_Point}\u{2800}/\\:*?"<>|])[ \p{L}\p{M}\p{N}\p{P}\p{S}]/gu;
-// earlier is the first rule. A page that has such a name stays readable.
-const earlier = /^[a-z0-9][a-z0-9._-]{0,79}\.md$/;
 const reserved = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])[ .]*(?:\.|$)/i;
 const secret = /^id_|\.env|\.pem|\.npmrc/i;
 const maxCharacters = 120;
@@ -18,18 +16,6 @@ const bytes = (name: string) => new TextEncoder().encode(name).length;
 function validName(name: string): boolean {
   return name !== '' && Array.from(name).length <= maxCharacters && bytes(name) <= maxBytes && name === name.normalize('NFC') && name === keep(name)
     && !/^[. ~-]|[. ]$/.test(name) && !reserved.test(name) && !secret.test(`${name}.md`);
-}
-
-// isPagePath is true for a file of the notebook that is one of its pages.
-export function isPagePath(path: string): boolean {
-  const file = /^pages\/([^/]+\.md)$/.exec(path)?.[1];
-  return !!file && (validName(file.slice(0, -3)) || earlier.test(file) && !secret.test(file));
-}
-
-// isPicturePath is true for a file of the notebook that is one of its pictures.
-export function isPicturePath(path: string): boolean {
-  const stem = /^pages\/([^/]+)\.(?:png|jpe?g|webp|gif)$/i.exec(path)?.[1];
-  return !!stem && validName(stem);
 }
 
 function clean(title: string): string {

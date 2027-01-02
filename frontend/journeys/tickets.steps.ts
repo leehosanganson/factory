@@ -97,8 +97,7 @@ When('I take {string} off this ticket', async ({ page }, title: string) => {
 When('I undo the removal', async ({ page }) => {
   await review(page).getByRole('button', { name: 'Undo', exact: true }).click();
 });
-// Changes to notes that Factory keeps are picked one by one, and then confirmed.
-const approve = (page: Page) => page.getByRole('button', { name: /^(Approve these changes|Confirm)$/ });
+const approve = (page: Page) => page.getByRole('button', { name: 'Confirm', exact: true });
 When('I keep the result', async ({ page }) => {
   await approve(page).click();
 });

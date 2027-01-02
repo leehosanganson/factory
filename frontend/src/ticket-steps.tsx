@@ -199,7 +199,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   feedback: { body: string; sent: () => void };
   restart: ReactNode;
   thread: Thread; assign: ThreadAssign; refresh: (id: string) => Promise<boolean>; pending: boolean;
-  approval: { button: ReactNode; question: ReactNode; error: ReactNode };
+  approval: { button: ReactNode; question?: ReactNode; error: ReactNode };
 }) {
   const step = thread.steps!.at(-1)!;
   const [builder, setBuilder] = useState(step.builder);

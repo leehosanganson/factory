@@ -107,9 +107,6 @@ elif asked '^Order the paint'; then
   echo "I ordered $(grep -o 'sage green' "$ticket"), as ticket $(basename "$ticket" .md) says."
 elif asked 'Triggering comment'; then
   echo 'The shop by the station.'
-elif [ -d .factory-combine ]; then
-  sed -i 's/basil and mint/basil, chives and mint/' "$(grep -l Tomatoes pages/*.md)"
-  echo 'I put both changes together.'
 elif asked '^Add chives'; then
   sed -i 's/Tomatoes and basil/Tomatoes, basil and chives/' "$(grep -l Tomatoes pages/*.md)"
   echo 'I added chives.'
@@ -135,7 +132,7 @@ Sow in March.'
   write beans '# Beans
 
 Sow in May.'
-  write con '# Corn
+  write corn '# Corn
 
 Sow in June.'
   echo 'I wrote three planting notes.'
@@ -491,11 +488,6 @@ export class Factory {
     git('init', '-q', '-b', 'main');
     git('commit', '-q', '--allow-empty', '-m', 'Start');
     return path;
-  }
-
-  // Notes in a folder on that compute, which is where they all were before the database kept them.
-  addNotesFolder(title: string) {
-    execFileSync('go', ['run', './frontend/journeys/testdata/folder.go', this.folder('projects'), title.toLowerCase(), title], { cwd: resolve(import.meta.dirname, '../..') });
   }
 
   // A folder of code that its owner keeps in the projects folder of the compute.

@@ -86,7 +86,7 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-const targets = '.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
+const targets = '.everything-page .page-head button, .project-form button, .project-form input, .notebook-page button, .notebook-page a.icon-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input';
 
 // checkAt runs the layout, tap target and wording checks at each width. Named screen states also save
 // a screenshot per width; the other checks pass shoot as false.

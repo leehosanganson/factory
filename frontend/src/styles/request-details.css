@@ -276,14 +276,12 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .workbench:has(.ticket-page .ticket-choice) main { margin-bottom: 0; padding-bottom: 0; }
 .ticket-choice > p { margin: 0; }
 .row-message { display: contents; }
-.row-message > *, .ticket-choice > .review-confirm { margin: 0; }
+.row-message > * { margin: 0; }
 .choice-buttons { display: flex; flex: 1 0 auto; align-items: center; justify-content: flex-end; gap: var(--space-2); max-width: 100%; }
 .workbench .choice-buttons button { padding-inline: var(--space-3); min-height: var(--button-height); }
 /* What a press opens here must not fill the page: its words scroll and the buttons stay. */
 .ticket-choice > .safe-outcome, .ticket-choice #approve-question-why { max-height: calc(var(--visible-height, 100dvh) * .4); overflow-y: auto; }
 .ticket-choice #approve-question-why { max-height: calc(var(--visible-height, 100dvh) * .22); }
-.ticket-choice .review-confirm:not([data-message="error"]) > p, .ticket-choice .review-confirm > ul { max-height: calc(var(--visible-height, 100dvh) * .22); overflow-y: auto; }
-.ticket-choice .review-confirm:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ticket-discussion .review { scroll-margin-top: calc(var(--space-12) + var(--space-4)); }
 .ticket-choice .approve-question { grid-template-columns: minmax(0, 1fr); scroll-margin-bottom: var(--space-2); }
 .ticket-choice .approve-question .actions { margin-top: 0; }

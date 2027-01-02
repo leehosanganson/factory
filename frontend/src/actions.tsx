@@ -162,8 +162,8 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 
 // runAction runs one write and reports its result once. label is the result in a few words, or a function of
 // the write's result. undo, when given, takes the change back. target names the card or line the change was
-// made on ('thread:<id>', 'review:<job id>'), for its Undo chip. scope sends the toast to a slot of the same
-// scope, such as a review that shows its own result in place. inlineFailure leaves a failure to the caller,
+// made on ('thread:<id>'), for its Undo chip. scope sends the toast to a slot of the same
+// scope, such as the ticket composer. inlineFailure leaves a failure to the caller,
 // for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
 // quiet leaves out the toast for a change the board itself shows at once, such as a moved card; Z still undoes it.
 // canUndo checks whether the saved result can be reversed.
@@ -263,12 +263,6 @@ export function undoLatest() {
 // useUndoShortcut makes Z undo the latest change, except while typing or in a modal other than the Backlog sheet.
 export function useUndoShortcut() {
   useShortcut('z', undoLatest, '.backlog-sheet');
-}
-
-// toastLive reports whether a toast for scope is showing, so a screen can hold back its own state line until it ends.
-export function useToastLive(scope: string) {
-  useVersion();
-  return toast?.scope === scope;
 }
 
 function activeSlot(scope: string | undefined) {

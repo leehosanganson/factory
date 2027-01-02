@@ -6,7 +6,6 @@ Given('a new Factory with compute that is signed in to Claude Code', ({ factory 
 Given('a new Factory with compute that is not signed in', ({ factory }) => factory.startWorker());
 Given('a new Factory with compute whose login has expired', ({ factory }) => factory.startWorker('expired-login'));
 Given('compute with the code folder {string}', ({ factory }, name: string) => factory.addCodeFolder(name));
-Given('compute with the notes folder {string}', ({ factory }, title: string) => factory.addNotesFolder(title));
 Given('compute with two agent setups', async ({ factory, request }) => {
   factory.startWorker('good-login', true);
   await activateAgent(request, factory.url);

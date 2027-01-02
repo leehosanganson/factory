@@ -1,13 +1,10 @@
 import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
-import { visitPage } from './navigation.js';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { expectPageValue } from './page-editor.js';
 
 // One action model: a change shows one toast in the page's message slot with Undo for 10 seconds, then leaves an Undo
-// chip on its card or line. Z undoes the latest change. Requests and notebooks are mocked; sign-in is the real runtime.
+// chip on its card or line. Z undoes the latest change. Requests are mocked; sign-in is the real runtime.
 const created = '2026-01-01T12:00:00Z';
 const people = [
   { id: 'alice', name: 'Alice Ray' },
@@ -404,100 +401,4 @@ test('on a phone, closing the sheet with Escape shows the toast on screen and th
     title: getComputedStyle(article.querySelector('.thread-select')!).outlineStyle,
   }));
   expect(rings).toEqual({ card: 'solid', title: 'none' });
-});
-
-// A notebook result kept inline below the page title can be undone: Undo restores the version before it.
-const heading = '# Renovation plan\n\n';
-const before = 'The kitchen needs new cabinets.';
-const after = 'The kitchen needs new cabinets and a new sink.';
-const task = 'Add what else the kitchen needs.';
-const sha = (content: string) => createHash('sha256').update(content).digest('hex');
-
-async function mockNotebook(page: Page) {
-  const state = { content: heading + before, actions: [] as string[] };
-  const info = () => ({ file: 'plan.md', title: 'Renovation plan', hash: sha(state.content), size: Buffer.byteLength(state.content), updated_at: created });
-  await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => {
-    const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
-    if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
-    if (path === '/house-plan/pages') return route.fulfill({ json: { pages: [info()], truncated: false, skipped: [] } });
-    if (path === '/house-plan/working') return route.fulfill({ json: { hand_offs: [] } });
-    if (path === '/house-plan/results/undo-job') {
-      return route.fulfill({ json: { kept: false, pages: [{ path: 'pages/plan.md', title: 'Renovation plan', status: 'changed', regions: [{ before_start: 3, before_end: 3, after_start: 3, after_end: 3, before, after }] }], truncated: false } });
-    }
-    const action = path.match(/^\/house-plan\/results\/undo-job\/(keep|restore-before)$/)?.[1];
-    if (action && route.request().method() === 'POST') {
-      state.actions.push(action);
-      state.content = heading + (action === 'keep' ? after : before);
-      return route.fulfill({ json: {} });
-    }
-    if (path === '/house-plan/pages/plan.md' && route.request().method() === 'GET') return route.fulfill({ json: { page: info(), content: state.content } });
-    return route.fallback();
-  });
-  await page.route('**/ui/api/v1/threads', (route: Route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    return route.fulfill({ status: 201, json: { thread: { id: 'undo-thread' }, job: { id: 'undo-job', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
-  });
-  await page.route('**/ui/api/v1/jobs/undo-job', (route) => route.fulfill({
-    json: { id: 'undo-job', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } },
-  }));
-  return state;
-}
-
-// keepInline hands the page to an agent, waits for its result below the title, and keeps it.
-async function keepInline(page: Page) {
-  const fixture = await runtime();
-  await page.goto(fixture.url);
-  await page.getByLabel('Access token').fill(fixture.token);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await visitPage(page, 'Notebooks');
-  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
-  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-  await expectPageValue(page.locator('#page-text'), before);
-  await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await page.getByLabel('Describe the work').fill(task);
-  await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  const review = page.locator('section.review');
-  await expect(review.locator('.review-after')).toContainText(after, { timeout: 10_000 });
-  await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await expectPageValue(page.locator('#page-text'), after);
-  return review;
-}
-
-test.describe('undo on a notebook page', () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
-
-  test('a kept result can be undone from its toast', async ({ page }) => {
-    await listen(page);
-    const notebook = await mockNotebook(page);
-    await page.clock.install();
-    const review = await keepInline(page);
-    // The result shows once, in place in the review, with Undo.
-    const shown = review.locator('.action-toast');
-    await expect(shown).toContainText('Kept. These changes are now in your notes.');
-    await expect(page.locator('.action-toast')).toHaveCount(1);
-    await shown.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expectPageValue(page.locator('#page-text'), before);
-    expect(notebook.actions).toEqual(['keep', 'restore-before']);
-    await expect(page.locator('.action-toast')).toHaveCount(0);
-    await expect(review.locator('[data-message="note"]')).toHaveText('The pages show the versions from before this was kept.');
-    await heard(page, 'polite', 'Undone: Kept. These changes are now in your notes');
-  });
-
-  test('a kept result can be undone from its line after the toast ends', async ({ page }) => {
-    const notebook = await mockNotebook(page);
-    await page.clock.install();
-    const review = await keepInline(page);
-    await expect(review.locator('.action-toast')).toHaveCount(1);
-    // The app puts focus on the result's words so they are read; that does not hold the toast open.
-    await expect(review.locator('.action-toast [data-outcome]')).toBeFocused();
-    await page.clock.runFor(10_500);
-    await expect(page.locator('.action-toast')).toHaveCount(0);
-    await expect(review.locator('[data-message="note"]')).toHaveText('These changes are in your notes.');
-    const chip = review.getByRole('button', { name: /^Undo: Kept/ });
-    await expect(chip).toBeVisible();
-    await chip.click();
-    await expectPageValue(page.locator('#page-text'), before);
-    expect(notebook.actions).toEqual(['keep', 'restore-before']);
-    await expect(chip).toHaveCount(0);
-  });
 });
