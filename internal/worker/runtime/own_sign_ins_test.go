@@ -489,3 +489,43 @@ func TestOwnSignInsOfADay(t *testing.T) {
 		t.Errorf("still holds %d values", left)
 	}
 }
+
+// A piece at a cut can share characters with a whole value beside it. Nothing of either may stay.
+func TestCutTextBesideAWholeSecret(t *testing.T) {
+	first, second := "first-made-up-value-zap", "app-made-up-value-of-it-zap"
+	repeats := strings.Repeat("ab", 20) + "-made-up-end"
+	secrets := []knownSecret{{first, 12}, {second, 12}, {repeats, 12}}
+	for _, secret := range secrets {
+		for n := 0; n < len(first); n++ {
+			for shared := 0; shared <= 3; shared++ {
+				before := first[len(first)-n:]
+				if len(before) < shared || !strings.HasPrefix(secret.value, before[len(before)-shared:]) {
+					continue
+				}
+				results := []sandbox.CheckResult{{CheckOutput: sandbox.CheckOutput{Output: before + secret.value[shared:] + " rest", OutputTruncated: true}}}
+				hideCutCheckOutput(results, secrets)
+				if got := results[0].Output; got != "[redacted] rest" {
+					t.Errorf("%q before %q, %d shared: kept %q", before, secret.value, shared, got)
+				}
+			}
+		}
+	}
+	client := &remoteWorkerClient{secret: first, providerToken: second}
+	for _, whole := range []string{first, second} {
+		for n := 1; n < 12; n++ {
+			for shared := 0; shared <= min(3, n); shared++ {
+				if !strings.HasSuffix(whole, second[:shared]) {
+					continue
+				}
+				got := cleanTaskReply(harness.Reply{Text: "Login " + whole + second[shared:n], Truncated: true}, 4096, client, remoteWorkerClaim{})
+				if got.Text != "Login [redacted]" {
+					t.Errorf("%q and %d bytes, %d shared: kept %q", whole, n, shared, got.Text)
+				}
+			}
+		}
+	}
+	// What looks like the start of a value can hold the first characters of a whole one.
+	if got := hideSecrets("log ab"+repeats+" rest", secrets); got != "log [redacted] rest" {
+		t.Errorf("kept %q", got)
+	}
+}

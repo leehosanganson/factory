@@ -893,15 +893,7 @@ func hideCutCheckOutput(results []sandbox.CheckResult, secrets []knownSecret) {
 		if !results[i].OutputTruncated || strings.Contains(output, "\n") {
 			continue
 		}
-		cut := 0
-		for _, secret := range secrets {
-			for n := min(len(secret.value), len(output)); n > cut; n-- {
-				if strings.HasPrefix(output, secret.value[len(secret.value)-n:]) {
-					cut = n
-				}
-			}
-		}
-		results[i].Output = output[cut:]
+		results[i].Output = hideSpans(output, append(secretSpans(output, secrets), cutStart(output, secrets)))
 	}
 }
 
@@ -978,10 +970,12 @@ func runSummary(task harness.Task, sandboxed bool, redact func(string) string) *
 // Clean the same final message for successful and failed runs, before it can enter a PR or evidence.
 func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, claim remoteWorkerClaim) harness.Reply {
 	secrets := attemptSecrets(client, claim)
-	text := hideSecrets(strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, ""))), secrets)
+	text := strings.TrimSpace(workflow.TerminalSafeText(strings.ToValidUTF8(reply.Text, "")))
+	spans := secretSpans(text, secrets)
 	if reply.Truncated {
-		text = strings.TrimSpace(withoutCutSecret(text, secrets))
+		spans = append(spans, cutEnd(text, secrets))
 	}
+	text = strings.TrimSpace(hideSpans(text, spans))
 	if len(text) > limit {
 		text = text[:limit]
 		text = strings.ToValidUTF8(text, "")
@@ -1059,8 +1053,17 @@ const (
 
 // hideSecrets finds all secrets before it hides one: two tokens of one kind can start with the same text.
 func hideSecrets(text string, secrets []knownSecret) string {
-	type span struct{ from, to int }
-	var spans []span
+	return hideSpans(text, secretSpans(text, secrets))
+}
+
+// secretSpan is a secret in a text. An edge is a piece of one at a cut: it goes without a mark.
+type secretSpan struct {
+	from, to int
+	edge     bool
+}
+
+func secretSpans(text string, secrets []knownSecret) []secretSpan {
+	var spans []secretSpan
 	for _, secret := range secrets {
 		for from := 0; secret.start > 0; {
 			at := strings.Index(text[from:], secret.value[:secret.start])
@@ -1068,25 +1071,59 @@ func hideSecrets(text string, secrets []knownSecret) string {
 				break
 			}
 			at += from
-			from = at + secret.start
-			for n := secret.start; n < len(secret.value) && from < len(text) && text[from] == secret.value[n]; n++ {
-				from++
+			from = at + 1 // a whole secret can begin inside what looks like the start of one
+			to := at + secret.start
+			for n := secret.start; n < len(secret.value) && to < len(text) && text[to] == secret.value[n]; n++ {
+				to++
 			}
-			spans = append(spans, span{at, from})
+			spans = append(spans, secretSpan{at, to, false})
 		}
 	}
-	if len(spans) == 0 {
-		return text
+	return spans
+}
+
+// cutEnd is the longest start of a secret at the end of a cut text that is too short for secretSpans. As the text is cut
+// anyway, it does not matter that this can also be the end of an ordinary word.
+func cutEnd(text string, secrets []knownSecret) secretSpan {
+	from := len(text)
+	for _, secret := range secrets {
+		for n := min(secret.start-1, len(text)); n > len(text)-from; n-- {
+			if strings.HasSuffix(text, secret.value[:n]) {
+				from = len(text) - n
+			}
+		}
 	}
-	slices.SortFunc(spans, func(a, b span) int { return cmp.Compare(a.from, b.from) })
+	return secretSpan{from, len(text), true}
+}
+
+// cutStart is the longest end of a secret at the start of a text that lost its start.
+func cutStart(text string, secrets []knownSecret) secretSpan {
+	to := 0
+	for _, secret := range secrets {
+		for n := min(len(secret.value), len(text)); n > to; n-- {
+			if strings.HasPrefix(text, secret.value[len(secret.value)-n:]) {
+				to = n
+			}
+		}
+	}
+	return secretSpan{0, to, true}
+}
+
+// hideSpans hides spans that overlap as one, so nothing of either stays.
+func hideSpans(text string, spans []secretSpan) string {
+	slices.SortFunc(spans, func(a, b secretSpan) int { return cmp.Compare(a.from, b.from) })
 	var clean strings.Builder
 	end := 0
-	for _, next := range spans {
-		if next.from >= end {
-			clean.WriteString(text[end:next.from])
+	for i := 0; i < len(spans); {
+		one := spans[i]
+		for i++; i < len(spans) && spans[i].from < one.to; i++ {
+			one.to, one.edge = max(one.to, spans[i].to), one.edge && spans[i].edge
+		}
+		clean.WriteString(text[end:one.from])
+		if !one.edge {
 			clean.WriteString(redactedText)
 		}
-		end = max(end, next.to)
+		end = one.to
 	}
 	clean.WriteString(text[end:])
 	return clean.String()
@@ -1094,21 +1131,6 @@ func hideSecrets(text string, secrets []knownSecret) string {
 
 func redactSecret(text, secret string) string {
 	return hideSecrets(text, []knownSecret{{secret, min(len(secret), minSecretPrefix)}})
-}
-
-// withoutCutSecret drops the end of a cut text when it is the start of a secret, too short for hideSecrets. As the text
-// is cut anyway, it does not matter that this can also be the end of an ordinary word.
-func withoutCutSecret(text string, secrets []knownSecret) string {
-	end := len(text)
-	for _, secret := range secrets {
-		for n := min(secret.start-1, len(text)); n > 0; n-- {
-			if strings.HasSuffix(text, secret.value[:n]) {
-				end = min(end, len(text)-n)
-				break
-			}
-		}
-	}
-	return text[:end]
 }
 
 // runHarnessTask runs task. When a resume finds no retained session, it starts
