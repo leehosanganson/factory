@@ -69,13 +69,12 @@ func TestPostgresWorkerUpgradeAndBack(t *testing.T) {
 // withProfileVersion builds today's program with another version in the descriptions of the Workers, as a release does.
 func (f *workerPrograms) withProfileVersion(version string) string {
 	f.t.Helper()
-	folder, err := filepath.Abs("../../../workers")
-	if err != nil {
-		f.t.Fatal(err)
-	}
 	replace := map[string]string{}
-	for _, kind := range []string{"linux", "mac"} {
-		path := filepath.Join(folder, kind, "worker.json")
+	for kind, file := range map[string]string{"linux": "../../../workers/linux/worker.json", "mac": "../../../workers/mac/worker.json"} {
+		path, err := filepath.Abs(file)
+		if err != nil {
+			f.t.Fatal(err)
+		}
 		data, err := os.ReadFile(path)
 		var description map[string]any
 		if err != nil || json.Unmarshal(data, &description) != nil {
