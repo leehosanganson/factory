@@ -9,6 +9,9 @@ import { routeFromHash } from './route';
 // projectsOf changes when the projects the signed-in person may open, or who else may open them, do.
 export const projectsOf = (session: Session) => JSON.stringify([session.repositories ?? [], session.folder_projects ?? [], session.limited_projects ?? []]);
 
+// One empty list for every session without folders, so effects and contexts that compare it see no change.
+export const noFolders: string[] = [];
+
 export type SignedIn = ReturnType<typeof useSession>;
 
 // useSession holds who is signed in, and notices when the browser belongs to someone else by now. unmount takes the whole
