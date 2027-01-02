@@ -65,6 +65,7 @@ Assigning work to an agent on a board is not special by itself. This combination
 - Have channels, message threads or any conversation that is not on a note or ticket.
 - Have a chat with an agent, or a feature whose main step is asking an agent a question.
 - Add settings that do not help the hero moment, such as an accent color picker.
+- Manage a harness's own skills, tools and settings. The Worker runs each harness as its owner set it up. An agent is not its harness: Factory keeps the agent's name, instructions and compute, and agent settings may grow.
 
 ## Evaluation
 
