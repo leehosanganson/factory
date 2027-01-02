@@ -20,6 +20,7 @@ Read only what your task needs.
 | How to manage tickets, projects and goals for someone | [Connect an agent](docs/guides/connected-agents.md) |
 | How to start with Factory: install a server, then add computers | [Start with Factory](docs/guides/start.md), then [Add a computer](docs/guides/add-a-computer.md) |
 | How to change or update a server | [Docker Compose](docs/guides/docker-compose.md), [Kubernetes](docs/guides/kubernetes.md), [NixOS](docs/guides/nixos-server.md) |
+| How to upgrade a Worker, or go back | [Upgrade a Worker](docs/guides/worker-upgrade.md) |
 | Which Workers there are, and what is in each | [Workers](workers/README.md), then the [contract](workers/CONTRACT.md) between a Worker and the server |
 | The settings of a Worker and its agents | [Worker reference](docs/reference/worker.md), [Workers with Nix](docs/guides/nix-worker.md) |
 | What uses a function, before you change it | `make code-map`, then `make code-users NAME=…`: see [Who uses a function](docs/development/checks.md#who-uses-a-function) |

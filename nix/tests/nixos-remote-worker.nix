@@ -63,6 +63,10 @@ pkgs.testers.runNixOSTest {
       boot.kernel.sysctl."kernel.dmesg_restrict" = 0;
       specialisation.sandbox.configuration.services.factory-worker.instances.main.settings.host_sandbox.enabled =
         true;
+      # Today's program as a later version of the Worker.
+      specialisation.newer.configuration.services.factory-worker.package =
+        self.packages.${pkgs.stdenv.hostPlatform.system}.factory.overrideAttrs
+          { postPatch = ''sed -i 's/^  "version": .*/  "version": "77.0.0",/' workers/linux/worker.json''; };
       security.pki.certificateFiles = [ "${ca}/root.crt" ];
       services.factory-worker = {
         enable = true;
@@ -93,6 +97,7 @@ pkgs.testers.runNixOSTest {
     url = 'https://factory.home.arpa'
     secret = '/var/lib/factory-worker-secret/shared'
     state = '/var/lib/factory-worker/main'
+    version = '${(lib.importJSON ../../workers/linux/worker.json).version}'
 
     def status(path, options="", command='curl -sS'):
         # The body tells whether the Controller answered. Caddy refuses with an empty one.
@@ -102,10 +107,10 @@ pkgs.testers.runNixOSTest {
     def probe(options="", token=f'$(cat {secret})', **kwargs):
         return status('/v1/worker/probe', f'-X POST -H "Authorization: Bearer {token}" {options}', **kwargs)
 
-    def run_task(task):
+    def run_task(task, path='/threads'):
         body = json.dumps(dict(repository='local', task=task))
         # Refused until the Worker has reported that its agent is ready.
-        ticket = json.loads(worker.wait_until_succeeds(f"{api}/threads -H 'Idempotency-Key: {len(task)}' --json {shlex.quote(body)}", timeout=60))
+        ticket = json.loads(worker.wait_until_succeeds(f"{api}{path} -H 'Idempotency-Key: {len(task)}' --json {shlex.quote(body)}", timeout=60))
         return ticket['job']['id'], f"{state}/state/factory/rest-server/*/threads/{ticket['thread']['id']}/worktree"
 
     def wait_for(job):
@@ -196,6 +201,19 @@ pkgs.testers.runNixOSTest {
         readable = worker.succeed(f'cat {third_files}/readable.txt').split()
         assert readable == worker.succeed(f'echo {third_files}/task.txt').split(), readable
         server.fail('test -e /var/lib/factory-worker')
+
+    with subtest('an upgrade and the way back keep the files of a ticket, and each run its version'):
+        thread = '/threads/' + second_files.split('/')[-2]
+        system = '/run/booted-system'
+        worker.succeed(f'cd {second_files} && echo unfinished > kept.txt')
+        did = []
+        for task, program in [('then-newer', f'{system}/specialisation/newer'), ('then-older.', system)]:
+            worker.succeed(f'{program}/bin/switch-to-configuration test >&2')
+            did.append(run_task(task, thread + '/jobs')[0])
+            wait_for(did[-1])
+            worker.succeed(f'cd {second_files} && grep -q {task} task.txt && grep -q unfinished kept.txt')
+        runs = {run['id']: run['run']['worker_profile_version'] for run in json.loads(worker.succeed(f'{api}{thread}'))['jobs']}
+        assert [runs[job] for job in did] == ['77.0.0', version], runs
 
     with subtest('back up and restore a server without a local Worker'):
         for block in [${backup 1}, ${backup 2}]:

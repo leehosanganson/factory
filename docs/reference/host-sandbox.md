@@ -57,7 +57,7 @@ Factory does not copy logins.
 
 ## Git history
 
-On GitHub and public Git projects agents can read the index, refs and objects, not Git config or hooks. Folder projects hide `.git`. The Worker adds `-buildvcs=false` to `GOFLAGS`. This repository's own tests need `/bin/sh`, Git, Go, `sleep` and `ps` on the PATH: see [Nix](../guides/nix-worker.md#start-and-upgrade).
+On GitHub and public Git projects agents can read the index, refs and objects, not Git config or hooks. Folder projects hide `.git`. The Worker adds `-buildvcs=false` to `GOFLAGS`. This repository's own tests need `/bin/sh`, Git, Go, `sleep` and `ps` on the PATH: see [Nix](../guides/nix-worker.md#start).
 
 **With or without a sandbox**, the Worker deletes the `.git` of a repository that an agent made inside the worktree. The files stay, its commits are lost. Repositories in ignored folders stay, unless the folder also holds tracked files.
 

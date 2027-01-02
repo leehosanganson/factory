@@ -50,6 +50,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Agents](features/agents.md): add agents and computers, choose a model.
 - [Team sign-in](guides/team-sign-in.md): Google, GitHub or Authentik.
 - [Run a server from the binary](guides/rest-server.md): build it, make keys, send a first job.
+- [Upgrade a Worker](guides/worker-upgrade.md): the steps for each Worker, and how to go back.
 - [Interrupted work](guides/interrupted-work.md): what to do when a server or Worker stopped halfway.
 - [Back up a SQLite server](guides/sqlite-backup.md): back up, restore and move it.
 - [Back up a checkout stack](guides/compose-backup-restore.md): one private file, and restore.

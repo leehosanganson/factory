@@ -21,7 +21,7 @@ You need systemd user services, bubblewrap, access to Docker Compose and a suppo
 
 ## Reinstall
 
-Wait for jobs to finish. Run `factory worker install --compose-dir <folder>` again after changing PATH, agents, the secret or installation paths. This restarts the service.
+Wait for jobs to finish. Run `factory worker install --compose-dir <folder>` again after changing PATH, agents, the secret or installation paths. This restarts the service. For a new version see [Upgrade a Worker](worker-upgrade.md).
 
 | Setting | Effect |
 | --- | --- |
