@@ -1,0 +1,16 @@
+# Settings of pnpm for this project. It is not a workspace.
+
+# "packageManager" in package.json names the pnpm that corepack runs. Another pnpm, such as the one of NixOS, runs as it
+# is when "engines" accepts it, and does not fetch that version.
+pmOnFail: ignore
+
+# The same flat folder and links as npm makes: the image links its commands to node_modules/.bin.
+nodeLinker: hoisted
+
+# Claude Code and OpenCode put their own program in place when they are installed. The others work without their scripts.
+allowBuilds:
+  '@anthropic-ai/claude-code': true
+  opencode-ai: true
+  '@github/keytar': false
+  node-pty: false
+  protobufjs: false

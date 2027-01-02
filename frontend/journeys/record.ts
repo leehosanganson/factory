@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { CDPSession, Page, TestInfo } from '@playwright/test';
 
 // A journey that runs with JOURNEY_OUT=<folder> also writes down what a person sees: screens.md for agents and for comparing,
-// a picture of each screen, and a film with the animations. `npm run journey` sets it; see CONTRIBUTING.md.
+// a picture of each screen, and a film with the animations. `pnpm run journey` sets it; see CONTRIBUTING.md.
 
 type Press = { name: string; x: number; y: number; at: number };
 type Frame = { file: string; at: number };

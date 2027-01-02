@@ -36,7 +36,7 @@ Check each item on screenshots of a phone (390px), an iPad upright and sideways,
 21. Beside the Board, a list page and a ticket, does the screen look as if it was always there?
 22. Was each flaw fixed in the shared style, or recorded?
 23. Do taste.md, the feature docs and code comments describe the screen as it is now?
-24. For a screen or feature change, do the [README](../../../../README.md) words, pictures and films still match? Run `npm run media --prefix frontend` from the root and inspect both themes and the share picture. See [requirements](../../../../CONTRIBUTING.md#tests-and-documentation).
+24. For a screen or feature change, do the [README](../../../../README.md) words, pictures and films still match? Run `pnpm run media` in `frontend/` and inspect both themes and the share picture. See [requirements](../../../../CONTRIBUTING.md#tests-and-documentation).
 
 ## Requirements
 

@@ -3,10 +3,12 @@
 # The dashboard is the same on every platform, so it is built on this one.
 FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
 WORKDIR /app
-COPY frontend/package*.json ./
-RUN npm ci
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+# Corepack gets the pnpm that package.json names. The cache keeps downloaded packages between builds and out of the image.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store --mount=type=tmpfs,target=/root/.cache \
+    corepack pnpm install --frozen-lockfile --store-dir /pnpm-store
 COPY frontend/ ./
-RUN FACTORY_ASSET_OUT_DIR=/out npm run build
+RUN FACTORY_ASSET_OUT_DIR=/out node --run build
 
 FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS build
 ARG TARGETOS
@@ -42,16 +44,15 @@ ENV FACTORY_IMAGE_ROLE=worker
 USER 65532:65532
 ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 
-# Coding agent CLIs, installed once from agent-tools/package-lock.json and shared
+# Coding agent CLIs, installed once from agent-tools/pnpm-lock.yaml and shared
 # by the agent-worker and sandbox-agent images so the two cannot drift apart.
-# Install scripts stay enabled because @anthropic-ai/claude-code and opencode-ai
-# link their musl native binary over bin/*.exe in postinstall.
+# pnpm-workspace.yaml there names the two packages whose install scripts run.
 # The Alpine version is in the name, so a new Alpine release changes nothing here by itself. Dependabot does not
 # move that part: change it by hand, together with the worker.json files in workers/ (CI names each difference).
 FROM node:24-alpine3.25 AS agent-tools
-COPY agent-tools/package.json agent-tools/package-lock.json /opt/factory/agent-tools/
-RUN npm ci --prefix /opt/factory/agent-tools --omit=dev \
-    && npm cache clean --force \
+COPY agent-tools/package.json agent-tools/pnpm-lock.yaml agent-tools/pnpm-workspace.yaml /opt/factory/agent-tools/
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store --mount=type=tmpfs,target=/root/.cache \
+    cd /opt/factory/agent-tools && corepack pnpm install --frozen-lockfile --prod --store-dir /pnpm-store \
     && for bin in pi claude codex opencode gemini; do \
         test -x "/opt/factory/agent-tools/node_modules/.bin/$bin" \
         && ln -s "/opt/factory/agent-tools/node_modules/.bin/$bin" "/usr/local/bin/$bin" || exit 1; \
@@ -115,6 +116,6 @@ RUN apk add --no-cache caddy
 COPY scripts/web-service.dev.Caddyfile /etc/caddy/Caddyfile
 ENV FACTORY_UI_CONTAINER=1
 EXPOSE 443
-CMD ["sh", "-ec", "npm run dev -- --host 127.0.0.1 & exec caddy run --config /etc/caddy/Caddyfile"]
+CMD ["sh", "-ec", "node --run dev -- --host 127.0.0.1 & exec caddy run --config /etc/caddy/Caddyfile"]
 
 FROM controller AS default

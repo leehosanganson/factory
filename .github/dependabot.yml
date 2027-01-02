@@ -9,7 +9,9 @@
 # - the Go image follows go.mod;
 # - @playwright/test follows the Playwright image that the Makefile pins;
 # - the Node.js image and @types/node follow "engines" in frontend/package.json.
-# The Dependency vulnerabilities CI job still runs govulncheck and npm audit (high).
+# The Dependency vulnerabilities CI job still runs govulncheck and pnpm audit (high).
+# A pull request that changes frontend/pnpm-lock.yaml, go.mod or go.sum also needs a new hash in nix/: see "Dependency
+# vulnerabilities" in CONTRIBUTING.md. The ecosystem of pnpm is called npm.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -48,7 +50,7 @@ updates:
       desktop: { patterns: ["*"], update-types: [minor, patch] }
       tauri: { patterns: [tauri, "tauri-*"], update-types: [major] }
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, "/.github/actions/*"]
     schedule: { interval: weekly }
     cooldown: { default-days: 3 }
     commit-message: { prefix: ci, include: scope }

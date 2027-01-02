@@ -1,21 +1,25 @@
 # The dashboard's built files. Caddy serves them on a server, and package.nix
-# embeds them. importNpmLock takes every package's hash from package-lock.json,
-# so a dependency update needs no change here.
+# embeds them.
 {
   lib,
-  buildNpmPackage,
-  importNpmLock,
+  stdenvNoCC,
+  fetchPnpmDeps,
   nodejs_24,
+  pnpm,
+  pnpmBuildHook,
+  pnpmConfigHook,
 }:
 
-buildNpmPackage {
-  name = "factory-dashboard";
+stdenvNoCC.mkDerivation (finalAttrs: {
+  pname = "factory-dashboard";
+  version = "0";
 
   src = lib.fileset.toSource {
     root = ../frontend;
     fileset = lib.fileset.unions [
       ../frontend/package.json
-      ../frontend/package-lock.json
+      ../frontend/pnpm-lock.yaml
+      ../frontend/pnpm-workspace.yaml
       ../frontend/index.html
       ../frontend/tsconfig.json
       ../frontend/vite.config.ts
@@ -25,13 +29,33 @@ buildNpmPackage {
     ];
   };
 
-  nodejs = nodejs_24;
-  npmDeps = importNpmLock { npmRoot = ../frontend; };
-  npmConfigHook = importNpmLock.npmConfigHook;
+  nativeBuildInputs = [
+    nodejs_24
+    pnpm
+    pnpmBuildHook
+    pnpmConfigHook
+  ];
 
-  env.FACTORY_ASSET_OUT_DIR = placeholder "out";
+  pnpmDeps = fetchPnpmDeps {
+    inherit (finalAttrs) pname;
+    # Only these files, so that a change to a screen downloads nothing again.
+    src = lib.fileset.toSource {
+      root = ../frontend;
+      fileset = lib.fileset.unions [
+        ../frontend/package.json
+        ../frontend/pnpm-lock.yaml
+        ../frontend/pnpm-workspace.yaml
+      ];
+    };
+    fetcherVersion = 5;
+    # Update when frontend/pnpm-lock.yaml changes: set it to lib.fakeHash, run
+    # `nix build .#factory`, and copy the hash from the error.
+    hash = "sha256-XHT2CrGOkOinTB4Mv2X7ehGKZ+HA0g5p4X/oMdabE7k=";
+  };
+
   # The build writes straight to $out.
-  dontNpmInstall = true;
+  env.FACTORY_ASSET_OUT_DIR = placeholder "out";
+  dontInstall = true;
 
   meta.license = lib.licenses.mit;
-}
+})
