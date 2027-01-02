@@ -1,0 +1,73 @@
+type Person = { id: string; name: string };
+type By = Person & { kind: 'person' | 'agent' };
+export type Task = {
+  id: string; text: string; person?: Person; agent?: string; revision: number;
+  waits_for: string[]; open_waits: string[]; added_by: By; finished_by?: By;
+  state: 'ready' | 'waiting' | 'done' | 'skipped' | 'running' | 'queued' | 'failed' | 'canceled' | 'needs_answer' | 'need_attention';
+  retried?: boolean;
+  runs?: { job_id: string; state: string; wait_reason?: string }[];
+};
+export type TaskList = { tasks: Task[]; wait_reason?: string };
+export type Access = { me?: string; edit: boolean; locked: boolean };
+export type Action = 'edit' | 'when' | 'up' | 'down' | 'complete' | 'skip' | 'remove' | 'reopen' | 'retry';
+export type Change = { text?: string; person?: string; agent?: string; waits_for?: string[]; above?: string; below?: string; issue_version?: string };
+export const finished = (t: Task) => t.state === 'done' || t.state === 'skipped';
+export const mine = (t: Task, me?: string) => !!me && t.person?.id === me;
+
+// Ordinary tasks have a standing and a run history. Build and Check carry the run state directly.
+export function taskState(t: Task) {
+  if (t.state !== 'ready' || !t.agent || t.retried) return t.state;
+  const state = t.runs?.at(-1)?.state;
+  return state === 'succeeded' || !state ? 'ready' : state;
+}
+export const active = (t: Task) => ['running', 'queued', 'needs_answer', 'need_attention'].includes(taskState(t));
+
+export function taskActions(t: Task, tasks: Task[], { me, edit, locked }: Access): Action[] {
+  if (locked) return [];
+  if (!edit) {
+    if (!mine(t, me)) return [];
+    if (t.state === 'done' && t.finished_by?.kind === 'person' && t.finished_by.id === me) return ['reopen'];
+    return t.state === 'ready' ? ['complete'] : [];
+  }
+  const actions: Action[] = finished(t) ? ['reopen'] : ['edit', 'when'];
+  const i = tasks.findIndex(row => row.id === t.id);
+  if (i > 0) actions.push('up');
+  if (i < tasks.length - 1) actions.push('down');
+  if (!finished(t)) {
+    if (!t.open_waits.length) actions.push('complete');
+    if (t.agent && taskState(t) === 'failed') actions.push('retry');
+    actions.push('skip');
+  }
+  if (!t.runs?.length && !active(t)) actions.push('remove');
+  return actions;
+}
+
+export function after(ids: string[], tasks: Task[]) {
+  if (!ids.length) return 'No wait';
+  if (ids.length === 1) return `After ${tasks.find(t => t.id === ids[0])?.text ?? 'removed task'}`;
+  return ids.length === 2 ? 'After both' : `After ${ids.length} tasks`;
+}
+
+export function taskGroups(tasks: Task[]) {
+  const groups: { heading: string; tasks: Task[] }[] = [];
+  function add(heading: string, rows: Task[]) {
+    if (rows.length) groups.push({ heading, tasks: rows });
+  }
+  add('', tasks.filter(finished));
+  const open = tasks.filter(t => !finished(t));
+  add('', open.filter(t => taskState(t) === 'failed'));
+  const now = open.filter(t => active(t) || (!t.agent && t.state === 'ready'));
+  const ready = open.filter(t => !now.includes(t) && !t.open_waits.length && taskState(t) !== 'failed');
+  add('Now', now);
+  if (!now.length) add('First', ready.splice(0, 1));
+  add('Next', ready);
+  const waiting = new Map<string, Task[]>();
+  for (const t of open) {
+    if (!t.open_waits.length) continue;
+    const key = JSON.stringify(t.open_waits);
+    if (!waiting.has(key)) waiting.set(key, []);
+    waiting.get(key)!.push(t);
+  }
+  for (const rows of waiting.values()) add(after(rows[0].open_waits, tasks), rows);
+  return groups;
+}

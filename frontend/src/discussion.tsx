@@ -50,7 +50,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; feedback: { body: string; sent: () => void }; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { taskTurn?: boolean; assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; feedback: { body: string; sent: () => void }; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -143,7 +143,7 @@ function Sending({ starting }: { starting: boolean }) {
   return <span className="muted" data-message="note">{starting && 'Starting…'}{slow && (starting ? ' Sending…' : 'Sending…')}</span>;
 }
 
-export function Discussion({ issueNotice, assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ taskTurn, issueNotice, assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [unavailable, setUnavailable] = useState<Mention[]>([]);
@@ -203,7 +203,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   // A running job can finish before the server receives an ordinary comment.
   const ordinary = !answering && !steerJob;
   const replyOnly = ordinary && mentionsAgent(linked, [...choices, ...unavailable]);
-  const canStart = eligible && !replyOnly;
+  const canStart = !taskTurn && eligible && !replyOnly;
   const hasAgent = thread.step_turn ? thread.step_turn === 'agent' : !!(thread.agent || thread.assigned_agent || latest?.agent);
   // Keep focus in the field when a question is settled.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
@@ -400,7 +400,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   function runRow(job: Job) {
     const step = thread.steps?.find(step => step.job_id === job.id);
     const liveStep = (job.status === 'running' || job.status === 'queued') && step;
-    const empty = liveStep && !job.reply?.trim() && !job.awaiting_answer && !rows.some(row => row.job_id === job.id && (row.kind === 'result' || row.kind === 'question') && row.body.trim());
+    const empty = (liveStep || taskTurn && (job.status === 'running' || job.status === 'queued')) && !job.reply?.trim() && !job.awaiting_answer && !rows.some(row => row.job_id === job.id && (row.kind === 'result' || row.kind === 'question') && row.body.trim());
     const content = run?.(job);
     if (empty && !content) return null;
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
@@ -488,7 +488,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     window.history.replaceState({ ...window.history.state, discussion }, '');
   }}/>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
-  const prompt = canStart && latest?.status === 'failed' ? 'Send back to the agent' : 'Add a comment';
+  const prompt = taskTurn && answering ? 'Your answer' : canStart && latest?.status === 'failed' ? 'Send back to the agent' : 'Add a comment';
   const noteCount = going.length ? `${going.length} ${going.length === 1 ? 'note' : 'notes'}` : '';
   const pending = [text.trim() && 'Draft', noteCount].filter(Boolean).join(' + ');
   function sendBack() {
@@ -499,7 +499,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
     <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
-    {answering || (decision && !thread.steps?.length && !going.length && !replyOnly)
+    {answering && !taskTurn || (decision && !thread.steps?.length && !going.length && !replyOnly)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
@@ -550,11 +550,12 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
         <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
       </li>}
       {thread.github_issue && !todo ? null : request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
+      {taskTurn && answering && <li>{composerBlock}</li>}
     </ol>}
     <FileContributors value={contributors}>{side}</FileContributors>
     <div className="ticket-talk">
       {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
-      {composerBlock}
+      {!(taskTurn && answering) && composerBlock}
       {messages >= 2 && <div className="discussion-tools" onMouseDown={event => {
         if (composer.current?.contains(document.activeElement)) event.preventDefault();
       }}>

@@ -1,0 +1,39 @@
+.ticket-tasks { --face-size: 18px; min-width: 0; margin-top: var(--space-3); overflow-wrap: anywhere; }
+.ticket-tasks .criteria-heading h3 { margin: 0; color: var(--muted); font: var(--type-item); }
+.task-group, .ticket-tasks summary { margin: var(--space-3) 0 var(--space-1); color: var(--muted); font: var(--type-small); font-weight: 500; }
+.ticket-tasks summary { min-height: var(--button-height); cursor: pointer; }
+.task-item, .task-editor { position: relative; }
+.ticket-side:has(.task-menu:not(.assignee-sheet)) { min-height: min(680px, 80dvh); }
+.todo-ticket .decision-actions.task-controls { padding-top: 0; border: 0; }
+.todo-ticket .task-controls[data-action=start] { justify-content: flex-start; }
+.task-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) fit-content(34%) auto; align-items: center; min-height: var(--row-height); padding-block: var(--space-1); font: var(--type-item); }
+.task-row[data-state=done], .task-row[data-state=skipped] { color: var(--muted); }
+.task-row[data-state=running] { --tone: var(--accent); }
+.task-row[data-state=failed] { --tone: var(--bad); }
+.task-row:is([data-state=mine], [data-state=needs_answer], [data-state=need_attention]) { --tone: var(--warn); }
+.task-row .ticket-face { outline: 1px solid var(--tone, transparent); outline-offset: 1px; font-size: calc(var(--face-size) * .56); }
+.task-who { min-width: 0; display: grid; justify-items: end; padding-inline: var(--space-1); font: var(--type-small); color: var(--tone, var(--muted)); }
+.task-who small { font: inherit; }
+.task-line, .task-foot, .task-menu button, .task-menu label { display: flex; align-items: center; gap: var(--space-2); }
+.task-foot { color: var(--bad); justify-content: space-between; font: var(--type-small); margin: var(--space-1) var(--space-2) var(--space-2) calc(var(--space-6) + var(--space-1)); }
+.task-editor { margin-top: var(--space-2); }
+.task-editor > input { width: 100%; min-height: var(--button-height); }
+.task-line { flex-wrap: wrap; margin-top: var(--space-2); }
+.ticket-tasks .task-line button { display: flex; align-items: center; min-width: 0; max-width: 100%; white-space: normal; gap: var(--space-1); padding-inline: var(--space-2); font: var(--type-small); }
+.task-line .quiet { margin-left: auto; }
+.task-line svg { width: 14px; height: 14px; }
+.task-menu { --face-size: 18px; overflow-wrap: anywhere; }
+.task-menu:not(.assignee-sheet) { position: absolute; top: 100%; right: 0; z-index: 4; width: min(272px, 100%); max-height: 50dvh; overflow-y: auto; background: var(--raised); border: 1px solid var(--raised-line); padding: var(--space-1); box-shadow: var(--shadow); border-radius: var(--radius-lg); }
+.task-editor .task-menu:not(.assignee-sheet):has(> small) { left: 0; width: min(168px, 100%); }
+.task-menu small { display: block; font: var(--type-small); color: var(--muted); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--divider); }
+.task-menu button, .task-menu label { width: 100%; text-align: left; min-height: var(--row-height); white-space: normal; justify-content: flex-start; }
+.task-menu kbd { margin-left: auto; font: var(--type-small); color: var(--muted); }
+.task-menu label, .task-menu p { padding-inline: var(--space-3); }
+.task-menu label input { width: 1em; height: 1em; accent-color: var(--action); }
+.task-menu button svg { width: 16px; height: 16px; margin-left: auto; color: var(--muted); }
+.task-menu .danger-text { color: var(--bad); }
+.task-menu .ticket-face, .ticket-tasks button .ticket-face { background: var(--line); font-size: calc(var(--face-size) * .56); }
+.assignee-sheet.task-menu kbd { display: none; }
+.ticket-tasks[data-phone] .task-editor > input { font: var(--type-read); }
+.ticket-tasks[data-phone] .task-row { min-height: var(--button-height); padding-block: 0; }
+.ticket-tasks[data-phone] .task-group { margin-top: var(--space-2); }

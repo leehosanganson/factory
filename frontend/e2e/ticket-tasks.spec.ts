@@ -1,0 +1,161 @@
+import { type Page, type Route } from '@playwright/test';
+import { expect, test } from './fixture.js';
+import { openReview, review, result } from './review-mock.js';
+
+const path = '**/ui/api/v1/threads/*/tasks**';
+const by = { id: 'scout', kind: 'agent', name: 'Scout' };
+const first = { id: 'a', text: 'Find hotels', state: 'ready', agent: 'Scout', waits_for: [], open_waits: [], revision: 1, added_by: by };
+const second = { ...first, id: 'b', text: 'Find restaurants', agent: 'Guide' };
+const button = (page: Page, name: string) => review(page).getByRole('button', { name, exact: true });
+const ticket = { title: 'Plan a weekend away', task: 'Two nights near the centre, 14–16 May.', status: 'todo' };
+async function open(page: Page, read: (route: Route) => Promise<void>, fields = {}) {
+  await page.route(path, read);
+  await openReview(page, { thread: { ...ticket, ...fields }, jobs: [] });
+}
+
+test('Stop pauses an active agent; Start again uses the list, not a direct run', async ({ page }) => {
+  let state = 'running';
+  const actions: string[] = [];
+  await open(page, route => {
+    if (route.request().method() === 'POST') {
+      const action = route.request().url().split('/').at(-1)!;
+      actions.push(action);
+      state = action === 'stop' ? 'canceled' : 'queued';
+    }
+    return route.fulfill({ json: { tasks: [{ ...first, runs: [{ state, job_id: 'one', wait_reason: 'needs_task_worker' }] }] } });
+  });
+  await button(page, 'Stop').click();
+  await button(page, 'Start again').click();
+  await expect(review(page)).toContainText('Waiting for a Worker that supports tasks.');
+  expect(actions).toEqual(['stop', 'start']);
+});
+
+test('changing order keeps the wait rule, and editing uses the shown revision', async ({ page }) => {
+  const writes: unknown[] = [];
+  let tasks = [first, second];
+  await open(page, route => {
+    const req = route.request();
+    if (req.method() === 'PATCH') {
+      writes.push([req.headers()['if-match'], req.postDataJSON()]);
+      tasks = writes.length === 1 ? [second, first] : [second, { ...first, text: 'Find inns', revision: 2 }];
+    }
+    return route.fulfill({ json: { tasks } });
+  });
+  const options = button(page, 'Options for Find hotels');
+  await options.press('Alt+ArrowDown');
+  await expect(review(page).locator('.task-row')).toContainText([second.text, first.text]);
+  await options.click();
+  await page.getByRole('button', { name: 'Edit task', exact: true }).click();
+  await expect(button(page, 'Who')).toContainText('Unavailable');
+  await expect(button(page, 'Save')).toBeDisabled();
+  await button(page, 'Who').click();
+  await page.locator('.task-menu').getByRole('button', { name: 'No one' }).click();
+  await page.getByPlaceholder('Task', { exact: true }).fill('Find inns');
+  await button(page, 'Save').click();
+  await expect(button(page, 'Options for Find inns')).toBeVisible();
+  expect(writes).toEqual([['"1"', { below: 'b' }], ['"1"', { text: 'Find inns', person: '', waits_for: [] }]]);
+});
+
+test('Build and Check are read-only tasks; step controls remain', async ({ page }) => {
+  const step = { job_id: 'run-1', kind: 'build', round: 1, builder: 'Scout', checker: 'Guide', agent: 'Scout', state: 'running' };
+  await open(page, route => route.fulfill({ json: { tasks: [{ ...first, text: 'Build', state: 'running' }, { ...second, text: 'Check', state: 'waiting', open_waits: ['a'] }] } }), { steps: [step], step_turn: 'agent', status: 'in_progress' });
+  const list = review(page).getByRole('region', { name: 'Tasks' });
+  await expect(list).toContainText('After Build');
+  await expect(list.getByRole('button')).toHaveCount(0);
+  await expect(review(page).getByRole('list', { name: 'Ticket steps' })).toBeVisible();
+});
+
+test('older server leaves the original ticket intact', async ({ page }) => {
+  await open(page, route => route.fulfill({ status: 404 }));
+  await expect(button(page, 'Complete')).toBeVisible();
+  await expect(button(page, 'Add a task')).toHaveCount(0);
+});
+
+test('a failed read can be retried without reloading', async ({ page }) => {
+  let failed = true;
+  await open(page, route => failed ? route.fulfill({ status: 500 }) : route.fulfill({ json: { tasks: [] } }));
+  await expect(button(page, 'Reload tasks')).toBeVisible();
+  failed = false;
+  await button(page, 'Reload tasks').click();
+  await expect(button(page, 'Add a task')).toBeVisible();
+});
+
+for (const message of ['Agent tasks need PostgreSQL.', 'Choose an available agent.', 'Choose an active person.', 'Sign in again.']) {
+  test(`an add rolls back: ${message}`, async ({ page }) => {
+    await open(page, route => route.request().method() === 'GET' ? route.fulfill({ json: { tasks: [] } }) :
+      route.fulfill({ status: message.startsWith('Sign') ? 401 : 409, json: { error: { code: 'refused', message } } }));
+    await button(page, 'Add a task').click();
+    const field = page.getByPlaceholder('Task', { exact: true });
+    await field.fill('Find hotels');
+    await field.press('Enter');
+    await expect(review(page)).toContainText(message);
+    await expect(review(page).locator('.task-row')).toHaveCount(0);
+    if (!message.startsWith('Sign')) await expect(field).toHaveValue('Find hotels');
+  });
+}
+
+for (const removed of [true, false]) test(`live edit keeps typed text when another browser ${removed ? 'removes' : 'changes'} the task`, async ({ page }) => {
+  let tasks = [first];
+  await open(page, route => route.fulfill({ json: { tasks } }));
+  await button(page, 'Options for Find hotels').press('Enter');
+  await expect(page.getByText(/Added by Scout/)).toBeVisible();
+  await page.getByRole('button', { name: 'Edit task', exact: true }).click();
+  const field = page.getByPlaceholder('Task', { exact: true });
+  await field.fill('Keep this');
+  tasks = removed ? [second] : [{ ...first, revision: 2, text: 'Changed' }, second];
+  await expect(review(page)).toContainText(second.text, { timeout: 12000 });
+  await expect(field).toHaveValue('Keep this');
+  await expect(button(page, 'Save')).toBeDisabled();
+  await expect(review(page)).toContainText(removed ? 'Task removed' : 'Task changed');
+});
+
+for (const action of ['Start', 'Complete task']) test(`double ${action} and lost answer reuse one key`, async ({ page }) => {
+  const keys: string[] = [];
+  const row = action === 'Start' ? first : { ...first, agent: undefined };
+  await open(page, async route => {
+    if (route.request().method() !== 'GET') {
+      keys.push(route.request().headers()['idempotency-key']);
+      if (keys.length === 1) return route.abort();
+    }
+    await route.fulfill({ json: { tasks: [row] } });
+  });
+  async function send() {
+    if (action !== 'Start') await button(page, 'Options for Find hotels').click();
+    await page.getByRole('button', { name: action, exact: true }).evaluate((el: HTMLButtonElement) => { el.click(); el.click(); });
+  }
+  await send();
+  await expect(review(page)).toContainText('No reply');
+  expect(keys).toHaveLength(1);
+  await send();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
+for (const width of [390, 820]) test(`twelve tasks at ${width}: failure stays outside the fold in dark mode with large text`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const done = Array.from({ length: 8 }, (_, i) => ({ ...first, state: 'done', id: String(i), text: `Plan ${i}` }));
+  const tasks = [...done, { ...first, runs: [{ job_id: 'bad', state: 'failed' }] }, second,
+    { ...second, id: 'long', text: 'L'.repeat(500), agent: 'N'.repeat(100) }, { ...second, id: 'last', text: 'Choose' }];
+  await page.route(path, route => route.fulfill({ json: { tasks } }));
+  await openReview(page, { jobs: [result({ id: 'bad', status: 'failed', failure_reason: 'Hotel site timed out.' })] });
+  const list = review(page).getByRole('region', { name: 'Tasks' });
+  await expect(list).toContainText('8 of 12');
+  await expect(list.getByText('Plan 0', { exact: true })).not.toBeVisible();
+  await expect(list.getByText('Hotel site timed out.')).toBeVisible();
+  await expect(button(page, 'Try again')).toBeVisible();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await list.getByText('8 done').press('Enter');
+  await expect(list.getByText('Plan 0', { exact: true })).toBeVisible();
+  expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+for (const closed of [false, true]) test(`no actions for ${closed ? 'completed ticket with open tasks' : 'reader'}`, async ({ page }) => {
+  await page.route(path, route => route.fulfill({ json: { tasks: [first] } }));
+  await openReview(page, { readOnly: !closed, thread: closed ? { completed_at: '2026-01-01T00:00:00Z' } : ticket, jobs: [] });
+  const list = review(page).getByRole('region', { name: 'Tasks' });
+  await expect(list).toContainText(first.text);
+  await expect(list.getByRole('button')).toHaveCount(0);
+  await expect(button(page, 'Start')).toHaveCount(0);
+});

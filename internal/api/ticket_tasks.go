@@ -159,8 +159,13 @@ func (h *Handler) readTicketTasks(c routeCall) {
 					continue
 				}
 				run := restjobs.TicketStep{Kind: "task", JobID: job.ID, State: job.Status, Agent: job.Request.Agent, Round: len(task.Runs) + 1}
-				if job.Status == restjobs.StatusQueued {
+				switch {
+				case job.Status == restjobs.StatusQueued:
 					run.WaitReason = h.ticketStepWait(run, restjobs.ThreadRepository(thread))
+				case job.Status == restjobs.StatusRunning && thread.Thread.Status == restjobs.ThreadStatusNeedAttention:
+					run.State = "need_attention"
+				case job.AwaitingAnswer():
+					run.State = "needs_answer"
 				}
 				task.Runs = append(task.Runs, run)
 			}

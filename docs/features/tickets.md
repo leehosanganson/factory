@@ -59,12 +59,14 @@ An unstarted ticket can wait for up to 20 unfinished tickets of the same project
 
 ## Tasks in a ticket
 
-Up to 30 tasks. Open tasks block approval and completion, even after merge. API only.
+Choose **Add a task** on a ticket. Write one line, choose **Who** and press Enter. A ticket holds up to 30 tasks, each for nobody, a person or an agent. Agent tasks need PostgreSQL and a compatible Worker.
 
-Agents can [append tasks](../reference/agent-results.md#new-notes-and-tickets) without approval. Each names its author. After ten additions by agents, including removed tasks, a person must assign the rest.
-
+- **When** waits for all earlier tasks by default. Choose **No wait** or select the tasks that must finish first. Moving a task changes its place, not what it waits for.
+- **Start** gives agents their turns, one at a time. **Stop** pauses the list. Answer a question above the tasks. If a run fails, choose **Try again**.
+- Choose **Complete task** when you finish your part. Somebody may need to start the agents again. Open tasks block approval and completion, even after merge.
+- Removing a task passes its waits to the tasks that needed it. A task with runs cannot be removed: skip it.
+- Agents can [append tasks](../reference/agent-results.md#new-notes-and-tickets) without approval. Each names its author. After ten additions by agents, including removed tasks, a person must assign the rest.
 - Open agent tasks block assignment and direct runs except a requested pull request update while no task runs.
-- Agents take turns. Answer the oldest outstanding question by comment. Stopped tasks wait for Start.
 - Failed checks and requested changes on a task's pull request neither reopen it nor start corrections. A person arranges the fix.
 - [Build and check](../reference/ticket-build-check.md) has separate correction rules and two read-only tasks.
 

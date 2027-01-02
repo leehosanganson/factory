@@ -634,6 +634,9 @@ func TestPostgresTaskActions(t *testing.T) {
 	if err := s.FinishRemoteAttempt(claim.Attempt, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Blue?", AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Blue?"}}); err != nil {
 		t.Fatal(err)
 	}
+	if runs := readTasks(t, teammateGet(t, h, path, alice), 200).Tasks[0].Runs; runs[len(runs)-1].State != "needs_answer" {
+		t.Fatalf("a task with a question looks like one that did not start: %+v", runs)
+	}
 	post("/stop", "", "stop", 200)
 	if _, err := s.AddComment(t.Context(), restjobs.Comment{ThreadID: ticket.Thread.ID, Author: "alice", Body: "Green", Key: "answer", CanStart: true}); err != nil {
 		t.Fatal(err)
