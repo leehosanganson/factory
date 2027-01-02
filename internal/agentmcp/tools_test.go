@@ -269,6 +269,8 @@ func TestTicketTasks(t *testing.T) {
 	api.called(`POST /v1/threads/t1/tasks {"person":"p1","text":"Paint"}`)
 	api.want("add_task", `{"id":"t1","text":"Paint","waits_for":[]}`, paint)
 	api.called(`POST /v1/threads/t1/tasks {"text":"Paint","waits_for":[]}`)
+	api.on("POST /v1/threads/t1/tasks", 201, `{"tasks":[`+sand+`],"task_id":"k1"}`)
+	api.want("add_task", `{"id":"t1","text":"Sand","person":"me"}`, sand[:len(sand)-1]+`,"notice":"After ten tasks from agents, a person must assign the rest."}`)
 	api.on("POST /v1/threads/t1/tasks", 400, `{"error":{"code":"invalid_person","message":"An agent cannot do a task yet."}}`)
 	api.refused("add_task", `{"id":"t1","text":"Paint"}`, "An agent cannot do a task yet.")
 	api.on("POST /v1/threads/t1/tasks", 400, `{"error":{"code":"invalid_request","message":"Request is invalid."}}`)

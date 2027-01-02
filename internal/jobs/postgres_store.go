@@ -1897,7 +1897,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
-	if settings.Step != nil || plan != nil && len(plan.Assignments) > 0 {
+	if settings.Step != nil || plan != nil && (len(plan.Assignments) > 0 || plan.Tasks != nil) {
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 			return err
 		}
@@ -1999,6 +1999,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if plan != nil {
 		if err := s.assignHandInTx(ctx, tx, a.JobID, noPublish, plan); err != nil {
 			return err
+		}
+		if plan.Tasks != nil {
+			if err := s.addHandInTasksTx(ctx, tx, a.JobID, plan, taskRun); err != nil {
+				return err
+			}
 		}
 		plan.AddList(&evidence, plan.Results)
 		encoded, err = json.Marshal(evidence)

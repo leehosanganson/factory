@@ -73,6 +73,7 @@ case "$prompt" in *"hand in"*)
   echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
   printf 'Two %s' "$key" > "$in/tickets/b.md"; printf 'x' > "$in/tickets/$(printf 'c\nd').md"; printf 'y' > "$in/tickets/c d.md"
   mkdir "$in/tickets/deep"; : > "$in/tickets/deep/e.md"; mkfifo "$in/tickets/pipe.md"; : > "$in/top.md"
+  printf '%s' "- [] Check $key" > "$in/tasks.md"
   mkdir "$in/files/a"; printf '\000\377abc' > "$in/files/a/mock.fig"; ln -s /etc/passwd "$in/files/link"
   printf '%s' "$key" > "$in/files/private.pdf"
   head -c 600000 /dev/zero > "$in/tickets/long.md"; chmod 500 "$in/tickets" ;; esac
@@ -1504,8 +1505,8 @@ func TestAgentModeReturnsTheHandIn(t *testing.T) {
 	delete(files, "tickets/long.md")
 	want := map[string]string{
 		"files/a/mock.fig": "\x00\xffabc", ".links/files/link": "", ".withheld/files/private.pdf": "",
-		"top.md": "", ".links/notes/a.md": "", ".links/notes/hard.md": "", ".links/notes/link.md": "",
-		"tickets/b.md": "Two [gateway token]", "tickets/c d.md": "x", "tickets/6 c d.md": "y",
+		"tasks.md": "- [] Check [gateway token]", "top.md": "", ".links/notes/a.md": "", ".links/notes/hard.md": "", ".links/notes/link.md": "",
+		"tickets/b.md": "Two [gateway token]", "tickets/c d.md": "x", "tickets/7 c d.md": "y",
 		"tickets/deep (folder)/refused": "", "tickets/pipe.md (folder)/refused": "",
 	}
 	if !maps.Equal(files, want) {

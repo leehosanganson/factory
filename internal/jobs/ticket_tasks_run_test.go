@@ -24,6 +24,60 @@ func (b *taskBook) claim(worker, agent, key string) AttemptClaim {
 	must(b.t, err)
 	return c
 }
+func TestPostgresHandInTaskOrder(t *testing.T) {
+	for _, name := range []string{"next", "middle", "stopped", "complete", "expired"} {
+		t.Run(name, func(t *testing.T) {
+			s, b := taskRunBook(t)
+			b.agentTask("plan", "builder", nil)
+			if name == "middle" {
+				b.agentTask("existing", "tester", nil)
+			}
+			b.try("alice", TaskChange{Do: TaskStart}, nil)
+			c := b.claim("worker", "builder", "one")
+			if name == "expired" {
+				s.expireLeaseForTest(c.Job.ID)
+				if _, err := s.BeginHandIn(c.Attempt, 1); err == nil {
+					t.Fatal("accepted stale hand-in")
+				}
+				b.want("plan ready")
+				return
+			}
+			state, err := s.BeginHandIn(c.Attempt, 1)
+			must(t, err)
+			// Model the ticket state at finish, without canceling the run under test.
+			switch name {
+			case "stopped":
+				_, err = s.db.Exec("UPDATE factory_threads SET tasks_stopped=true WHERE id=$1", b.id)
+			case "complete":
+				_, err = s.db.Exec("UPDATE factory_threads SET completed_at=clock_timestamp() WHERE id=$1", b.id)
+			}
+			must(t, err)
+			plan := HandInPlan{Results: state.Results, Tasks: &HandInTaskFile{ThreadID: b.id, Actor: "alice", Agent: "builder", Lines: []HandInTask{{Text: "new", Title: "new", Agent: "writer"}}}, AddList: func(e *VerificationEvidence, results []string) { e.Reply = results[0] }}
+			must(t, s.FinishHandInAttempt(c.Attempt, VerificationEvidence{}, nil, plan))
+			snap, err := s.GetThread(b.id)
+			must(t, err)
+			switch name {
+			case "next":
+				if len(snap.Jobs) != 2 || snap.Jobs[1].Request.Agent != "writer" {
+					t.Fatal("next task did not start")
+				}
+			case "middle":
+				if len(snap.Jobs) != 2 || snap.Jobs[1].Request.Agent != "tester" || len(b.task("new").WaitsFor) != 2 {
+					t.Fatal("jumped the queue")
+				}
+			case "stopped":
+				if len(snap.Jobs) != 1 || len(b.list()) != 2 {
+					t.Fatal("resumed stopped list")
+				}
+			case "complete":
+				if len(snap.Jobs) != 1 || len(b.list()) != 1 || !strings.Contains(snap.Jobs[0].Verification.Reply, "complete") {
+					t.Fatal("added to completed ticket")
+				}
+			}
+		})
+	}
+}
+
 func TestPostgresTaskRunOrder(t *testing.T) {
 	s, b := taskRunBook(t)
 	b.agentTask("first", "builder", nil)

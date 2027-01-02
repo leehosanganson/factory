@@ -78,6 +78,12 @@ func runAddTask(ctx context.Context, factory Factory, arguments addTask) (any, e
 	}
 	for _, line := range added.Tasks {
 		if line.ID == added.TaskID {
+			if (arguments.Person != "" || arguments.Agent != "") && line.Agent == "" && line.Person == nil {
+				return struct {
+					task
+					Notice string `json:"notice"`
+				}{line, "After ten tasks from agents, a person must assign the rest."}, nil
+			}
 			return line, nil
 		}
 	}

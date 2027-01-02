@@ -8,11 +8,13 @@ import (
 	"time"
 )
 
-// An agent can leave new notes and new tickets for its project in a hand-in folder. The Worker sends the files with the
+// An agent can leave tasks, notes and tickets for its project in a hand-in folder. The Worker sends the files with the
 // result of the run, and the Controller makes the assets. The limits are for one run, and the Controller decides them.
 const (
-	HandInNote   = "note"
-	HandInTicket = "ticket"
+	HandInNote     = "note"
+	HandInTicket   = "ticket"
+	HandInTasks    = "tasks"
+	MaxHandInTasks = 10
 
 	MaxHandInNotes   = 5
 	MaxHandInTickets = 10

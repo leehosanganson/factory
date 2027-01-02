@@ -107,6 +107,26 @@ func (b *taskBook) want(lines ...string) {
 	}
 }
 
+func TestPostgresAgentTaskLimit(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		b := newTaskBook(t, s, "agent-limit")
+		b.add("by a person", nil)
+		person := "bob"
+		for i := 1; i <= 11; i++ {
+			text := fmt.Sprintf("task %d", i)
+			c := TaskChange{Do: TaskAdd, Agent: "connected-a:Agent", Text: &text, Person: &person, Key: text}
+			b.try("alice", c, nil)
+			if !b.try("alice", c, nil).Replayed {
+				t.Fatal("not replayed")
+			}
+			if got := b.task(text); (got.Person == person) != (i <= 10) || got.AddedByKind != ChangerAgent {
+				t.Fatalf("%d: %+v", i, got)
+			}
+			b.do(TaskRemove, text, TaskChange{}, nil)
+		}
+	})
+}
+
 func TestPostgresTaskAgentStorage(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		b := newTaskBook(t, s, "agent-task")

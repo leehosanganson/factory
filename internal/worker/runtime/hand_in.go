@@ -19,7 +19,7 @@ import (
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
-// A hand-in is the folder where an agent leaves pull request text, notes and tickets. It is in the agent's own state folder, which
+// A hand-in is the folder where an agent leaves pull request text, tasks, notes and tickets. It is in the agent's own state folder, which
 // every agent can write to: with no sandbox, in the host sandbox, and in the Docker sandbox, whose helper sends the
 // state back. Proof and private files travel separately from notes and tickets.
 type handInFolder struct {
@@ -27,9 +27,9 @@ type handInFolder struct {
 	// folder, so a link that the agent put anywhere on the way cannot lead out of it.
 	state, name string
 	// seen is the folder as the agent sees it.
-	seen                                     string
-	notesAndTickets, publish, comment, files bool
-	unreported                               bool
+	seen                                            string
+	notesAndTickets, publish, comment, files, tasks bool
+	unreported                                      bool
 	// criteria is how the agent was told to report on the success criteria, if it was.
 	criteria restjobs.ReportFormat
 }
@@ -43,7 +43,7 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 	if !claim.HandIn && !publish {
 		return nil
 	}
-	folder := &handInFolder{files: claim.ReturnFiles, comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	folder := &handInFolder{tasks: claim.HandInTasks, files: claim.ReturnFiles, comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
 	_, folder.criteria = restjobs.CriteriaInstructions(claim.AgentPrompt)
 	if sandboxed {
 		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
@@ -136,7 +136,7 @@ func (f *handInFolder) pullRequest(redact func(string) string) string {
 	return text
 }
 
-// read returns what the agent left, or nil when it left nothing. Only regular files directly in notes and tickets have
+// read returns what the agent left, or nil when it left nothing. Only tasks.md and regular files directly in notes and tickets have
 // their text; of everything else only the name goes on, for the person to see. No link is followed.
 func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 	if f == nil || !f.notesAndTickets {
@@ -175,7 +175,17 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 			switch {
 			case name == sandbox.PullRequestFile || name == "evidence" || f.files && (name == "files" || name == ".withheld"):
 				continue
+			case name == "tasks.md":
+				if f.tasks {
+					text, refused := f.readText(root, path.Join(f.name, name), redact)
+					add(restjobs.HandInTasks, name, text, refused)
+				}
 			case name == sandbox.HandInLinks && entry.IsDir():
+				if f.tasks {
+					if _, err := root.Lstat(path.Join(f.name, name, "tasks.md")); err == nil {
+						add(restjobs.HandInTasks, "tasks.md", "", restjobs.HandInLink)
+					}
+				}
 				for _, kindDir := range []string{"notes", "tickets"} {
 					links, _ := readHandInDir(root, path.Join(f.name, name, kindDir))
 					for _, link := range links {
@@ -210,7 +220,7 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 	return left
 }
 
-// handedInFiles reports whether the agent left a note or ticket that the Controller can make.
+// handedInFiles reports whether the agent left a note, task or ticket that the Controller can make.
 func handedInFiles(left *restjobs.HandIn) bool {
 	return left != nil && slices.ContainsFunc(left.Files, func(file restjobs.HandInFile) bool { return file.Refused == "" })
 }
@@ -305,6 +315,10 @@ func (f *handInFolder) prompt(notebook bool) string {
 		"- To mark a note as a decision or as research, put three lines above its title: `---`, then `type: decision` or `type: research`, then `---`.\n" +
 		"- Use plain files: no links and no folders of your own. A run can make 5 notes and 10 tickets.\n" +
 		"- Factory makes them when you have finished well, and lists them with links below your answer, so do not say yourself that they exist already. A ticket without an assignment waits in Todo. You cannot edit or remove a note or ticket this way.\n"
+	if f.tasks {
+		text += "- Add tasks to this ticket only if the task, a comment or your instructions ask for them, or the plan needs them. Write up to 10 lines in " + f.seen + "/tasks.md.\n" +
+			"- Use '- [Name] Do this' with a listed agent or person, or '- [] Do this' for nobody. Each task waits for all earlier tasks.\n"
+	}
 	if notebook {
 		text += "- The pages in your current folder are something else: a person approves your changes to them. When you are asked to write or change a note, do that in your current folder, as always. Use " + f.seen + "/notes only for a note that must be there at once, without approval.\n"
 	}
@@ -313,7 +327,7 @@ func (f *handInFolder) prompt(notebook bool) string {
 
 // handInLost says in the answer that the Controller did not take the hand-in, which happens when it went back to an
 // older version during the run.
-const handInLost = "The new notes and tickets of this run were not made: Factory could not take them."
+const handInLost = "The new notes, tickets and tasks of this run were not made: Factory could not take them."
 
 func withHandInLost(reply string) string {
 	if room := restjobs.MaxTaskReplyBytes - len(handInLost) - len("\n\n"); len(reply) > room {

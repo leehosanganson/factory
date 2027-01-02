@@ -17,13 +17,13 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// An agent can leave new notes and new tickets in its hand-in folder. The Worker sends them inside the finish of a run
+// An agent can leave tasks, notes and tickets in its hand-in folder. The Worker sends them inside the finish of a run
 // that succeeded, and the Controller makes them before it records the finish:
 //
 //  1. BeginHandIn accepts the result. A run that was canceled or taken over ends here, with nothing made.
-//  2. SettleHandIn records each decision except assignments. When something cannot be reached now, the Worker
+//  2. SettleHandIn records each decision except assignments and tasks. When something cannot be reached now, the Worker
 //     gets 503 and sends the same finish again, so the run is not shown as done before its hand-in is decided.
-//  3. The finish records the result, settles the assignments and adds the list to the answer in one transaction.
+//  3. The finish records the result, settles the assignments and tasks and adds the list to the answer in one transaction.
 //
 // A repeated request goes over the same steps. A ticket has an idempotency key from the run and the file, and a note is
 // recognised by the name of its author, which has both too.
@@ -78,7 +78,7 @@ func validHandIn(handIn restjobs.HandIn) bool {
 		return false
 	}
 	return !slices.ContainsFunc(handIn.Files, func(file restjobs.HandInFile) bool {
-		known := file.Kind == restjobs.HandInNote || file.Kind == restjobs.HandInTicket
+		known := file.Kind == restjobs.HandInNote || file.Kind == restjobs.HandInTicket || file.Kind == restjobs.HandInTasks && file.Name == "tasks.md"
 		if file.Refused != "" {
 			known = handInReasons[file.Refused] != "" && file.Text == "" && (known || file.Kind == "")
 		}
@@ -86,7 +86,7 @@ func validHandIn(handIn restjobs.HandIn) bool {
 	})
 }
 
-// takeHandIn makes the notes and tickets and leaves assignments for the finish transaction.
+// takeHandIn makes the notes and tickets and leaves tasks and assignments for the finish transaction.
 func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt restjobs.AttemptHandle, handIn restjobs.HandIn, evidence *restjobs.VerificationEvidence, plan *restjobs.HandInPlan) error {
 	ctx, cancel := context.WithTimeout(ctx, handInRequestTime)
 	defer cancel()
@@ -129,7 +129,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			err := refused[i]
 			if err == nil {
 				result, err = run.make(ctx, i, file)
-				if err == nil && result == "" { // Assignment needs the final state of this run.
+				if err == nil && result == "" { // Assignments and tasks need the final state of this run.
 					continue
 				}
 			}
@@ -163,7 +163,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 // handInLimits says which files are over the limits. It reads only the request, so a repeated one decides the same.
 func handInLimits(files []restjobs.HandInFile, maxTaskBytes int) []error {
 	refused := make([]error, len(files))
-	left := map[string]int{restjobs.HandInNote: restjobs.MaxHandInNotes, restjobs.HandInTicket: restjobs.MaxHandInTickets}
+	left := map[string]int{restjobs.HandInNote: restjobs.MaxHandInNotes, restjobs.HandInTicket: restjobs.MaxHandInTickets, restjobs.HandInTasks: 1}
 	total := 0
 	for i, file := range files {
 		if file.Refused != "" {
@@ -173,6 +173,8 @@ func handInLimits(files []restjobs.HandInFile, maxTaskBytes int) []error {
 		limit, words := projectsfolder.MaxPageBytes, fmt.Sprintf("a run can make %d notes", restjobs.MaxHandInNotes)
 		if file.Kind == restjobs.HandInTicket {
 			limit, words = maxTaskBytes, fmt.Sprintf("a run can make %d tickets", restjobs.MaxHandInTickets)
+		} else if file.Kind == restjobs.HandInTasks {
+			limit, words = restjobs.MaxHandInBytes, "use one tasks.md file"
 		}
 		switch {
 		case !utf8.ValidString(file.Text) || strings.ContainsRune(file.Text, 0):
@@ -304,11 +306,56 @@ func (r *handInRun) make(ctx context.Context, position int, file restjobs.HandIn
 	if file.Kind == restjobs.HandInTicket {
 		return r.give(ctx, position, file)
 	}
+	if file.Kind == restjobs.HandInTasks {
+		return r.tasks(ctx, position, file.Text)
+	}
 	head, title, body := readHandIn(file.Text)
 	if title == "" {
 		return "", handInRefused("it has no title")
 	}
 	return r.note(ctx, position, head, title, body)
+}
+
+func (r *handInRun) tasks(ctx context.Context, position int, text string) (string, error) {
+	if r.goal != "" || r.thread == "" {
+		return "", handInRefused("a plan can only suggest new tickets")
+	}
+	f := &restjobs.HandInTaskFile{Position: position, ThreadID: r.thread, Actor: r.person.caller.ID, Operator: r.person.operator(), Agent: r.agent}
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if len(f.Lines) == restjobs.MaxHandInTasks {
+			f.Lines = append(f.Lines, restjobs.HandInTask{Refusal: "a run can add only 10 tasks"})
+			break
+		}
+		rest, prefix := strings.CutPrefix(line, "- [")
+		name, body, ok := strings.Cut(rest, "] ")
+		name = strings.TrimSpace(name)
+		task := restjobs.HandInTask{Text: body, Title: linkWords.Replace(shownLine(body, maxHandInName))}
+		if !prefix || !ok {
+			task.Refusal = "use - [Name] followed by the task"
+		} else if name != "" {
+			matches := r.matches(name)
+			if len(matches) != 1 {
+				task.Refusal = "choose one available name"
+			} else {
+				task.Person, task.Agent = matches[0].owner, matches[0].agent
+				if task.Agent != "" {
+					if allowed, _ := r.h.assignmentIn(ctx, r.folder); !allowed {
+						task.Refusal = "the person cannot start work here"
+					}
+				}
+			}
+		}
+		f.Lines = append(f.Lines, task)
+	}
+	if len(f.Lines) == 0 {
+		return "", handInRefused("there are no tasks")
+	}
+	r.plan.Tasks = f
+	return "", nil
 }
 
 func (r *handInRun) ticket(ctx context.Context, position int, title, body string, assignment *restjobs.HandInAssignment) (string, error) {
@@ -512,6 +559,11 @@ func addHandIn(evidence *restjobs.VerificationEvidence, results []string) {
 		parts = append(parts, "Not made:\n"+strings.Join(refused, "\n"))
 	}
 	list := strings.Join(parts, "\n\n")
+	// A full set of tasks, tickets, names and refusals can exceed the answer on its own.
+	if len(list) > restjobs.MaxTaskReplyBytes {
+		list = strings.ToValidUTF8(list[:restjobs.MaxTaskReplyBytes-len("…")], "") + "…"
+		evidence.ReplyTruncated = true
+	}
 	answer := strings.TrimSpace(evidence.Reply)
 	const fence = "\n```"
 	if room := restjobs.MaxTaskReplyBytes - len(list) - len("\n\n") - len(fence); len(answer) > room {

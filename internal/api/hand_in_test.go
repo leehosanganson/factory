@@ -294,6 +294,134 @@ func TestPostgresHandInOfAMention(t *testing.T) {
 }
 
 // Each request loses its way at another place, and still everything is made once.
+func taskFile(text string) restjobs.HandInFile {
+	return restjobs.HandInFile{Kind: "tasks", Name: "tasks.md", Text: text}
+}
+
+func TestPostgresHandInTasks(t *testing.T) {
+	test := newHandInTest(t)
+	claim, id := test.run()
+	file := taskFile("- [Product] Build\n- [Writer] Choose\n- [] Review\n- [Hidden] Secret\nordinary text\n- [] " + strings.Repeat("a", 501) + "\n" + strings.Repeat("- [] Next\n", 6))
+	answer := test.finished(claim, file)
+	for _, want := range []string{"Build", "Choose", "Review", "Not made:", "name", "500", "10 tasks"} {
+		if !strings.Contains(answer, want) {
+			t.Errorf("missing %s: %s", want, answer)
+		}
+	}
+	if strings.Contains(answer, "Hidden") {
+		t.Fatal("leaked name")
+	}
+	tasks, err := test.store.TicketTasks(t.Context(), id)
+	if err != nil || len(tasks) != 7 || tasks[0].Agent != "pi" || tasks[1].Person != "alice" || tasks[2].Person != "" || tasks[2].Agent != "" || len(tasks[2].WaitsFor) != 2 || tasks[0].AddedBy != "pi" || tasks[0].AddedByKind != "agent" {
+		t.Fatalf("tasks %+v: %v", tasks, err)
+	}
+	if snap, err := test.store.GetThread(id); err != nil || len(snap.Jobs) != 1 {
+		t.Fatal("started without Start", err)
+	}
+}
+
+func TestPostgresHandInTasksRetry(t *testing.T) {
+	test := newHandInTest(t)
+	claim, id := test.run()
+	files := append([]restjobs.HandInFile{taskFile("- [] First\n- [] Second")}, handedIn()...)
+	test.notes.lose = 1
+	if code, _ := test.finish(claim, "succeeded", files...); code != 503 {
+		t.Fatal(code)
+	}
+	test.restart()
+	test.finished(claim, files...)
+	test.restart()
+	test.finished(claim, files...)
+	if tasks, err := test.store.TicketTasks(t.Context(), id); err != nil || len(tasks) != 2 {
+		t.Fatal(tasks, err)
+	}
+}
+
+func TestPostgresHandInTasksAtOnce(t *testing.T) {
+	test := newHandInTest(t)
+	claim, id := test.run()
+	for i := range 9 {
+		text := fmt.Sprintf("existing %d", i)
+		if _, err := test.store.ChangeTicketTaskAs(id, "alice", false, restjobs.TaskChange{Do: restjobs.TaskAdd, Key: text, Text: &text, Agent: "connected-a:Agent"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := taskFile("- [Writer] Tenth\n- [Product] Eleventh\n- [Writer] Twelfth")
+	done := make(chan int, 2)
+	for range 2 {
+		go func() { code, _ := test.finish(claim, "succeeded", file); done <- code }()
+	}
+	for range 2 {
+		if code := <-done; code != 200 {
+			t.Errorf("finish: %d", code)
+		}
+	}
+	answer := test.finished(claim, file)
+	if strings.Count(answer, "a person must assign") != 1 {
+		t.Fatal(answer)
+	}
+	tasks, err := test.store.TicketTasks(t.Context(), id)
+	if err != nil || len(tasks) != 12 || tasks[9].Person != "alice" || tasks[10].Agent != "" || tasks[11].Person != "" {
+		t.Fatal(tasks, err)
+	}
+}
+
+func TestPostgresHandInTasksMention(t *testing.T) {
+	for _, person := range []string{"admin", "bob"} {
+		test := newHandInTest(t)
+		claim, id, _ := test.mention(person)
+		answer := test.finished(claim, taskFile("- [Product] Check"))
+		tasks, err := test.store.TicketTasks(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if person == "admin" {
+			if len(tasks) != 1 || tasks[0].Agent != "pi" {
+				t.Fatal(tasks, answer)
+			}
+		} else if len(tasks) != 0 || !strings.Contains(answer, "cannot change this ticket") {
+			t.Fatal(tasks, answer)
+		}
+	}
+}
+
+func TestPostgresHandInTasksRefused(t *testing.T) {
+	for _, name := range []string{"empty", "failed", "canceled", "lost access"} {
+		t.Run(name, func(t *testing.T) {
+			test := newHandInTest(t)
+			claim, id := test.run()
+			file := taskFile("- [Product] Check")
+			switch name {
+			case "empty":
+				if got := test.finished(claim, taskFile("\n")); !strings.Contains(got, "no tasks") {
+					t.Fatal(got)
+				}
+			case "failed":
+				if code, _ := test.finish(claim, "failed", file); code != 400 {
+					t.Fatal(code)
+				}
+			case "canceled":
+				if _, err := test.store.Cancel(claim.Job.ID); err != nil {
+					t.Fatal(err)
+				}
+				if code, _ := test.finish(claim, "succeeded", file); code != 409 {
+					t.Fatal(code)
+				}
+			case "lost access":
+				if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}); err != nil {
+					t.Fatal(err)
+				}
+				if got := test.finished(claim, file); !strings.Contains(got, "may not open") || strings.Contains(got, "Product") {
+					t.Fatal(got)
+				}
+			}
+			if tasks, err := test.store.TicketTasks(t.Context(), id); err != nil || len(tasks) != 0 {
+				t.Fatal(tasks, err)
+			}
+		})
+	}
+}
+
 func TestPostgresHandInIsMadeOnce(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread := test.run()
@@ -695,7 +823,22 @@ func TestReadHandIn(t *testing.T) {
 	}
 }
 
-// The list of what was made is never cut, and never inside a block of code that the answer left open.
+func TestHandInTasksFitLongAnswer(t *testing.T) {
+	var results []string
+	for range 15 {
+		results = append(results, "+"+strings.Repeat("🌱", maxHandInTitle+maxHandInName))
+	}
+	for range 10 {
+		results = append(results, "+Task: "+strings.Repeat("🌱", maxHandInName), "-"+strings.Repeat("🌱", maxHandInName))
+	}
+	evidence := restjobs.VerificationEvidence{Reply: "Done"}
+	addHandIn(&evidence, results)
+	if !restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !evidence.ReplyTruncated {
+		t.Fatalf("reply of %d bytes", len(evidence.Reply))
+	}
+}
+
+// Keep the list outside any block of code the answer left open.
 func TestTheHandInListFitsTheAnswer(t *testing.T) {
 	results := make([]string, 0, 60)
 	for range 15 {
