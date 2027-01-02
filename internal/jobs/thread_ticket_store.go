@@ -472,6 +472,15 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if completedAt.Valid {
 		return AgentAssignment{}, ErrThreadClosed
 	}
+	if start && checker == "" && agent != "" {
+		var planned bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_tasks WHERE thread_id=$1 AND state='open' AND agent<>'')`, id).Scan(&planned); err != nil {
+			return AgentAssignment{}, err
+		}
+		if planned {
+			return AgentAssignment{}, ErrTasksOpen
+		}
+	}
 	if checker != "" {
 		if tasks, err := readTasks(ctx, tx, id); err != nil {
 			return AgentAssignment{}, err

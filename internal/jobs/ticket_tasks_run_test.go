@@ -252,3 +252,25 @@ func TestPostgresTaskRunRecovery(t *testing.T) {
 		t.Fatal("expected one recovered run")
 	}
 }
+
+func TestPostgresTaskRunGuards(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("build", "builder", nil)
+	if _, err := s.AssignThreadAgentAs(b.id, "bypass", "alice", false, "builder", true); err != ErrTasksOpen {
+		t.Fatalf("agent assignment: %v", err)
+	}
+	if _, err := s.CompleteThreadAs(b.id, "alice", false); err != ErrTasksOpen {
+		t.Fatalf("completion: %v", err)
+	}
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	c := b.claim("worker", "builder", "take")
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Which?", AwaitingAnswer: &AwaitingAnswer{Question: "Which?"}}))
+	if _, err := s.CompleteMergedThread(b.id, c.Job.ID); err != ErrNotFound {
+		t.Fatalf("merged: %v", err)
+	}
+	page, err := s.ListNotificationsForPrincipal(t.Context(), "alice", OpenProjects{All: true}, 0, 10)
+	must(t, err)
+	if len(page.Notifications) == 0 {
+		t.Fatal("question hidden")
+	}
+}
