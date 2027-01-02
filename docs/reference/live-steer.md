@@ -1,4 +1,4 @@
-# Delivering a [steer note](ticket-comments.md#steer-notes) during a run
+# Delivering a [steer note](../features/ticket-comments.md#steer-notes) during a run
 
 A Worker polls the authenticated Worker API for pending notes, stops the running turn for a batch, resumes the session with the notes and acknowledges delivery once the new process starts. Sandboxed runs take notes too: the Worker stops one container and continues in another, and it acknowledges the batch once the new container has started. Fence each note durably before sending so a lost acknowledgement or Worker restart cannot repeat it. Fall back to `next_run` when live delivery is known to be impossible. The `next_run` marker means the note is waiting for a claim, not that it has been delivered.
 

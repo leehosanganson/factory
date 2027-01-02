@@ -349,7 +349,7 @@ func damagedJournal(env string) error {
 	} else if ok {
 		return fmt.Errorf("the record of an interrupted restore, %s, is damaged. Unless you made %s again yourself, your settings, files and database belong together: delete the record and run make up", journal, env)
 	}
-	return fmt.Errorf("the record of an interrupted restore, %s, is damaged, and %s is missing. Do not delete anything or start Factory yet; follow \"If the record of a restore is damaged\" in docs/features/compose-backup-restore.md", journal, env)
+	return fmt.Errorf("the record of an interrupted restore, %s, is damaged, and %s is missing. Do not delete anything or start Factory yet; follow \"If the record of a restore is damaged\" in docs/guides/compose-backup-restore.md", journal, env)
 }
 
 // recoverRestore undoes or finishes an earlier restore of this stack that was

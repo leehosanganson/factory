@@ -1,6 +1,6 @@
 # Run Factory locally with Docker Compose
 
-Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs a coding agent, Claude Code, Pi, Codex, OpenCode, or Gemini CLI, against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
+Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs a coding agent, Claude Code, Pi, Codex, OpenCode, or Gemini CLI, against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](../reference/three-service-compose.md) for how they fit together.
 
 In the browser, Factory's helper is the name for the `worker` container, the program that carries out requests. The commands and configuration in this guide keep the name Worker.
 
@@ -53,7 +53,7 @@ Settings can also add a public `https` repository link without a GitHub connecti
 | `make watch` | Rebuild Controller/Worker on Go changes and hot-reload the UI. |
 | `make logs` | Follow all service logs. |
 | `make down` | Stop the stack and keep all data. |
-| `make backup` | Save everything in one private file. See [Back up and restore](compose-backup-restore.md). |
+| `make backup` | Save everything in one private file. See [Back up and restore](../guides/compose-backup-restore.md). |
 | `make restore BACKUP=<file>` | Put a backup back, here or on a new computer. |
 
 Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a second, isolated stack. `docker compose down --volumes` deletes the database. For a completely fresh installation, run `docker compose down --volumes` and then delete `.env` and `.local/factory-runtime`; the database volume keeps the old password, so delete all three together. They hold your account and credentials.
@@ -135,7 +135,7 @@ Public mode adds these protections:
 Not yet protected:
 
 - Password sign-in is limited per client address and per username, and a browser that has signed in before can still sign in while its username is locked; see [sign-in limits](rest-web-ui.md) for the details and the cases these limits do not cover. Some proxy setups make every client share one count, and the global limit of 30 checks a minute is shared by everyone; add rate limits in front of Factory if that matters to you.
-- The Worker runs agents with the projects folder mounted, so anyone with an account can read or change every project in it until you [limit who can open a project](server-install.md#limiting-who-can-open-a-project). Give accounts only to people you trust.
+- The Worker runs agents with the projects folder mounted, so anyone with an account can read or change every project in it until you [limit who can open a project](../guides/server-install.md#limiting-who-can-open-a-project). Give accounts only to people you trust.
 - The desktop launcher does not offer public mode.
 
 To stop sharing, unset any conflicting shell variables and run `make up SHARE=off`. This removes `FACTORY_PUBLIC`, `FACTORY_UI_HOSTNAME` and `FACTORY_UI_BIND` from `.env` but keeps accounts and data.

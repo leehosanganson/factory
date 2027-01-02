@@ -1,0 +1,59 @@
+# Run agents on the Docker server
+
+Replace the container Worker of a [Docker Compose server](../features/docker-compose.md) with one that runs directly on the same Linux computer and uses its installed programs.
+
+You need systemd user services, bubblewrap, access to Docker Compose and a supported agent on your PATH. Update Docker Engine to 28 or later first: older versions may let your network reach the Worker port. Read the [host sandbox limits and sign-in rules](../features/rest-worker.md#host-sandbox).
+
+## Switch
+
+1. Wait for jobs to finish, and approve or finish open tickets. The new Worker cannot open the old one's files, so a follow-up on an older ticket fails. Notebook pages stay.
+2. In a checkout of this repository, run `make build` and put `bin/factory` on your PATH. Keep it there, and use server images of the same version.
+3. Copy [compose.host-worker.yaml](../../deploy/compose/compose.host-worker.yaml) beside `compose.yaml` and add this line to `.env`:
+
+   ```sh
+   COMPOSE_FILE=compose.yaml:compose.host-worker.yaml
+   ```
+
+   With `COMPOSE_FILE` set, Docker no longer loads `compose.override.yaml` by itself. Add it to the end of the line if you use one.
+4. Run `docker compose up -d`. This stops the old Worker and the model gateway, and opens the server to this computer at `127.0.0.1:18080`. `FACTORY_WORKER_PORT` changes the port.
+5. In the same folder, as the user who owns `data` and `projects`, run `factory worker install`. If it prints a `loginctl enable-linger` command, ask an administrator to run it, so that the Worker starts without a login.
+6. Activate the agents under **Users → Agents**. In the sandbox, Claude Code needs a key. Codex always does. Pi can use its own login. See [Keys for the service](add-a-computer.md#keys-for-the-service).
+
+Changes to the container Worker's `remote-worker.json` do not carry over. Make them again in the [new Worker's config](add-a-computer.md#this-linux-computer).
+
+## Check
+
+```sh
+factory worker status
+```
+
+It succeeds when the service runs and the server accepts its report. Otherwise read `journalctl --user -u factory-host-worker.service`.
+
+## Back up
+
+The Worker writes to the same folders and keeps files of open tickets in your home folder, so stop it too:
+
+```sh
+systemctl --user stop factory-host-worker.service
+docker compose stop
+(umask 077; sudo tar -czpf ~/factory-backup.tar.gz .env compose.yaml compose.host-worker.yaml data projects)
+(umask 077; tar -czpf ~/factory-worker-backup.tar.gz -C ~ .local/state/factory .config/factory)
+docker compose up -d
+systemctl --user start factory-host-worker.service
+```
+
+Add other Compose files, folders you moved, and the files that `_FILE` settings name. If you set `XDG_STATE_HOME` or `XDG_CONFIG_HOME`, save `factory` from there instead. Both copies hold secrets, unencrypted: keep them private.
+
+## Restore
+
+1. Unpack the first file with `sudo tar -xzpf` in an empty folder and run `docker compose up -d`.
+2. Unpack the second in your home folder, then run `factory worker install` in the first folder.
+3. If you gave the service a token, [add it again](add-a-computer.md#keys-for-the-service).
+
+## Switch back
+
+Only one Worker may serve your projects and notebooks.
+
+1. Finish open tickets.
+2. Run `factory worker uninstall`.
+3. Remove the `COMPOSE_FILE` line and run `docker compose up -d`.

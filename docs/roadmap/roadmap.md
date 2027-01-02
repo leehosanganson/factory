@@ -1,6 +1,6 @@
 # Roadmap
 
-Start with [implemented features](../features/README.md) for what you can use. The [product brief](product-brief.md) explains why the work belongs in projects, not chat.
+Start with [implemented features](../README.md) for what you can use. The [product brief](product-brief.md) explains why the work belongs in projects, not chat.
 
 ## Phase 1: a development MVP
 

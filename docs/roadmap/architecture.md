@@ -47,7 +47,7 @@ This is what each guide sets up by default.
 
 | | Docker Compose | NixOS | Kubernetes |
 | --- | --- | --- | --- |
-| Guide | [Docker Compose](../features/docker-compose.md) | [NixOS](../features/nixos-server.md) | [Kubernetes](../features/kubernetes.md) |
+| Guide | [Docker Compose](../features/docker-compose.md) | [NixOS](../guides/nixos-server.md) | [Kubernetes](../features/kubernetes.md) |
 | Sandbox for each run | Yes, a container | Only when turned on | No |
 | Accounts and settings | On the server's disk | On the server's disk | On the server's volume |
 | Notes | In folders on a Worker. Notes kept in PostgreSQL need no Worker, but moving there is not finished | The same | The same, on the Worker's volume |

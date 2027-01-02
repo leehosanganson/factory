@@ -1,3 +1,3 @@
 # Ticket discussion
 
-See [ticket comments](../features/ticket-comments.md) and the [live steer protocol](../features/live-steer.md).
+See [ticket comments](../features/ticket-comments.md) and the [live steer protocol](../reference/live-steer.md).

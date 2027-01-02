@@ -1574,7 +1574,7 @@
             }
           }
         },
-        "description": "Always send client_id. Supply epoch and optionally from_seq (default 0), or one Last-Event-ID header. The header replaces both query values. On resync reopen the page and use the new snapshot. See docs/features/live-editing-contract.md for event payloads."
+        "description": "Always send client_id. Supply epoch and optionally from_seq (default 0), or one Last-Event-ID header. The header replaces both query values. On resync reopen the page and use the new snapshot. See docs/reference/live-editing-contract.md for event payloads."
       }
     },
     "/v1/folder/notebooks/{name}/pages/{file}/live/steps": {
@@ -2528,7 +2528,7 @@
       "post": {
         "operationId": "createGoal",
         "summary": "Create a Goal",
-        "description": "Creates a Goal for a project the caller can read. The name is 1 to 80 characters after trimming. The optional description is limited to 1000 characters after trimming. Longer descriptions return 400 without saving. Named submitters and named operators can create Goals; the legacy shared credential cannot. A project may hold at most 500 Goals.",
+        "description": "Creates a Goal for a project the caller can read. The name is 1 to 80 characters after trimming. The optional description is limited to 1000 characters after trimming. Longer descriptions return 400 without saving. Named submitters and named operators can create Goals; the legacy shared credential cannot. A server may hold at most 500 Goals, across all projects.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalInput" } } } },
         "responses": {

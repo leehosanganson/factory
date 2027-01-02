@@ -2,7 +2,7 @@
 
 ## Status — future credential design; not the current provider decision
 
-This proposal concerns delegated, per-user OAuth grants, not the existing [GitHub connection](../features/rest-web-ui.md) or [GitHub App publisher](../features/github-app-live-test.md). The current publishing paths do not require this design.
+This proposal concerns delegated, per-user OAuth grants, not the existing [GitHub connection](../features/rest-web-ui.md) or [GitHub App publisher](../development/github-app-live-test.md). The current publishing paths do not require this design.
 
 ## Security and identity model
 

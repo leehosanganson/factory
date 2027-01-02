@@ -1,6 +1,6 @@
 # Independent evaluation before delivery
 
-The [three-service Compose stack](../features/three-service-compose.md), [Worker adapter](../features/a2a-pi.md) and [ticket review controls](../features/rest-web-ui.md) are available. This proposal concerns a different action: letting a ticket opt in to delivery after independent evaluation. It does not describe what **Approve** checks today.
+The [three-service Compose stack](../reference/three-service-compose.md), [Worker adapter](../reference/a2a-pi.md) and [ticket review controls](../features/rest-web-ui.md) are available. This proposal concerns a different action: letting a ticket opt in to delivery after independent evaluation. It does not describe what **Approve** checks today.
 
 ## Evidence for a decision
 

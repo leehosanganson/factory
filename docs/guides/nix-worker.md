@@ -1,8 +1,8 @@
 # Standalone Workers with Nix
 
-The repository's `flake.nix` packages the `factory` CLI and provides modules that run [standalone HTTP Workers](rest-worker.md#standalone-http-worker) (`factory worker remote --config <file>`) on machines you manage with Nix: a NixOS server through `nixosModules.factory-worker`, and a Mac (such as a Mac mini) through `darwinModules.factory-worker` for [nix-darwin](https://github.com/nix-darwin/nix-darwin). Kubernetes and Compose remain options; this page is for bare-metal hosts. The Worker is the only Factory process these modules install. The Controller runs elsewhere, and agents run in the Worker's [Docker sandbox](../roadmap/docker-sandbox-execution.md) or, on Linux, its [host sandbox](#agents-without-docker) when you enable one.
+The repository's `flake.nix` packages the `factory` CLI and provides modules that run [standalone HTTP Workers](../features/rest-worker.md#standalone-http-worker) (`factory worker remote --config <file>`) on machines you manage with Nix: a NixOS server through `nixosModules.factory-worker`, and a Mac (such as a Mac mini) through `darwinModules.factory-worker` for [nix-darwin](https://github.com/nix-darwin/nix-darwin). Kubernetes and Compose remain options; this page is for bare-metal hosts. The Worker is the only Factory process these modules install. The Controller runs elsewhere, and agents run in the Worker's [Docker sandbox](../roadmap/docker-sandbox-execution.md) or, on Linux, its [host sandbox](#agents-without-docker) when you enable one.
 
-For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md). To connect a Worker here to that server, see [Run the Worker on another machine](nixos-server.md#run-the-worker-on-another-machine), or [the same for Kubernetes](kubernetes.md#run-the-worker-on-another-machine).
+For the Controller, dashboard, PostgreSQL and a Worker together, see [Run Factory on NixOS](nixos-server.md). To connect a Worker here to that server, see [Run the Worker on another machine](nixos-server.md#run-the-worker-on-another-machine), or [the same for Kubernetes](../features/kubernetes.md#run-the-worker-on-another-machine).
 
 ## What the flake provides
 
@@ -40,7 +40,7 @@ Both modules share these options under `services.factory-worker`:
 | `enable` | Turn the Workers on. |
 | `package` | The `factory` package. Default: this flake's build for the host. |
 | `user`, `group` | Service account, default `factory-worker`. It is created when left at the default. |
-| `instances.<name>.settings` | The Worker JSON as Nix values; option names are the [JSON keys](rest-worker.md#standalone-worker-configuration). Unknown keys fail evaluation, and unset optional keys are left out of the rendered file. |
+| `instances.<name>.settings` | The Worker JSON as Nix values; option names are the [JSON keys](../features/rest-worker.md#standalone-worker-configuration). Unknown keys fail evaluation, and unset optional keys are left out of the rendered file. |
 | `instances.<name>.configFile` | Path of a JSON file you manage yourself, instead of `settings`. |
 | `instances.<name>.stateDir` | Private state, default `/var/lib/factory-worker/<name>`. It is the Worker's `HOME`, and holds `XDG_STATE_HOME` (job worktrees, agent sessions), `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`. |
 | `instances.<name>.environment` | Extra variables, such as `DOCKER_HOST`. They are stored in the Nix store, so never put a secret here. |
@@ -59,7 +59,7 @@ Set `instances.<name>.settings.max_concurrent_jobs` to an integer from 1 to 8 fo
 
 NixOS adds `instances.<name>.supplementaryGroups` (for example `[ "docker" ]`) and `instances.<name>.readWritePaths`. nix-darwin adds `uid` and `gid` for the created account, default 461; pick free ones with `dscl . -list /Users UniqueID`.
 
-Each instance needs its own `stateDir` and `worker_id`. Keep the `worker_id`: the next run of a ticket waits for the Worker [that has its files](rest-worker.md). If you rename a Worker and keep its `stateDir`, list the old ID in `settings.former_worker_ids`. The Worker reads its config and secrets only at start, so restart the unit or daemon after you rotate a secret.
+Each instance needs its own `stateDir` and `worker_id`. Keep the `worker_id`: the next run of a ticket waits for the Worker [that has its files](../features/rest-worker.md). If you rename a Worker and keep its `stateDir`, list the old ID in `settings.former_worker_ids`. The Worker reads its config and secrets only at start, so restart the unit or daemon after you rotate a secret.
 
 ## NixOS server
 
@@ -109,7 +109,7 @@ The unit runs as `factory-worker` with `NoNewPrivileges`, `ProtectSystem=strict`
 
 ### Agents without Docker
 
-To run agents directly on a NixOS machine, but each confined to its own job, turn on the [host sandbox](rest-worker.md#host-sandbox) instead of `sandbox`:
+To run agents directly on a NixOS machine, but each confined to its own job, turn on the [host sandbox](../features/rest-worker.md#host-sandbox) instead of `sandbox`:
 
 ```nix
 services.factory-worker.instances.main.settings.host_sandbox.enabled = true;
@@ -174,11 +174,11 @@ The sandbox runs Linux containers, and macOS has no Docker daemon of its own. Th
 - Docker over TCP with TLS: set `DOCKER_HOST = "tcp://<host>:2376"`, `DOCKER_TLS_VERIFY = "1"` and `DOCKER_CERT_PATH` to a directory the account owns. Never expose the Docker API without TLS client certificates.
 - Colima or Docker Desktop on the Mac: run it so that its socket is reachable by `factory-worker` (for example Colima started by that account), then point `DOCKER_HOST` at `unix://<socket>`. Anyone who can use that socket controls the Docker VM. This setup has not been tested.
 
-Without the sandbox, agents run directly as `factory-worker` on the Mac; see the warnings in [REST worker processes](rest-worker.md).
+Without the sandbox, agents run directly as `factory-worker` on the Mac; see the warnings in [REST worker processes](../features/rest-worker.md).
 
 ## Secrets
 
-Secret file settings (`shared_secret_file`, `client_key_file`, `provider.token_file`, `sandbox.gateway.admin_secret_file`) and `environmentFiles` take paths, never values, and both modules refuse paths in the Nix store, which every local user can read. Factory accepts a secret file that is either a regular file owned by the Worker account with mode 0400 or 0600 and reached without a symbolic link as its last component, or a file owned by root that no group or other user can write (see [secret files](rest-server-config.md)). `client_key_file` is stricter: it must belong to the Worker account, and no part of its path may be a symbolic link.
+Secret file settings (`shared_secret_file`, `client_key_file`, `provider.token_file`, `sandbox.gateway.admin_secret_file`) and `environmentFiles` take paths, never values, and both modules refuse paths in the Nix store, which every local user can read. Factory accepts a secret file that is either a regular file owned by the Worker account with mode 0400 or 0600 and reached without a symbolic link as its last component, or a file owned by root that no group or other user can write (see [secret files](../features/rest-server-config.md)). `client_key_file` is stricter: it must belong to the Worker account, and no part of its path may be a symbolic link.
 
 With [agenix](https://github.com/ryantm/agenix), which also has a nix-darwin module:
 
@@ -217,7 +217,7 @@ sudo nixos-rebuild switch      # NixOS
 sudo darwin-rebuild switch     # nix-darwin
 ```
 
-The unit or daemon restarts with the new binary. A job running at that moment is interrupted and is not replayed automatically (see the recovery limits in [REST worker processes](rest-worker.md)), so upgrade between jobs. Check the version with `factory version` from `nix run github:leehosanganson/factory -- version`, or in the Worker's log. Keep Controller and Workers on compatible releases; newer Workers fall back for Controllers that reject new claim fields, as described in [REST worker processes](rest-worker.md).
+The unit or daemon restarts with the new binary. A job running at that moment is interrupted and is not replayed automatically (see the recovery limits in [REST worker processes](../features/rest-worker.md)), so upgrade between jobs. Check the version with `factory version` from `nix run github:leehosanganson/factory -- version`, or in the Worker's log. Keep Controller and Workers on compatible releases; newer Workers fall back for Controllers that reject new claim fields, as described in [REST worker processes](../features/rest-worker.md).
 
 ## Limits
 
@@ -225,4 +225,4 @@ The unit or daemon restarts with the new binary. A job running at that moment is
 - The nix-darwin module is evaluated in CI on Linux, not run on a Mac.
 - Intel Macs (`x86_64-darwin`) have no package output, because nixpkgs 26.11 dropped that platform. On an Intel Mac with a nixpkgs 26.05 darwin pin, set `services.factory-worker.package` to `pkgs.callPackage "${inputs.factory}/nix/package.nix" { buildGoModule = pkgs.buildGoModule.override { go = pkgs.go_1_26; }; }`, which needs Go 1.26.12 or later in that pin. This has not been tried.
 - `settings` checks key names and simple types; the Worker still validates values (URLs, paths, durations, adapters) when it starts, and a bad value stops the unit with an error in the log.
-- `packages` has a fixed `vendorHash`. When `go.mod` or `go.sum` changes, the Nix CI job fails until the hash in `nix/package.nix` is updated: set it to `lib.fakeHash`, run `nix build .#factory`, and copy the hash from the error. The same holds for `hash` in `nix/dashboard.nix` when `frontend/pnpm-lock.yaml` changes.
+- `packages` has a fixed `vendorHash`. When `go.mod` or `go.sum` changes, CI fails until `nix/package.nix` has the new hash: set it to `lib.fakeHash`, run `nix build .#factory` and copy the error's hash. The same holds for `nix/dashboard.nix` and `frontend/pnpm-lock.yaml`.

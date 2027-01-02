@@ -72,7 +72,7 @@ The target MVP must:
 - keep repository-provider and any future issue-tracker interfaces separate;
 - retain human authority over ambiguous scope, merge, release, and deployment.
 
-Follow the [REST job contract](../../../docs/roadmap/rest-api-contract.md) for intended semantics and the [implemented REST server docs](../../../docs/features/rest-server.md) for current behavior. Do not copy intermediate design notes or stale milestones into product claims.
+Follow the [REST job contract](../../../docs/roadmap/rest-api-contract.md) for intended semantics and the [implemented REST server docs](../../../docs/reference/rest-server.md) for current behavior. Do not copy intermediate design notes or stale milestones into product claims.
 
 ## Documentation and verification
 
@@ -103,4 +103,4 @@ Keep implemented behavior, target MVP requirements, and later ideas distinct. Up
 
 ## Tidy and monitor references
 
-See [tidy feature docs](../../../docs/features/tidy.md) for publication safeguards. Monitor validates changed paths and the live PR/check snapshot before publishing; “guarded” does not mean independently verified. Inspect its diff and check evidence. Stop is cooperative, and a local commit may remain if stop arrives before push.
+See [tidy feature docs](../../../docs/reference/tidy.md) for publication safeguards. Monitor validates changed paths and the live PR/check snapshot before publishing; “guarded” does not mean independently verified. Inspect its diff and check evidence. Stop is cooperative, and a local commit may remain if stop arrives before push.

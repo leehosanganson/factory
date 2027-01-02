@@ -13,7 +13,7 @@ Before opening a pull request, update your branch from its target branch (usuall
 
 ## Tests and documentation
 
-Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice, and the code comments that describe it, as part of the same pull request. Keep documentation partitioned by feature: add or update the focused page under [`docs/features/`](docs/features/) and update its [index](docs/features/README.md) when adding a page. Keep current behavior distinct from roadmap or other planned behavior.
+Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice, and the code comments that describe it, as part of the same pull request. Follow [Writing documentation](#writing-documentation).
 
 Before you write the code of a visible change, write down its edge cases, what should happen in each, and the test that proves it. Put this table in the pull request under **How to verify**. Go through this list and keep the cases that apply:
 
@@ -36,6 +36,26 @@ The [user journeys](frontend/journeys) tell in plain language what people do wit
 For a screen or feature change, check the [README](README.md) words, pictures and films too. Update the examples in [frontend/media](frontend/media/) if needed. Run `pnpm run media` in `frontend/`. It builds Factory and makes both themes and the share picture in [docs/media](docs/media/). Inspect every result, including the films. Fix the script, not the images.
 
 You need Playwright's Chromium (in `frontend/`, run `pnpm install --frozen-lockfile` and `pnpm exec playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
+
+### Writing documentation
+
+Write for a technical reader in a hurry. The [index](docs/README.md) lists every page:
+
+| Folder | Holds | Words |
+| --- | --- | --- |
+| `docs/guides` | Prerequisites, steps, how to check, what to do if it fails | 800 |
+| `docs/features` | What works: two sentences, then tables or short lists | 600 |
+| `docs/reference` | Exact values. Link to the OpenAPI file, never retell it | 1,500 |
+| `docs/development` | Source map, setup, tests | 800 |
+| `docs/roadmap` | Plans only | – |
+
+- **Replace or shorten; do not append.** Keep each fact once, in the page that owns it.
+- Lead with the fact. Leave out history, motivation, internals and what the screen shows.
+- Put settings, limits and errors in tables, commands in code blocks and sequences in numbered lists. Keep paragraphs to three sentences.
+- Keep every security boundary, risk of data loss, permission, default, limit, upgrade step and known gap.
+- Check each fact against the code. Leave a two-line stub for a moved page that the app links to.
+
+[`internal/docscheck`](internal/docscheck/docs_test.go) checks links and length.
 
 ## Issues
 
@@ -175,7 +195,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 
 ## Static analysis
 
-Run `make test-changed` locally. It names the tests that passed, shows the output of each failed one once, and lists the failed ones at the end. Without `frontend/node_modules`, the unit tests of the web app are left to GitHub. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, vet, lint and frontend checks.
+Run `make test-changed` locally. It names the tests that passed, shows the output of each failed one once, and lists the failed ones at the end. Without `frontend/node_modules`, the unit tests of the web app are left to GitHub. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, documentation, vet, lint and frontend checks.
 
 `make test-changed` uses the Worker’s NUL-separated file list in `FACTORY_CHANGED_FILES` when supplied, without reading Git. Otherwise it compares the working tree, including new files, with the merge base of `origin/main` and `HEAD`. If the history is missing, fetch it first. The command fails rather than guessing a starting point. An empty list or a change without a matching local test prints `No tests were run` and the reason. The selector exits with code 77. Outside a Worker, Make reports this as a recipe error (exit 2); inside a Worker, the check is marked skipped.
 

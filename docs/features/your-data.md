@@ -15,7 +15,7 @@ For a copy, a correction or a removal request, contact your admin outside Factor
 - **Planning.** Schedules save what to run and when. Removing one stops future runs but keeps the record. Request templates save tasks for reuse, goals group tickets around an outcome, and success criteria say when a ticket is done. In a database, these records have no timed expiry. Templates, goals and criteria stay until deleted.
 - **Project memberships.** These lists control who can open a restricted project. They have no timed expiry. Removing a member's account blocks access but can leave their ID on the list until someone changes project access.
 - **Working files.** Workers keep files to run agents. Cleanup of eligible finished ticket folders on remote Workers defaults to 24 hours after completion. The server's separate work copies of code changes default to 7 days after completion. Operators can change both periods. Cleanup can happen later.
-- **Backups.** Operators choose when to make and retire copies for recovery. A [Compose backup](compose-backup-restore.md) can include both accounts and work. Removing a member does not rewrite earlier backups.
+- **Backups.** Operators choose when to make and retire copies for recovery. A [Compose backup](../guides/compose-backup-restore.md) can include both accounts and work. Removing a member does not rewrite earlier backups.
 
 When an admin [removes a member](rest-web-ui.md#user-accounts), Factory permanently blocks sign-in, ends sessions, cancels their open invites and clears the account email field. It keeps the account record, including the username, name and sign-in details. A linked sign-in can still contain an email address. The person's contributions and attribution stay. Removal sets no expiry for them.
 

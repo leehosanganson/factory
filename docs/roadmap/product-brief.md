@@ -1,6 +1,6 @@
 # Product brief: what makes Factory special
 
-This brief is product direction, not a description of shipped behavior. Current behavior is in the [feature documentation](../features/README.md). It guides design choices and review rounds; when a feature idea does not make the promise below stronger, it waits.
+This brief is product direction, not a description of shipped behavior. Current behavior is in the [feature documentation](../README.md). It guides design choices and review rounds; when a feature idea does not make the promise below stronger, it waits.
 
 ## The promise
 
@@ -25,7 +25,7 @@ Two goals follow from this. **Factory replaces Obsidian for its owner**, so Fact
 
 ## Where development focuses
 
-Keep projects useful when many people and agents work together. The [project views](../features/rest-web-ui.md), [live notes](../features/notebooks.md), [ticket discussion](../features/ticket-comments.md) and [agent connections](../features/connected-agents.md) already exist. Evaluate changes by whether they help people find context, follow work and make a decision. See the [roadmap](roadmap.md) for open questions.
+Keep projects useful when many people and agents work together. The [project views](../features/rest-web-ui.md), [live notes](../features/notebooks.md), [ticket discussion](../features/ticket-comments.md) and [agent connections](../guides/connected-agents.md) already exist. Evaluate changes by whether they help people find context, follow work and make a decision. See the [roadmap](roadmap.md) for open questions.
 
 ## Who it is for
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Self-hosting comes first. This is a proposal for hosting independent customers on a managed service and offering a managed model provider, not a release plan. See [implemented features](../features/README.md) for installations and integrations available now.
+Self-hosting comes first. This is a proposal for hosting independent customers on a managed service and offering a managed model provider, not a release plan. See [implemented features](../README.md) for installations and integrations available now.
 
 ## Direction from the user
 
@@ -16,7 +16,7 @@ Self-hosting comes first. This is a proposal for hosting independent customers o
 
 ### Self-hosted (open source, today's shape)
 
-An operator runs a stack for a trusted group. See the installation guides for [Compose](../features/docker-compose.md), [Kubernetes](../features/kubernetes.md) and [NixOS](../features/nixos-server.md). [Workers](../features/rest-worker.md) can run on other computers.
+An operator runs a stack for a trusted group. See the installation guides for [Compose](../features/docker-compose.md), [Kubernetes](../features/kubernetes.md) and [NixOS](../guides/nixos-server.md). [Workers](../features/rest-worker.md) can run on other computers.
 
 The operator owns the machine, the secrets, the repositories, the LLM accounts, and the backups.
 
@@ -49,7 +49,7 @@ The following requirements concern a shared managed service, not individual self
 - **Quotas and usage metering.** Limit concurrency, execution time, output, storage and model spending by customer.
 - **Billing.** Billing is an integration seam only. Factory should emit usage events and expose plan limits. It should not contain payment logic at this stage. The choice of payment provider is an open decision.
 - **Backups.** Managed hosting needs tested, automated, point-in-time backups for the database and workspaces, plus restore drills. The current PostgreSQL ownership contract says backup and restore are outside its verified scope. See [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md).
-- **Abuse and egress controls.** Users can submit arbitrary tasks. Managed hosting needs controls on outbound network access, public Git links, the GitHub webhook surface, content moderation, and automated abuse detection. The Git link feature already refuses private addresses. See [REST worker processes](../features/rest-worker.md) and [GitHub issue webhook](../features/github-issue-webhook.md) for the current partial controls.
+- **Abuse and egress controls.** Users can submit arbitrary tasks. Managed hosting needs controls on outbound network access, public Git links, the GitHub webhook surface, content moderation, and automated abuse detection. The Git link feature already refuses private addresses. See [REST worker processes](../features/rest-worker.md) and [GitHub issue webhook](../reference/github-issue-webhook.md) for the current partial controls.
 - **Data export and portability.** Users must be able to export their notebooks, projects, and history and import them into a self-hosted Factory. This needs a stable, documented export format. Today the backup and portable recovery-bundle commands are SQLite-only and operator-only.
 
 ## LLM provider model
@@ -117,4 +117,4 @@ Each phase needs its own design review before it starts. A phase that fails its 
 - [Fleet coordination](fleet-manager-design.md) — later fleet direction, not a current feature.
 - [Worker identity and credential contract](worker-identity-credential-contract.md) — proposed Worker identity.
 - [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md) — the PostgreSQL deployment limits.
-- [Implemented features](../features/README.md) — what the current service does.
+- [Implemented features](../README.md) — what the current service does.
