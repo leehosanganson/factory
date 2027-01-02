@@ -539,10 +539,18 @@ WORKER_IMAGES ?= factory-sandbox-agent=$(SANDBOX_AGENT_IMAGE)
 workers-image-check:
 	FACTORY_TEST_WORKER_IMAGES='$(WORKER_IMAGES)' go test -count=1 -run '^TestImagesMatchTheirDescriptions$$' -v ./internal/workerfolder
 
+# The packages with a coverage floor take most of the time, so GitHub gives all others a computer of their own. Together
+# the two targets test every package. The slowest come first, so that none of them runs alone at the end.
+COVERAGE_PACKAGES = internal/server/runtime internal/jobs internal/api internal/worker
 test-coverage: $(DASHBOARD) bin/test-cores
-	@# The slowest packages come first, so that none of them runs alone at the end.
-	$(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) ./internal/server/runtime ./internal/jobs ./internal/api ./internal/web ./cmd/factory ./... -coverprofile=coverage.out -count=1
+	$(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) $(addprefix ./,$(COVERAGE_PACKAGES)) -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
+
+.PHONY: test-without-coverage
+test-without-coverage: $(DASHBOARD) bin/test-cores
+	@set -e; module="$$(go list -m)"; packages="$$(go list ./...)"; \
+	  others="$$(echo "$$packages" | grep -vxF $(foreach package,$(COVERAGE_PACKAGES),-e "$$module/$(package)"))"; \
+	  $(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) ./internal/web ./cmd/factory $$others -count=1
 
 fmt:
 	gofmt -w $$(find . -name node_modules -prune -o -name '*.go' -type f -print)

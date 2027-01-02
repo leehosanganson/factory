@@ -116,10 +116,18 @@ jobs:
         run: make lint
 
   go-tests:
-    name: Go tests and coverage
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     needs: [classify]
     if: "!cancelled() && needs.classify.outputs.server != 'false'"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Go tests and coverage
+            run: make test-coverage
+          - name: Go tests of all other packages
+            run: make test-without-coverage
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -160,13 +168,13 @@ jobs:
           sudo docker cp "$id:/usr/bin/caddy" /usr/local/bin/caddy
           docker rm "$id"
 
-      - name: Test coverage gate
+      - name: Run the tests
         env:
           HOSTSANDBOX_REQUIRE: '1'
           FACTORY_REQUIRE_CADDY: '1'
           # Hundreds of tests each make a database file. In memory they need not wait for the disk.
           TMPDIR: /dev/shm
-        run: make test-coverage
+        run: ${{ matrix.run }}
 
   dashboard-browser-e2e:
     name: ${{ matrix.name }}
