@@ -24,6 +24,7 @@ import (
 	"github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/server"
 	"github.com/leehosanganson/factory/internal/worker"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 func TestRESTServerMemoryPersistenceLostOnProcessRestartE2E(t *testing.T) {
@@ -649,7 +650,7 @@ func TestRESTServerPerJobCancellationProcessE2E(t *testing.T) {
 	if len(queuedHistory.Events) != 2 || queuedHistory.Events[1].Type != string(restjobs.StatusCanceled) || len(runningHistory.Events) != 4 || runningHistory.Events[2].Type != "cancel_requested" || runningHistory.Events[3].Type != string(restjobs.StatusCanceled) {
 		t.Fatalf("cancellation histories queued=%+v running=%+v", queuedHistory, runningHistory)
 	}
-	resultsPath := filepath.Join(stateDir, aliasDirectory("trusted"), "results")
+	resultsPath := filepath.Join(stateDir, workerruntime.AliasDirectory("trusted"), "results")
 	if _, err := os.Stat(filepath.Join(resultsPath, running.ID, "attempts", "1", "worktree")); err != nil {
 		t.Fatalf("canceled running workspace not retained: %v", err)
 	}
@@ -1889,7 +1890,7 @@ func TestRESTServerProcessRunsConcurrentSQLiteJobsThroughProvider(t *testing.T) 
 	if err != nil || len(canceledHistory.Events) < 3 || canceledHistory.Events[len(canceledHistory.Events)-1].Type != string(restjobs.StatusCanceled) {
 		t.Fatalf("shutdown-canceled history=%+v err=%v", canceledHistory, err)
 	}
-	canceledResult := filepath.Join(stateDir, aliasDirectory("first"), "results", canceled.ID)
+	canceledResult := filepath.Join(stateDir, workerruntime.AliasDirectory("first"), "results", canceled.ID)
 	if _, err := os.Stat(filepath.Join(canceledResult, "attempts", "1", "worktree")); err != nil {
 		t.Fatalf("shutdown-canceled workspace was not retained: %v", err)
 	}
@@ -2039,7 +2040,7 @@ func TestRESTServerProcessReconcilesConfirmedProviderWriteAfterOutcomePersistenc
 			t.Fatalf("outcome persistence failure recorded completion: %+v", failedHistory)
 		}
 	}
-	workspace := filepath.Join(stateDir, aliasDirectory("trusted"), "results", admitted.ID, "attempts", "1")
+	workspace := filepath.Join(stateDir, workerruntime.AliasDirectory("trusted"), "results", admitted.ID, "attempts", "1")
 	if _, err := os.Stat(filepath.Join(workspace, "worktree")); err != nil {
 		t.Fatalf("failed provider outcome workspace was not retained: %v", err)
 	}
@@ -2258,7 +2259,7 @@ func TestRESTServerProcessRecoversUncertainProviderCreateWithoutDuplicate(t *tes
 	if len(failedHistory.Events) < 3 || failedHistory.Events[len(failedHistory.Events)-1].Type != string(restjobs.StatusFailed) {
 		t.Fatalf("ambiguous provider timeout evidence was not retained: %+v", failedHistory)
 	}
-	workspace := filepath.Join(stateDir, aliasDirectory("trusted"), "results", admitted.ID, "attempts", "1")
+	workspace := filepath.Join(stateDir, workerruntime.AliasDirectory("trusted"), "results", admitted.ID, "attempts", "1")
 	if _, err := os.Stat(filepath.Join(workspace, "worktree")); err != nil {
 		t.Fatalf("ambiguous provider workspace was not retained before restart: %v", err)
 	}
@@ -2636,7 +2637,7 @@ func TestRESTServerProcessReconcilesInterruptedJobsWithoutReplay(t *testing.T) {
 		if unchanged.Status != restjobs.StatusRunning || unchanged.Provider != nil || unchanged.Verification == nil {
 			t.Fatalf("%s reconciliation changed interrupted job or lost evidence: %+v", mode, unchanged)
 		}
-		if _, err := os.Stat(filepath.Join(stateDir, aliasDirectory("trusted"), "results", providerJob.ID, "attempts", "1", "worktree")); err != nil {
+		if _, err := os.Stat(filepath.Join(stateDir, workerruntime.AliasDirectory("trusted"), "results", providerJob.ID, "attempts", "1", "worktree")); err != nil {
 			t.Fatalf("%s reconciliation removed retained workspace: %v", mode, err)
 		}
 	}
@@ -2658,7 +2659,7 @@ func TestRESTServerProcessReconcilesInterruptedJobsWithoutReplay(t *testing.T) {
 	if job := getProcessJob(t, client, baseURL, providerJob.ID, apiKey); job.Status != restjobs.StatusRunning || job.Provider != nil || job.Verification == nil {
 		t.Fatalf("SQLite lock changed provider job or lost evidence: %+v", job)
 	}
-	if _, err := os.Stat(filepath.Join(stateDir, aliasDirectory("trusted"), "results", providerJob.ID, "attempts", "1", "worktree")); err != nil {
+	if _, err := os.Stat(filepath.Join(stateDir, workerruntime.AliasDirectory("trusted"), "results", providerJob.ID, "attempts", "1", "worktree")); err != nil {
 		t.Fatalf("SQLite lock removed retained workspace: %v", err)
 	}
 	if code, body := action(providerJob.ID, "/reconcile", apiKey, ""); code != http.StatusConflict || !strings.Contains(body, `"code":"reconciliation_not_allowed"`) {
@@ -2679,7 +2680,7 @@ func TestRESTServerProcessReconcilesInterruptedJobsWithoutReplay(t *testing.T) {
 	if code, body := action(noAttemptJob.ID, "/disposition/failed", apiKey, ""); code != http.StatusOK || !strings.Contains(body, `"status":"failed"`) {
 		t.Fatalf("no-attempt disposition status=%d body=%s", code, body)
 	}
-	if _, err := os.Stat(filepath.Join(stateDir, aliasDirectory("trusted"), "results", noAttemptJob.ID, "attempts", "1", "worktree")); err != nil {
+	if _, err := os.Stat(filepath.Join(stateDir, workerruntime.AliasDirectory("trusted"), "results", noAttemptJob.ID, "attempts", "1", "worktree")); err != nil {
 		t.Fatalf("failed disposition removed retained workspace: %v", err)
 	}
 	providerHistory := getProcessHistory(t, client, baseURL, providerJob.ID, apiKey)
@@ -2783,24 +2784,6 @@ func lockSQLiteWrites(t *testing.T, path string) func() {
 		}
 		if err := db.Close(); err != nil {
 			t.Errorf("close SQLite lock database: %v", err)
-		}
-	}
-}
-
-func initE2ERepository(t *testing.T, root string) {
-	t.Helper()
-	// Without maintenance.auto Git tidies the repository in the background, while a test compares its files.
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "maintenance.auto", "false"}, {"config", "user.name", "E2E"}, {"config", "user.email", "e2e@localhost"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("baseline\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "README.md"}, {"commit", "-q", "-m", "baseline"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
 		}
 	}
 }

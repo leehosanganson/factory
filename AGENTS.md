@@ -76,7 +76,7 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 - `internal/factory/` — CLI orchestration, detached local jobs, monitor, CLI-local issue work, and related local state.
 - `internal/workflow/` — shared workflow implementation, configuration, execution/state, and embedded prompts.
 - `internal/issue/` — provider-neutral issue snapshots and issue-tracker integrations; `internal/issue/poller/` admits issues to REST jobs.
-- `internal/{api,client,jobs,provider,server,web,worker,workspace}/` — current REST service responsibilities, split by package.
+- `internal/{api,client,jobs,provider,server,web,worker,workspace}/` — current REST service responsibilities, split by package. `internal/server/runtime/` starts the Controller; `internal/worker/runtime/` is what a Worker does on its own computer.
 - `frontend/` — the web app (React and TypeScript), with its browser tests in `frontend/e2e/` and user journeys in `frontend/journeys/`.
 - `desktop/` — the desktop client.
 - `deploy/`, `nix/`, `packaging/` — Compose, Kubernetes and Nix setup, and packages.

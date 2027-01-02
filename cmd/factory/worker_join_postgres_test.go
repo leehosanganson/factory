@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/leehosanganson/factory/internal/server"
 	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 // The real server behind a proxy with its own certificate, and the real command with the line that the server gave.
@@ -179,7 +180,7 @@ func TestPostgresAComputerJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 	// The computer works with its key, and the admin sees it arrive.
 	working, stopWorker := context.WithCancel(t.Context())
 	worker := make(chan error, 1)
-	go func() { worker <- serverruntime.RunRemoteWorker(working, joined) }()
+	go func() { worker <- workerruntime.RunRemoteWorker(working, joined) }()
 	t.Cleanup(func() { stopWorker(); <-worker })
 	until("the computer in the list", func() bool {
 		_, body := call("GET", "/v1/joined-computers", apiKey)

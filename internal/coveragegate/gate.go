@@ -4,17 +4,20 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"path"
 	"strconv"
 	"strings"
 )
 
 // Baselines are statement counts from package-local coverage profiles at
-// origin/main 92d0fd1fe2d774b26056c69e6cf648f82e7d831c.
+// origin/main 92d0fd1fe2d774b26056c69e6cf648f82e7d831c. internal/worker/runtime is
+// newer: it was measured when it was split from internal/server/runtime.
 var baselines = map[string]Counts{
 	"internal/jobs":           {Covered: 3465, Total: 7692},
 	"internal/api":            {Covered: 1381, Total: 1708},
 	"internal/worker":         {Covered: 374, Total: 450},
 	"internal/server/runtime": {Covered: 559, Total: 954},
+	"internal/worker/runtime": {Covered: 5041, Total: 5969},
 }
 
 // Counts reports the number of Go statements covered in a package profile.
@@ -53,7 +56,7 @@ func ParseProfiles(reader io.Reader, modulePath string, packagePaths []string) (
 		}
 		packagePath := ""
 		for _, candidate := range packagePaths {
-			if strings.HasPrefix(file, modulePath+"/"+candidate+"/") {
+			if path.Dir(file) == modulePath+"/"+candidate {
 				packagePath = candidate
 				break
 			}

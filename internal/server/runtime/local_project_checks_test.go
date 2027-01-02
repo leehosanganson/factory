@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +16,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 // localCheckRun is the outcome of one job run by the all-in-one server's own worker.
@@ -167,7 +166,7 @@ func runLocalCheckJob(t *testing.T, preset string, makeExit int, mutate func(*re
 	return localCheckRun{
 		output:    output,
 		job:       snapshot,
-		worktree:  filepath.Join(resultsBase, aliasDirectory("trusted"), "results", admitted.Job.ID, "attempts", "1", "worktree"),
+		worktree:  filepath.Join(resultsBase, workerruntime.AliasDirectory("trusted"), "results", admitted.Job.ID, "attempts", "1", "worktree"),
 		makeRan:   strings.TrimSpace(string(ran)),
 		makeEnv:   string(env),
 		repoRoot:  root,
@@ -275,83 +274,6 @@ func TestAllInOneServerHidesItsOwnSecretsInCheckOutput(t *testing.T) {
 			})
 			if want := []string{"using [redacted] and [redacted]"}; !slices.Equal(run.output, want) {
 				t.Fatalf("output = %q, want %q", run.output, want)
-			}
-		})
-	}
-}
-
-// TestRemoteWorkerExecutableProfileFollowsProjectChecks covers a Worker whose harness is an executable
-// profile rather than a native agent: it runs through the same executor as the all-in-one server.
-func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
-	for _, tt := range []struct {
-		preset     string
-		configured [][]string
-		wantChecks []restjobs.VerificationCheck
-		wantLimit  string
-	}{
-		{preset: "", wantChecks: []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed, Output: "using [redacted]", Confirmed: &[]restjobs.CheckSetup{{Program: "make", Environment: "host"}}}}},
-		{preset: "", configured: [][]string{{"sh", "-c", "echo operator uses test-secret"}}, wantChecks: []restjobs.VerificationCheck{{Name: "check-01", Outcome: restjobs.VerificationPassed, Output: "operator uses [redacted]"}}},
-		{preset: restjobs.ProjectChecksNone, wantChecks: []restjobs.VerificationCheck{}, wantLimit: restjobs.LimitationChecksChosenNone},
-	} {
-		t.Run(fmt.Sprintf("preset %s, configured %v", tt.preset, tt.configured != nil), func(t *testing.T) {
-			root := resolvedTempDir(t)
-			initE2ERepository(t, root)
-			if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte("test:\n\t@true\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			for _, args := range [][]string{{"add", "Makefile"}, {"commit", "-q", "-m", "makefile"}} {
-				if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-					t.Fatalf("git %v: %v: %s", args, err, output)
-				}
-			}
-			t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
-			out, bin := t.TempDir(), t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "make"), []byte(fmt.Sprintf("#!/bin/sh\npwd > %q\necho using test-secret\n", filepath.Join(out, "make-ran"))), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			harness := filepath.Join(t.TempDir(), "fake-harness.sh")
-			if err := os.WriteFile(harness, []byte("#!/bin/sh\necho edited > result.txt\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			var finished remoteWorkerFinish
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				if strings.HasSuffix(r.URL.Path, "/heartbeat") {
-					_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
-					return
-				}
-				if err := json.NewDecoder(r.Body).Decode(&finished); err != nil {
-					t.Error(err)
-				}
-				_, _ = w.Write([]byte(`{"status":"finished"}`))
-			}))
-			t.Cleanup(server.Close)
-			config := restserver.RemoteWorkerConfig{
-				WorkerID:        "worker-a",
-				Repositories:    map[string]string{"widget": root},
-				HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"local": {Executable: harness, Args: []string{"{system_prompt}", "{task}"}, Repositories: []string{"widget"}}},
-				Limits:          restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
-
-				VerificationChecks: tt.configured,
-			}
-			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret"}
-			const jobID = "00000000-0000-4000-8000-000000000003"
-			claim := remoteWorkerClaim{ChecksPreset: tt.preset, Job: remoteWorkerJob{ID: jobID}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
-			claim.Job.Request.Repository = "widget"
-			claim.Job.Request.Task = "change the project"
-			if err := runRemoteWorkerAttempt(context.Background(), config, client, claim); err != nil {
-				t.Fatal(err)
-			}
-			if finished.Status != restjobs.StatusSucceeded || !reflect.DeepEqual(untimed(finished.Evidence.Checks), tt.wantChecks) {
-				t.Fatalf("finish = %+v, want checks %+v", finished, tt.wantChecks)
-			}
-			ran, _ := os.ReadFile(filepath.Join(out, "make-ran"))
-			if dir := strings.TrimSpace(string(ran)); tt.configured == nil && len(tt.wantChecks) > 0 && (dir == "" || dir == root) || len(tt.wantChecks) == 0 && dir != "" {
-				t.Fatalf("project tests ran in %q (source checkout %q)", dir, root)
-			}
-			if tt.wantLimit != "" && !containsLimitation(finished.Evidence.Limitations, tt.wantLimit) {
-				t.Fatalf("limitations = %+v, want %q", finished.Evidence.Limitations, tt.wantLimit)
 			}
 		})
 	}

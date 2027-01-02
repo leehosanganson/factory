@@ -551,7 +551,7 @@ workers-image-check:
 
 # The packages with a coverage floor take most of the time, so GitHub gives all others a computer of their own. Together
 # the two targets test every package. The slowest come first, so that none of them runs alone at the end.
-COVERAGE_PACKAGES = internal/server/runtime internal/jobs internal/api internal/worker
+COVERAGE_PACKAGES = internal/server/runtime internal/worker/runtime internal/jobs internal/api internal/worker
 test-coverage: $(DASHBOARD) bin/test-cores
 	$(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) $(addprefix ./,$(COVERAGE_PACKAGES)) -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
@@ -629,7 +629,7 @@ test-postgres: test-postgres-up
 	  test -n "$$port" || { echo 'could not resolve published PostgreSQL test port' >&2; exit 1; }; \
 	  FACTORY_TEST_POSTGRES_URL="postgres://factory:factory@127.0.0.1:$$port/factory_test?sslmode=disable" $(MAKE) --no-print-directory test-postgres-run
 
-POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller ./internal/web
+POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/worker/runtime ./internal/issue/poller ./internal/web
 # Every test with Postgres in its name. test-cores gives each process a database of its own, because the lock of the issue
 # poller and some others count for a whole database. A missing database is a failure, never a skip.
 POSTGRES_TEST_RUN ?= Postgres

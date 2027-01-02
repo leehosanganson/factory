@@ -259,7 +259,7 @@ func testGo(files []string, module bool) bool {
 		}
 		// Even in short mode the CLI and server tests start many processes.
 		switch dir {
-		case "internal/api", "internal/jobs", "internal/server/runtime", "internal/web", "cmd/factory":
+		case "internal/api", "internal/jobs", "internal/server/runtime", "internal/web", "internal/worker/runtime", "cmd/factory":
 		default:
 			regular = append(regular, p.ImportPath)
 			continue

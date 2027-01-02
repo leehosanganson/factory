@@ -28,7 +28,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/server"
-	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 )
 
 const (
@@ -214,7 +214,7 @@ func (w workerService) join(join joinRequest) error {
 	if joined {
 		ctx, cancel := context.WithTimeout(context.Background(), workerJoinTimeout)
 		defer cancel()
-		status, err := serverruntime.ProbeWorker(ctx, old, key)
+		status, err := workerruntime.ProbeWorker(ctx, old, key)
 		const wayOut = "nothing was changed. If that server is gone or has a new certificate, run factory worker uninstall and join again"
 		switch {
 		case err != nil:
@@ -349,7 +349,7 @@ func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
 			}
 		}
 	}
-	signedIn := serverruntime.SignedInAgents(cfg)
+	signedIn := workerruntime.SignedInAgents(cfg)
 	for _, name := range slices.Sorted(maps.Keys(cfg.HarnessProfiles)) {
 		needs := "needs a key. Save it in Factory under Users > Agents."
 		switch {

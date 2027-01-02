@@ -1,11 +1,10 @@
+// Package runtime starts the Controller. What a Worker does is in internal/worker/runtime.
 package runtime
 
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -26,15 +25,15 @@ import (
 	"github.com/leehosanganson/factory/internal/server"
 	"github.com/leehosanganson/factory/internal/web"
 	"github.com/leehosanganson/factory/internal/worker"
+	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
 	"github.com/leehosanganson/factory/internal/workflow"
 	"github.com/leehosanganson/factory/internal/workspace"
 )
 
 const (
-	defaultShutdownTimeout = 15 * time.Second
-	sweepInterval          = time.Hour
-	sweepTimeout           = 30 * time.Second
-	maxHeaderBytes         = 1 << 20
+	sweepInterval  = time.Hour
+	sweepTimeout   = 30 * time.Second
+	maxHeaderBytes = 1 << 20
 )
 
 // runtimeOptions contains injectable seams for runtime lifecycle tests.
@@ -141,7 +140,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		if reader == nil {
 			reader = rand.Reader
 		}
-		bootID, err = processBootIDWithReader(reader)
+		bootID, err = workerruntime.ProcessBootIDWithReader(reader)
 		if err != nil {
 			return err
 		}
@@ -169,7 +168,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	publisher := options.Publisher
 	if publisher == nil && config.Provider.Backend != "" && workersEnabled {
 		var err error
-		publisher, err = newProviderPublisher(config.Provider)
+		publisher, err = workerruntime.NewProviderPublisher(config.Provider)
 		if err != nil {
 			closeLocalStore(store)
 			return err
@@ -181,7 +180,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		cancelProbe()
 		if probeErr != nil {
 			closeLocalStore(store)
-			return providerUnavailable(config.Provider.Backend)
+			return workerruntime.ProviderUnavailable(config.Provider.Backend)
 		}
 	}
 	manager, ok := store.(restjobs.Manager)
@@ -225,7 +224,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	resultsBase := options.ResultsBase
 	if workersEnabled && resultsBase == "" {
-		resultsBase, err = serverResultsBase()
+		resultsBase, err = workerruntime.ServerResultsBase()
 		if err != nil {
 			closeStore()
 			return err
@@ -237,7 +236,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		for alias, root := range config.Repositories {
 			workspace, err := restworkspace.New(restworkspace.Config{
 				RepositoryRoot: root,
-				ResultsRoot:    filepath.Join(resultsBase, aliasDirectory(alias), "results"),
+				ResultsRoot:    filepath.Join(resultsBase, workerruntime.AliasDirectory(alias), "results"),
 				RunGit:         options.WorkspaceGit,
 				Now:            options.WorkspaceNow,
 			})
@@ -252,7 +251,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	workflowConfig := workflow.DefaultConfig()
 	workflowConfig.AutoPublish = false
 	workflowConfig.WorktreeParent = ""
-	workflowConfig.PipelineChecks = cloneVerificationChecks(config.VerificationChecks)
+	workflowConfig.PipelineChecks = workerruntime.CloneVerificationChecks(config.VerificationChecks)
 	if config.ParallelSubtasks != nil && config.ParallelSubtasks.Enabled {
 		maxConcurrency := 4
 		if config.ParallelSubtasks.MaxConcurrency != nil {
@@ -262,14 +261,14 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	executor := options.Executor
 	if workersEnabled && executor == nil {
-		redact, checks := serverChecks(config, store, resultsBase)
+		redact, checks := workerruntime.ServerChecks(config, store, resultsBase)
 		executor, err = restworker.NewFactoryExecutorContext(ctx, restworker.FactoryExecutorConfig{
 			Server: config, Workflow: workflowConfig, Workspaces: workspaces, Provider: publisher,
 			RecordProviderAttempt:        manager.RecordProviderAttemptForAttempt,
 			MarkProviderAttemptUncertain: manager.MarkProviderAttemptUncertainForAttempt,
 			RecordVerificationEvidence:   manager.RecordVerificationEvidenceForAttempt,
 			RecordProgress:               manager.RecordProgressForAttempt,
-			ChangedFiles:                 remoteChangesEvidence,
+			ChangedFiles:                 workerruntime.RemoteChangesEvidence,
 			RedactCheckOutput:            redact,
 			ProjectChecks:                checks,
 		})
@@ -665,7 +664,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	listener, err := listen("tcp", config.ListenAddress)
 	if err != nil {
-		shutdownCtx, cancel := newShutdownContext(options.ShutdownTimeout)
+		shutdownCtx, cancel := workerruntime.NewShutdownContext(options.ShutdownTimeout)
 		defer cancel()
 		cancelSweep()
 		_ = waitForSweep(shutdownCtx, sweepDone)
@@ -695,7 +694,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		if err != nil {
 			_ = listener.Close()
 			cancelSweep()
-			shutdownCtx, cancel := newShutdownContext(options.ShutdownTimeout)
+			shutdownCtx, cancel := workerruntime.NewShutdownContext(options.ShutdownTimeout)
 			defer cancel()
 			_ = waitForSweep(shutdownCtx, sweepDone)
 			if coordinator != nil {
@@ -755,7 +754,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			serving = false
 		}
 	}
-	shutdownCtx, cancel := newShutdownContext(options.ShutdownTimeout)
+	shutdownCtx, cancel := workerruntime.NewShutdownContext(options.ShutdownTimeout)
 	defer cancel()
 	ready.Store(false)
 	cancelSchedules()
@@ -839,14 +838,6 @@ func cloneStringMap(values map[string]string) map[string]string {
 	return cloned
 }
 
-func processBootIDWithReader(reader io.Reader) (string, error) {
-	var value [16]byte
-	if _, err := io.ReadFull(reader, value[:]); err != nil {
-		return "", errors.New("generate worker boot ID: secure random source unavailable")
-	}
-	return hex.EncodeToString(value[:]), nil
-}
-
 // principalPeople names each configured principal for the API. It carries no
 // token file.
 func principalPeople(principals []restserver.PrincipalConfig) []restapi.Person {
@@ -874,13 +865,6 @@ func shutdownHTTPServers(ctx context.Context, servers ...*http.Server) []error {
 	return errorsByServer
 }
 
-func newShutdownContext(timeout time.Duration) (context.Context, context.CancelFunc) {
-	if timeout <= 0 {
-		timeout = defaultShutdownTimeout
-	}
-	return context.WithTimeout(context.Background(), timeout)
-}
-
 func waitForSweep(ctx context.Context, done <-chan struct{}) error {
 	select {
 	case <-done:
@@ -888,34 +872,6 @@ func waitForSweep(ctx context.Context, done <-chan struct{}) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func cloneVerificationChecks(checks [][]string) [][]string {
-	cloned := make([][]string, len(checks))
-	for i, check := range checks {
-		cloned[i] = append([]string(nil), check...)
-	}
-	return cloned
-}
-
-func serverResultsBase() (string, error) {
-	stateHome := os.Getenv("XDG_STATE_HOME")
-	if stateHome == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("find state directory: %w", err)
-		}
-		stateHome = filepath.Join(home, ".local", "state")
-	}
-	if !filepath.IsAbs(stateHome) {
-		return "", errors.New("XDG_STATE_HOME must be absolute")
-	}
-	return filepath.Join(stateHome, "factory", "rest-server"), nil
-}
-
-func aliasDirectory(alias string) string {
-	digest := sha256.Sum256([]byte(alias))
-	return hex.EncodeToString(digest[:])
 }
 
 func repositoryAliases(repositories map[string]string) map[string]struct{} {
@@ -1031,4 +987,14 @@ func logCleanup(logger *log.Logger, count int) {
 	if logger != nil {
 		logger.Printf("REST workspace cleanup retained or skipped %d item(s)", count)
 	}
+}
+
+// connectedGitHubFile is the setup file for connected GitHub projects, or ""
+// when they are off. Connected projects always publish to GitHub, so a server
+// whose provider backend is GitLab does not offer them.
+func connectedGitHubFile(config restserver.Config, modelKeysFile, name string) string {
+	if modelKeysFile == "" || config.Provider.Backend == restserver.ProviderBackendGitLab {
+		return ""
+	}
+	return filepath.Join(config.WebUI.SetupDirectory, name)
 }
