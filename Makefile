@@ -1,5 +1,18 @@
 .PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-frontend-unit test-dashboard-e2e e2e-spec container-build test test-changed test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
+# On your own computer, every command leaves the first core free for your other work. Go and Node count only the cores they
+# may use. Without taskset, as on a Mac, Go still uses one core less. CI uses all cores.
+ifeq ($(CI),)
+OTHER_CORES := $(shell n=$$(getconf _NPROCESSORS_ONLN); [ "$$n" -lt 2 ] || echo $$((n - 1)))
+ifneq ($(OTHER_CORES),)
+export GOMAXPROCS ?= $(OTHER_CORES)
+ifeq ($(shell taskset -c 1-$(OTHER_CORES) true 2>/dev/null && echo yes),yes)
+SHELL = taskset
+.SHELLFLAGS = -c 1-$(OTHER_CORES) /bin/sh -c
+endif
+endif
+endif
+
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
 DASHBOARD = internal/web/assets/index.html
@@ -482,8 +495,16 @@ test-changed:
 	  "$$tmp/tests" || { code=$$?; \
 	    if [ "$$code" = 77 ] && [ -n "$$FACTORY_CHECK_SKIPPED" ]; then mkdir "$$FACTORY_CHECK_SKIPPED"; else exit "$$code"; fi; }
 
-test: $(DASHBOARD)
-	$(IN_MEMORY) go test $(GO_DASHBOARD) $(PKG)
+# Go runs the tests inside one package one after another. This helper divides them over the cores. FACTORY_TEST_PROCESSES
+# sets how many run at the same time.
+TEST_CORES = -exec $(CURDIR)/bin/test-cores
+.PHONY: bin/test-cores
+bin/test-cores:
+	@mkdir -p bin
+	@go build -o bin/test-cores ./cmd/test-cores
+
+test: $(DASHBOARD) bin/test-cores
+	$(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) $(PKG)
 
 # Per-job sandbox images: the probe-mode helper and the agent sandbox, which
 # sandbox mode runs. test-sandbox-docker runs the Docker backend's integration
@@ -518,8 +539,9 @@ WORKER_IMAGES ?= factory-sandbox-agent=$(SANDBOX_AGENT_IMAGE)
 workers-image-check:
 	FACTORY_TEST_WORKER_IMAGES='$(WORKER_IMAGES)' go test -count=1 -run '^TestImagesMatchTheirDescriptions$$' -v ./internal/workerfolder
 
-test-coverage: $(DASHBOARD)
-	$(IN_MEMORY) go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
+test-coverage: $(DASHBOARD) bin/test-cores
+	@# The slowest packages come first, so that none of them runs alone at the end.
+	$(IN_MEMORY) go test $(GO_DASHBOARD) $(TEST_CORES) ./internal/server/runtime ./internal/jobs ./internal/api ./internal/web ./cmd/factory ./... -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
 
 fmt:
@@ -572,7 +594,8 @@ test-postgres-up:
 	    --env POSTGRES_USER=factory --env POSTGRES_PASSWORD=factory --env POSTGRES_DB=factory_test \
 	    --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql \
 	    --health-cmd 'pg_isready -U factory -d factory_test' \
-	    --health-interval 2s --health-timeout 5s --health-retries 15 postgres:18 >/dev/null; \
+	    --health-interval 2s --health-timeout 5s --health-retries 15 \
+	    postgres:18 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null; \
 	  trap 'docker rm -f "$(POSTGRES_TEST_CONTAINER)" >/dev/null 2>&1 || true' EXIT HUP INT TERM; \
 	  attempts=0; \
 	  until [ "$$(docker inspect --format '{{.State.Health.Status}}' "$(POSTGRES_TEST_CONTAINER)")" = healthy ]; do \
@@ -589,15 +612,13 @@ test-postgres: test-postgres-up
 	  FACTORY_TEST_POSTGRES_URL="postgres://factory:factory@127.0.0.1:$$port/factory_test?sslmode=disable" $(MAKE) --no-print-directory test-postgres-run
 
 POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller ./internal/web
-# Every test with Postgres in its name; FACTORY_REQUIRE_POSTGRES_TEST makes
-# them fail rather than skip when the database is missing.
-# -p 1 runs the packages one at a time: they share one database, and the
-# issue-poller advisory lock is database-wide, not per test schema.
+# Every test with Postgres in its name. test-cores gives each process a database of its own, because the lock of the issue
+# poller and some others count for a whole database. A missing database is a failure, never a skip.
 POSTGRES_TEST_RUN ?= Postgres
 
-test-postgres-run:
-	@set -eu; test -n "$${FACTORY_TEST_POSTGRES_URL:-}" || { echo 'FACTORY_TEST_POSTGRES_URL is required' >&2; exit 1; }; \
-	  FACTORY_REQUIRE_POSTGRES_TEST=1 go test -p 1 $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v
+test-postgres-run: bin/test-cores
+	@test -n "$$FACTORY_TEST_POSTGRES_URL" || { echo 'FACTORY_TEST_POSTGRES_URL is required' >&2; exit 1; }
+	FACTORY_REQUIRE_POSTGRES_TEST=1 go test $(TEST_CORES) $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v -timeout=20m
 
 test-postgres-down:
 	@set -eu; \

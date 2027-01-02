@@ -8,9 +8,9 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 export default defineConfig({
   testDir,
   outputDir: 'test-results/journeys',
-  // Every scenario has a Factory of its own, so two can run side by side.
+  // Every scenario has a Factory of its own, so some can run side by side.
   fullyParallel: true,
-  workers: 2,
+  workers: process.env.CI ? 4 : 2,
   timeout: process.env.JOURNEY_OUT ? 300_000 : 90_000,
   expect: { timeout: 15_000 },
   forbidOnly: !!process.env.CI,

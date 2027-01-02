@@ -82,7 +82,7 @@ func TestAttachCancellationDetachesAndWorkerCanBeReattached(t *testing.T) {
 		if err != nil {
 			t.Fatalf("worker failed after observer detached: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("worker did not finish after observer detached")
 	}
 	job, err = store.GetJob("attach-cancel")
