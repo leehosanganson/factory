@@ -168,6 +168,7 @@ type ownerRun struct {
 	Isolation    string               `json:"isolation"`
 	// Model is left out for runs from before it was recorded.
 	Model string `json:"model,omitempty"`
+	restjobs.RunFacts
 }
 
 func projectRun(run *restjobs.RunSummary) *ownerRun {
@@ -178,7 +179,7 @@ func projectRun(run *restjobs.RunSummary) *ownerRun {
 	if label == "" {
 		label = "Other AI service"
 	}
-	return &ownerRun{ServiceLabel: label, Isolation: run.Isolation, Model: run.Model, Usage: run.Usage}
+	return &ownerRun{ServiceLabel: label, Isolation: run.Isolation, Model: run.Model, Usage: run.Usage, RunFacts: run.RunFacts}
 }
 
 type submitterDashboardJobResponse struct {

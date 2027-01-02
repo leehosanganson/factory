@@ -130,12 +130,14 @@ func (g *attemptGrants) Revoke(ctx context.Context, token string) (*gateway.Budg
 // Worker runs one: there is no fallback to a process on the Worker's host.
 type sandboxExecutor struct {
 	workingNotes bool
-	backend      sandboxBackend
-	grants       gatewayGrants
-	gatewayURL   string
-	maxRequests  int
-	maxBytes     int64
-	runTimeout   time.Duration
+	// agentVersions maps an adapter to the version in the image, when that is known.
+	agentVersions map[string]string
+	backend       sandboxBackend
+	grants        gatewayGrants
+	gatewayURL    string
+	maxRequests   int
+	maxBytes      int64
+	runTimeout    time.Duration
 	// stopGrace is how long a stopped run has to hand back its work.
 	stopGrace time.Duration
 	// logins names, by adapter, the variables in the Worker's environment
@@ -233,7 +235,7 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 		_, err := admin.Health(ctx)
 		return err
 	}, time.Now)
-	executor := &sandboxExecutor{workingNotes: report.WorkingNotes, backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: runTimeout, stopGrace: sandbox.StopGrace, health: health}
+	executor := &sandboxExecutor{workingNotes: report.WorkingNotes, agentVersions: report.AgentVersions, backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: runTimeout, stopGrace: sandbox.StopGrace, health: health}
 	for adapter, login := range s.Logins {
 		if executor.logins == nil {
 			executor.logins = map[string][]string{}

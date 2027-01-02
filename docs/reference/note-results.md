@@ -5,7 +5,7 @@ Reference for reviewing and applying agent hand-off results in PostgreSQL and Wo
 ## Access and working hand-offs
 
 - **Who can read or act:** Only the hand-off's submitter or an operator who can open the notebook. Other submitters and missing results receive the same `404`.
-- **Metadata:** Every result includes `agent`, `run.service_label`, `run.model`, `run.isolation` (when known), and `checks_skipped: true`.
+- **Metadata:** Every result includes `agent`, `run.service_label`, `run.model`, `run.isolation` and [what did the run](worker-protocol.md#what-did-a-run) (when known), and `checks_skipped: true`.
 - **Pending hand-offs (`GET /v1/folder/notebooks/working`):** Lists the caller's own Thread hand-offs that are queued, running, or succeeded with unsettled changes (`hand_offs`, `more`, `counts`: `total`, `running`, `ready_to_review`, `finished`, `failed`, `partial`). Scans up to 20 pages of 100 Threads within 2 seconds. Standalone `POST /v1/jobs` runs and combine jobs are excluded. If a notebook's Worker does not answer, its queued/running items remain listed while its waiting changes are omitted (`partial: true`).
 
 ## PostgreSQL notebook proposals

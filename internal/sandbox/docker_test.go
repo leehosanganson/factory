@@ -60,6 +60,10 @@ func fakeDocker(dir, mode string, args []string) int {
 			fmt.Println("1")
 			return 0
 		}
+		if strings.Contains(args[2], "factory.agents") {
+			fmt.Println(strings.TrimSpace(readFile(filepath.Join(dir, "image-origin"))))
+			return 0
+		}
 		if _, err := os.Stat(filepath.Join(dir, "image-present")); err != nil {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such image")
 			return 1

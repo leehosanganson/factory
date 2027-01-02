@@ -403,6 +403,16 @@ type RunSummary struct {
 	Isolation string      `json:"isolation"`
 	// Model is the one the run was claimed with. Runs from before it was recorded have none.
 	Model string `json:"model,omitempty"`
+	RunFacts
+}
+
+// RunFacts say what did a run, as its Worker said it at the claim. They never change later. An empty one is not known.
+type RunFacts struct {
+	WorkerProfile        string `json:"worker_profile,omitempty"`
+	WorkerProfileVersion string `json:"worker_profile_version,omitempty"`
+	// Program is the public name of the coding agent, such as Claude Code.
+	Program        string `json:"program,omitempty"`
+	ProgramVersion string `json:"program_version,omitempty"`
 }
 
 const (
@@ -697,6 +707,7 @@ type HarnessSelection struct {
 	Model           string `json:"model"`
 	// Brief is kept with the claim, so a run keeps the one it started with.
 	Brief AgentBrief `json:"brief,omitzero"`
+	RunFacts
 }
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.
