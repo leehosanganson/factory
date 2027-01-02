@@ -98,8 +98,13 @@ func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (har
 		task.Prompt += task.FreshHistory
 		task.FreshHistory = ""
 	}
-	dropTurnReport(task)
-	return harness.RunCounted(ctx, runner, task)
+	err := dropTurnReport(task)
+	reply, runErr := harness.RunCounted(ctx, runner, task)
+	if err != nil {
+		// What is there now can be of the earlier turn, so this turn has no report.
+		_ = dropTurnReport(task)
+	}
+	return reply, runErr
 }
 
 var preparationSpace = restworkspace.CheckFreshSpace

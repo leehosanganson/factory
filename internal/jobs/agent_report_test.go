@@ -36,6 +36,10 @@ func TestAgentReportForm(t *testing.T) {
 		"two states":        {`{"state":"partial","state":"finished","result":"Done"}`, false},
 		"other case":        {`{"State":"finished","result":"Done","state":"finished"}`, false},
 		"more text":         {`{"state":"finished","result":"Done"} {}`, false},
+		"closed twice":      {`{"state":"finished","result":"Done"}}`, false},
+		"closed a list":     {`{"state":"finished","result":"Done"}]`, false},
+		"finished, choices": {`{"state":"finished","result":"Done","choices":["A"]}`, false},
+		"finished, pick":    {`{"state":"finished","result":"Done","pick":"A"}`, false},
 		"text":              {"finished", false},
 		"null":              {"null", false},
 		"empty":             {"", false},
@@ -72,6 +76,23 @@ func TestAgentReportChoices(t *testing.T) {
 		r := ParseAgentReport(fmt.Appendf(nil, `{"state":"needs_you","blocker":"b","tried":"t","need":"Which?","choices":[%s],"pick":%d}`, strings.Join(all, ","), tc.pick), sameText)
 		kept := name == "two" || name == "five" || name == "no such pick"
 		if r == nil || r.Need != "Which?" || (len(r.Choices) == len(tc.choices)) != kept || !kept && r.Choices != nil || r.Pick != tc.want {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
+// Choices or a preference of another type cost only themselves.
+func TestAgentReportChoicesOfAnotherType(t *testing.T) {
+	const two = `[{"label":"A","meaning":"a"},{"label":"B","meaning":"b"}]`
+	for name, tc := range map[string]struct {
+		choices, pick string
+		kept          int
+	}{
+		"texts": {`["Test","Live"]`, "1", 0}, "a text": {`"Test"`, "1", 0}, "one wrong": {`[{"label":"A","meaning":"a"},{"label":"B","meaning":2}]`, "1", 0},
+		"another field": {`[{"label":"A","meaning":"a"},{"label":"B","meaning":"b","run":true}]`, "1", 0}, "pick by name": {two, `"A"`, 2}, "pick in parts": {two, "1.5", 2},
+	} {
+		r := ParseAgentReport(fmt.Appendf(nil, `{"state":"needs_you","blocker":"b","tried":"t","need":"Which?","choices":%s,"pick":%s}`, tc.choices, tc.pick), sameText)
+		if r == nil || r.Need != "Which?" || len(r.Choices) != tc.kept || r.Pick != 0 || !r.valid() {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}

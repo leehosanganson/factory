@@ -235,6 +235,23 @@ func TestPostgresTaskRunStop(t *testing.T) {
 		})
 	}
 }
+
+// A task whose agent said everything in its report still has a result, which the next task hears.
+func TestPostgresTaskRunReportResult(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("next", "builder", b.ids())
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	c := b.claim("worker", "builder", "one")
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Report: &AgentReport{State: ReportPartial, Result: "The form works.", Left: "The address."}}))
+	if got := b.task("first").Result; got != "The form works.\n\nThe address." {
+		t.Errorf("result = %q", got)
+	}
+	if d := b.claim("worker", "builder", "two"); !strings.Contains(d.Job.Request.Task, "Completed: first\nResult: The form works.\n\nThe address.") {
+		t.Errorf("the next task hears %q", d.Job.Request.Task)
+	}
+}
+
 func TestPostgresTaskRunQuestion(t *testing.T) {
 	s, b := taskRunBook(t)
 	b.agentTask("first", "builder", nil)

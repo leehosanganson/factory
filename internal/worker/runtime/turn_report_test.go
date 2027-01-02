@@ -122,6 +122,73 @@ func TestTurnReportOfAnEarlierTurn(t *testing.T) {
 	}
 }
 
+// An agent that locks the folder, or all of its state, does not make its old question the one of the next turn.
+func TestTurnReportOfAnEarlierTurnLocked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		locked string
+		report bool
+	}{"the hand-in folder": {"hand-in", true}, "the state": {"", false}} {
+		state := resolvedTempDir(t)
+		folder := prepareHandIn(remoteWorkerClaim{HandInReport: true}, state, false)
+		locked := filepath.Join(state, tc.locked)
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+		task := harness.Task{StateDir: state, HandInDir: folder.dir()}
+		turn := func(report string) {
+			t.Helper()
+			if _, err := runTurn(t.Context(), runnerFunc(func(harness.Task) error {
+				if err := os.Chmod(locked, 0o700); err != nil {
+					return err
+				}
+				if report != "" {
+					mustWrite(t, folder.dir()+"/report.json", report, 0o600)
+				}
+				return nil
+			}), task); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lock := func() {
+			t.Helper()
+			mode := os.FileMode(0o500)
+			if tc.locked == "" {
+				mode = 0
+			}
+			if err := os.Chmod(locked, mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		turn(askingReport)
+		lock()
+		turn("")
+		if got := folder.turnReport(plainText); got != nil {
+			t.Errorf("%s: the second turn has the report of the first: %+v", name, got)
+		}
+		turn(askingReport)
+		lock()
+		turn(finishedReport)
+		if got := folder.turnReport(plainText); (got != nil) != tc.report {
+			t.Errorf("%s: report of the third turn: %+v", name, got)
+		}
+	}
+}
+
+// The report's name is no way for a file that is not Markdown to become a note or a ticket.
+func TestTurnReportIsNoNoteOrTicket(t *testing.T) {
+	folder := prepareHandIn(remoteWorkerClaim{HandIn: true, HandInReport: true}, resolvedTempDir(t), false)
+	for _, name := range []string{"report.json", "notes/report.json", "tickets/report.json"} {
+		mustWrite(t, folder.dir()+"/"+name, finishedReport, 0o600)
+	}
+	left := folder.read(plainText)
+	if left == nil || len(left.Files) != 2 || folder.turnReport(plainText) == nil {
+		t.Fatalf("hand-in %+v", left)
+	}
+	for _, file := range left.Files {
+		if file.Refused != restjobs.HandInMisplaced || file.Text != "" {
+			t.Errorf("%+v", file)
+		}
+	}
+}
+
 func TestTurnReportPrompt(t *testing.T) {
 	plain := prepareHandIn(remoteWorkerClaim{HandInReport: true}, resolvedTempDir(t), false).prompt(false)
 	for _, words := range []string{"`state`", "`finished`", "`partial`", "`needs_you`", "`result` (240)", "`left` (160)", "`details` (4000)", "`blocker` (160)", "`tried` (160)", "`need` (120", "`steps` (240)", "`choices` (2 to 5", "`pick`", "cannot find something that the work needs, name it in `left` or ask"} {

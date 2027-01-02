@@ -31,7 +31,7 @@ Each run or check of a ticket can leave one `hand-in/report.json`. It is plain t
 {"state":"needs_you","result":"The form works.","blocker":"The address of the test server is not in the project.","tried":"Searched the project and its notes.","need":"Which address should the form use?","choices":[{"label":"Test server","meaning":"Use test.example.org."},{"label":"No address","meaning":"Leave the field empty."}],"pick":1}
 ```
 
-A missing report, or one outside this form, is left out: the ticket shows the agent's answer. Wrong `choices` leave the question without them. Known secrets are removed from each field. Whoever may read the answer of the run may read its report.
+A missing report, or one outside this form, is left out: the ticket shows the agent's answer. `choices` of a wrong number, size or type leave the question without them, and a wrong `pick` is left out. Known secrets are removed from each field. Whoever may read the answer of the run may read its report.
 
 ## Pictures and clips with a result
 

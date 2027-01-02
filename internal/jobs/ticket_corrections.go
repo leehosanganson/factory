@@ -101,7 +101,8 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) *Awaiti
 	if !step.correctionLeft() {
 		why = "Five corrections did not finish it."
 	}
-	seen := "No files changed."
+	// seen is only what Factory knows. proof is the checker's own words, which are not part of what happened.
+	seen, proof := "No files changed.", ""
 	choices := []AnswerChoice{{"Try another way", "Make a new plan from what failed."}, {"Explain the gap", "Say what stopped the work and what you need."}}
 	if github != nil {
 		seen = "GitHub still fails: " + correctionSentence(strings.Join(github.names(), ", "), 80)
@@ -109,7 +110,7 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) *Awaiti
 		seen = fmt.Sprintf("Met %d of %d.", len(report.Results)-unmet(report, nil), len(report.Results))
 		for _, result := range report.Results {
 			if result.Passed != nil && !*result.Passed {
-				seen += " " + correctionSentence(result.Proof, 80)
+				proof = " " + correctionSentence(result.Proof, 80)
 				break
 			}
 		}
@@ -139,5 +140,5 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) *Awaiti
 	}
 	// A Unicode line separator preserves the question's no-control-characters contract.
 	const need = "What should the builder try next?"
-	return factoryAsks(strings.Join(append(tried, seen, need), "\u2028"), why+" "+seen, need, choices...)
+	return factoryAsks(strings.Join(append(tried, seen+proof, need), "\u2028"), why+" "+seen, need, choices...)
 }

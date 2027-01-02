@@ -7609,7 +7609,7 @@
       },
       "FactoryQuestion": {
         "type": "object", "additionalProperties": false, "required": [ "happened", "need", "choices" ], "description": "Set when Factory asks the question itself, not the agent.",
-        "properties": { "happened": { "type": "string" }, "need": { "type": "string" }, "choices": { "$ref": "#/components/schemas/AnswerChoices" } }
+        "properties": { "happened": { "type": "string", "description": "Only what Factory itself knows. What a checker said is in the report of its step." }, "need": { "type": "string" }, "choices": { "$ref": "#/components/schemas/AnswerChoices" } }
       },
       "AgentReport": {
         "type": "object", "additionalProperties": false, "required": [ "state" ], "description": "An agent's own words about its turn, as plain text. It changes no status, check, criterion or approval.",

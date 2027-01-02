@@ -3,6 +3,7 @@ package restjobs
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 	"unicode"
@@ -57,10 +58,20 @@ func ParseAgentReport(data []byte, clean func(string) string) *AgentReport {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	var r *AgentReport
-	if decoder.Decode(&r) != nil || r == nil || decoder.More() {
+	// A wrong type in choices or pick costs only these, so they are decoded apart.
+	var read *struct {
+		AgentReport
+		Choices json.RawMessage `json:"choices"`
+		Pick    json.RawMessage `json:"pick"`
+	}
+	if decoder.Decode(&read) != nil || read == nil {
 		return nil
 	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil
+	}
+	r := &read.AgentReport
+	choicesOK, pickOK := decodeStrict(read.Choices, &r.Choices), decodeStrict(read.Pick, &r.Pick)
 	ok := true
 	text := func(value *string, limit int, required bool) {
 		*value = reportLine(*value)
@@ -80,7 +91,7 @@ func ParseAgentReport(data []byte, clean func(string) string) *AgentReport {
 	r.Details = cutRunes(reportText(clean(r.Details)), 4000)
 	switch r.State {
 	case ReportFinished, ReportPartial:
-		ok = ok && r.Blocker+r.Tried+r.Need+r.Steps == "" && len(r.Choices) == 0 && r.Pick == 0
+		ok = ok && choicesOK && pickOK && r.Blocker+r.Tried+r.Need+r.Steps == "" && len(r.Choices) == 0 && r.Pick == 0
 	case ReportNeedsYou:
 	default:
 		ok = false
@@ -96,13 +107,23 @@ func ParseAgentReport(data []byte, clean func(string) string) *AgentReport {
 		ok = ok && !seen[strings.ToLower(c.Label)]
 		seen[strings.ToLower(c.Label)] = true
 	}
-	if !ok || len(r.Choices) < 2 || len(r.Choices) > 5 {
+	if !ok || !choicesOK || len(r.Choices) < 2 || len(r.Choices) > 5 {
 		r.Choices, r.Pick = nil, 0
 	}
 	if r.Pick < 0 || r.Pick > len(r.Choices) {
 		r.Pick = 0
 	}
 	return r
+}
+
+// decodeStrict reads an optional value without unknown fields. It reports whether the value is missing or has its type.
+func decodeStrict(data json.RawMessage, value any) bool {
+	if len(data) == 0 {
+		return true
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(value) == nil
 }
 
 // reportLine is value on one line, without control characters.
@@ -158,6 +179,14 @@ func (r *AgentReport) Words() string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// words is what the agent said: its answer, or its report when it gave no answer.
+func (e *VerificationEvidence) words() string {
+	if strings.TrimSpace(e.Reply) == "" && e.Report != nil {
+		return e.Report.Words()
+	}
+	return e.Reply
 }
 
 // SettleReport makes the report and the question of a run agree. A report that needs a person asks its question. One

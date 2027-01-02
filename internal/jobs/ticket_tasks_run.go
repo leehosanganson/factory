@@ -158,7 +158,7 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 
 func (s *PostgresStore) finishTask(ctx context.Context, tx *sql.Tx, id, job string, status Status, e VerificationEvidence) error {
 	if status == StatusSucceeded && e.AwaitingAnswer == nil {
-		_, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks k SET state='done',result=left($2,2000),finished_by=k.agent,finished_by_kind='agent',finished_at=(extract(epoch from clock_timestamp())*1000000)::bigint,revision=k.revision+1 FROM factory_ticket_task_runs r WHERE r.job_id=$1 AND k.id=r.task_id AND k.revision=r.revision AND k.state='open'`, job, e.Reply)
+		_, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks k SET state='done',result=left($2,2000),finished_by=k.agent,finished_by_kind='agent',finished_at=(extract(epoch from clock_timestamp())*1000000)::bigint,revision=k.revision+1 FROM factory_ticket_task_runs r WHERE r.job_id=$1 AND k.id=r.task_id AND k.revision=r.revision AND k.state='open'`, job, e.words())
 		if err != nil {
 			return err
 		}

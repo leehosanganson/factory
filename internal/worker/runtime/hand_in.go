@@ -105,14 +105,18 @@ func (f *handInFolder) remove() error {
 		return nil
 	}
 	return f.open(func(root *os.Root) error {
-		_ = fs.WalkDir(root.FS(), f.name, func(name string, entry fs.DirEntry, err error) error {
-			if entry != nil && entry.IsDir() {
-				_ = root.Chmod(name, 0o700)
-			}
-			return nil
-		})
-		return root.RemoveAll(f.name)
+		return removeLocked(root, f.name)
 	})
+}
+
+func removeLocked(root *os.Root, name string) error {
+	_ = fs.WalkDir(root.FS(), name, func(name string, entry fs.DirEntry, err error) error {
+		if entry != nil && entry.IsDir() {
+			_ = root.Chmod(name, 0o700)
+		}
+		return nil
+	})
+	return root.RemoveAll(name)
 }
 
 // drop removes the folder at the end of a run.
@@ -151,7 +155,7 @@ func (f *handInFolder) turnReport(redact func(string) string) *restjobs.AgentRep
 			return nil
 		}
 		_ = root.Chmod(f.name, 0o700)
-		if text, refused := readHandInFile(root, path.Join(f.name, sandbox.HandInReport)); refused == "" {
+		if text, refused := readHandInFile(root, path.Join(f.name, sandbox.HandInReport), true); refused == "" {
 			report = restjobs.ParseAgentReport([]byte(text), func(text string) string { return redact(workflow.TerminalSafeText(text)) })
 		}
 		return nil
@@ -159,16 +163,25 @@ func (f *handInFolder) turnReport(redact func(string) string) *restjobs.AgentRep
 	return report
 }
 
-// dropTurnReport removes the report of an earlier turn, which says nothing about the next one.
-func dropTurnReport(task harness.Task) {
+// dropTurnReport removes the report of an earlier turn, which says nothing about the next one, also from a folder that
+// the agent locked.
+func dropTurnReport(task harness.Task) error {
 	name, err := filepath.Rel(task.StateDir, task.HandInDir)
 	if task.HandInDir == "" || err != nil {
-		return
+		return nil
 	}
-	if root, err := os.OpenRoot(task.StateDir); err == nil {
-		_ = root.RemoveAll(path.Join(filepath.ToSlash(name), sandbox.HandInReport))
-		root.Close()
+	root, err := os.OpenRoot(task.StateDir)
+	if err != nil {
+		return err
 	}
+	defer root.Close()
+	name = filepath.ToSlash(name)
+	if info, err := root.Lstat(name); err != nil || !info.IsDir() {
+		// Nothing is read from what is not a folder.
+		return nil
+	}
+	_ = root.Chmod(name, 0o700)
+	return removeLocked(root, path.Join(name, sandbox.HandInReport))
 }
 
 // reportPrompt names the form of a report. Its limits are those of restjobs.ParseAgentReport.
@@ -290,7 +303,7 @@ func readHandInDir(root *os.Root, name string) ([]fs.DirEntry, error) {
 // readText returns the text of a file as people may see it: without secrets, and without a report on the success
 // criteria. Only a file with such a report is cleaned of terminal codes; every other file stays as the agent wrote it.
 func (f *handInFolder) readText(root *os.Root, name string, redact func(string) string) (string, restjobs.HandInRefusal) {
-	text, refused := readHandInFile(root, name)
+	text, refused := readHandInFile(root, name, false)
 	if refused != "" {
 		return "", refused
 	}
@@ -302,8 +315,8 @@ func (f *handInFolder) readText(root *os.Root, name string, redact func(string) 
 }
 
 // readHandInFile returns the text of a file, or why it is refused. The checks are on the opened file, so nothing that
-// changes the folder meanwhile gets around them.
-func readHandInFile(root *os.Root, name string) (text string, refused restjobs.HandInRefusal) {
+// changes the folder meanwhile gets around them. Only the agent's report may be something else than Markdown.
+func readHandInFile(root *os.Root, name string, report bool) (text string, refused restjobs.HandInRefusal) {
 	info, err := root.Lstat(name)
 	switch {
 	case err != nil:
@@ -312,7 +325,7 @@ func readHandInFile(root *os.Root, name string) (text string, refused restjobs.H
 		return "", restjobs.HandInLink
 	case !info.Mode().IsRegular():
 		return "", restjobs.HandInNotFile
-	case !strings.EqualFold(path.Ext(name), ".md") && path.Base(name) != sandbox.HandInReport:
+	case !strings.EqualFold(path.Ext(name), ".md") && !report:
 		return "", restjobs.HandInMisplaced
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
