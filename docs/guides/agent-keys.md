@@ -1,6 +1,6 @@
 # Keys for the service
 
-The Linux user service does not inherit shell credentials. Check [sandbox login rules](../reference/host-sandbox.md) first.
+The Worker service does not see the keys of your shell. Give an agent its key in one of two ways. Agents can read their own key: see [Sign-in in the host sandbox](../reference/host-sandbox.md#sign-in).
 
 1. For an original agent with **Users → Agents → Model**, save its key there. For a local token instead create `~/.config/factory/agent.env` privately (mode 0600). Set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` or set `CODEX_API_KEY`. Keep secrets out of command arguments.
 2. For the file option run:

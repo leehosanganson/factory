@@ -1,15 +1,14 @@
 # Agent results
 
-Use only the claim's permitted outputs. Update Worker and Docker helper together. [Worker API](../openapi/rest-api-v1.json).
+What an agent can leave in the folder `hand-in/` of its run, and what Factory does with it. Factory reads only what the job allows. Update the Worker and the sandbox image together: an older image can lose a hand-in.
 
 ## Checking another agent's work
 
 | Check | Constraint |
 | --- | --- |
-| `Factory-Ticket-Steps: 1` | Named native agent outside Docker. Disposable copy; no publication or write hand-in. Host sandbox makes checkout read-only, state writable. **Unconfined checks can write** |
-| Input | Exact PR commit fixed at claim or `check_commit` failure. Unpublished edits require builder computer, never fresh replacement. Notes use saved proposal including pictures and deletions; missing fails. Without changes use current notes and answer |
-| Continuation | `Factory-Ticket-Files: 1` separates conversation position from prior files. A standalone Check leaves none |
-| JSON | ≤8192 bytes or smaller harness limit, proof ≤2048 bytes per criterion. Failed criterion requires `needs_changes`. Missing, duplicate, contradictory or truncated results require human decision |
+| The checking agent | Named, not in the Docker sandbox. It gets a throw-away copy and publishes nothing. In the host sandbox the copy is read-only. **Without a sandbox nothing stops it from writing elsewhere** |
+| What it checks | The commit at the head of the pull request when the job starts. If that cannot be fetched, the run fails with `check_commit`. Unpublished changes are only on the computer of the builder, so the check waits for it |
+| Answer | JSON of at most 8192 bytes, each `proof` at most 2048. `answer` is `good` or `needs_changes`; it must be `needs_changes` when a criterion failed. Anything missing or contradictory goes to a person |
 
 ```json
 {"answer":"good","results":[{"id":"criterion-id","passed":true,"proof":"The field has a label."}]}
@@ -17,7 +16,7 @@ Use only the claim's permitted outputs. Update Worker and Docker helper together
 
 ## Pictures and clips with a result
 
-Use sample data only: names and text checked for secrets, **not pixels or sound**. Reference plain files directly under `hand-in/evidence/` in answer or PR tables:
+**Factory does not look for secrets inside pictures, films or sound**, so show sample data only. Reference plain files directly under `hand-in/evidence/` in answer or PR tables:
 
 ```text
 | Requirement | Method | Observation | Lasting test |
@@ -27,37 +26,44 @@ Use sample data only: names and text checked for secrets, **not pixels or sound*
 | Media | Limit |
 | --- | --- |
 | PNG, JPEG, WebP, GIF, WebM, MP4 | Signature checked, no links. 12 files, 4 MiB each, 16 MiB total, 40 reported names including refusals. Captions and requirements ≤512 bytes |
-| Delivery | Read before checks, upload after accepted finish within 10s including retry. Warning on failure; first batch per claim wins, reclaim clears it. Older peers may omit. No comment proof |
-| Publication | Public links remain; local links become captions. Ticket reference does not prove successful upload |
+| On the ticket | Uploaded within 10 seconds after the result. If that fails, the ticket has the text without the picture |
+| In the pull request | A link to a file becomes its caption. Public links stay |
 
 ## Pull request text
 
-| `hand-in/pull-request.md` | [Publication rules](publishing.md) |
+The agent can write `hand-in/pull-request.md`. Without a usable file Factory writes its own text.
+
+| Subject | Rule |
 | --- | --- |
-| Optional | Single-link regular UTF-8 file ≤512 KiB, separate from note limits. First nonempty line is title (optional `# `), rest Markdown/HTML. Secrets removed; imitation markers blocked; long bodies shortened |
-| Title | ≤100 characters and 256 bytes. No job marker or CI skip directives (skip ci, ci skip, no ci, skip actions, actions skip, skip-ci, ci-skip in brackets, case insensitive). Invalid file uses defaults |
-| Public text | Job and AI attribution, known issue and checks. Criteria may be published: use public wording. Missing evidence marked unchecked; later independent Check doesn't rewrite it |
-| `{number}` | Omitted at commit/open, one fill attempt after confirmation. Retry finding open request attempts text update (title only without usable file) |
-| GitHub corrections | Usable new hand-in can update text alone retaining earlier checks. Otherwise retain previous authored body and title or regenerate defaults for changed files. Older Workers and GitLab require file changes |
-| Edit refusal | 4xx leaves delivered commit without updated text; edit manually. Exceptions: 408, 429 and GitHub 403 with Retry-After or zero remaining quota are uncertain, as are lost replies, stale reviews and server errors |
+| File | UTF-8, at most 512 KiB, no link. The first line is the title, with or without `# `. The rest is Markdown. Known secrets are removed |
+| Title | At most 100 characters. No words that skip CI, such as `[skip ci]` |
+| **Becomes public** | The task, the success criteria and the reply of the agent can appear, with the job ID, a note that AI made it, the issue and the check commands. Write them as public text |
+| `{number}` | Becomes the number of the pull request after it is open |
+| A later run | On GitHub a new file can change the text alone. Without one the earlier text stays. GitLab changes the text only together with files |
+| GitHub refuses the text | The commit is delivered. Edit the text there yourself |
 
 ## Files from an agent
 
-| `hand-in/files/` | Requires `Factory-Return-Files: 1` and `return_files` grant, PostgreSQL and file store |
-| --- | --- |
-| Ticket or project reply | PNG, JPG, WebP, GIF, AVIF, MP4, WebM, FIG, PDF or ZIP. No links. Relative path ≤512 bytes; same path updates asset |
-| Limits | 40 files, 50 MiB each, 200 MiB total. Docker: 16 MiB each and 64 MiB entire result including code and state |
-| ZIP including FIG | Scan original and entries for known credentials. ≤1000 entries, 200 MiB expanded. No nesting, links, encryption or unreadable entries |
-| Before finish | 1 MiB pieces, two minutes to upload. Only checksum-complete files visible. Delivered files survive failure or stop; interrupted unsent files unrecoverable |
+Files in `hand-in/files/` become files of the ticket. The server needs PostgreSQL and a [place for files](../features/rest-server-config.md).
 
-**Stop writes and back up and restore file storage with the database** (setup files directory or configured S3). Database holds metadata only. Keep older objects for comments. Removing project folder retires assets for daily cleanup.
+| Subject | Rule |
+| --- | --- |
+| Kinds | PNG, JPG, WebP, GIF, AVIF, MP4, WebM, FIG, PDF or ZIP. No links. The same path again is a new version of the file |
+| Limits | 40 files, 50 MiB each, 200 MiB together. In the Docker sandbox 16 MiB each, and 64 MiB for everything the run returns, code included |
+| ZIP and FIG | At most 1000 entries and 200 MiB unpacked. No ZIP inside, links or encryption. Searched for keys that Factory knows, **not for other secrets** |
+| Upload | Two minutes, before the run ends. Files that arrived stay, also when the run then fails. The others are lost |
+
+**Back up the file storage together with the database, with the server stopped.** The database has only their names and sizes. See [Server storage](../features/rest-server-config.md).
 
 ## New notes and tickets
 
-| `hand_in: true` both ways | No extra credentials or sandbox access |
+An agent can add, never change or delete: the files go to the Controller, which checks what the job may do.
+
+| Subject | Rule |
 | --- | --- |
-| `hand-in/notes`, `hand-in/tickets` | Direct Markdown files only, no links or second names. Title first. Optional YAML front matter: note `type: decision` or `type: research`. ≤5 notes, 10 tickets, 512 KiB combined text, 255-byte names, 40 reported files |
-| Assignment | Only with choices in private `Factory-Agent-Prompt: 1` instructions. Older Controllers may create tickets instead of comments. For a new ticket omit `ticket` and start body with title; one file per ticket |
+| `hand-in/notes/*.md` | At most 5. The first line is the title. `type: decision` or `type: research` in front matter sets the type |
+| `hand-in/tickets/*.md` | At most 10. Without `ticket` the file is a new ticket and its first line the title. With `ticket` it is a comment on that one. `assign` names an agent from the list in its prompt, **which then starts** |
+| Together | 512 KiB of text. No links |
 
 ```text
 ---
@@ -67,5 +73,4 @@ assign: Builder
 Please check the date picker on a phone.
 ```
 
-- After agent success, before checks: read, redact and remove hand-in. Controller checks permissions and limits at finish. Decisions survive retries; stop before processing creates nothing, later stop cannot cancel. Interrupted jobs can leave created notes.
-- Notes unavailable (503): retry up to two minutes. Failed ticket attachment can still leave created items. Older Controllers may omit hand-in; retry capability every 10 minutes. Older helpers can miss link refusals and Gemini file access.
+Only a run that succeeds adds them, and known secrets are removed first. After that, stopping the job does not take them back.

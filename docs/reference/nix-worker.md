@@ -9,7 +9,7 @@
 | `enable` | Off |
 | `package` | Flake build for this host |
 | `user`, `group` | `factory-worker`, created at defaults; instances share account privileges |
-| Darwin `uid`, `gid` | 461 each; choose unused IDs |
+| Darwin `uid`, `gid` | 461 each. Both must be free: see `dscl . -list /Users UniqueID` and `dscl . -list /Groups PrimaryGroupID` |
 
 Under `instances.<name>`:
 
@@ -18,7 +18,7 @@ Under `instances.<name>`:
 | `settings` or `configFile` | Exactly one: [Worker JSON](worker-config.md) as Nix values or existing file. Evaluator checks [typed keys](../../nix/settings.nix), omits nulls; invalid values can still stop startup |
 | `stateDir` | `/var/lib/factory-worker/<name>`, private absolute HOME with XDG `state`, `config`, `cache` |
 | `environment` | Nonsecret variables only; Nix store is public |
-| `environmentFiles` | Absolute paths outside store, as for `settings` secrets (shared, client, provider and gateway). Module cannot inspect external JSON |
+| `environmentFiles` | Absolute paths outside the Nix store, like all secret files in `settings`. On a Mac `factory-worker` must be able to read them. `FACTORY_WORKER_API_TOKEN` is ignored. The module does not check a `configFile` |
 | `extraPackages` | PATH additions to Bash and Git. Enabled sandbox in `settings` adds Docker client and SSH or bubblewrap |
 | NixOS `supplementaryGroups`, `readWritePaths` | Empty lists. Writable state and configured checkout/project roots; supply roots manually with `configFile` |
 

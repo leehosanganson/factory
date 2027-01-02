@@ -25,7 +25,7 @@ Wait for jobs to finish. Run `factory worker install --compose-dir <folder>` aga
 
 | Setting | Effect |
 | --- | --- |
-| [Config](../reference/worker-config.md) | Edit `~/.config/factory/host-worker/worker.json`, not the container JSON. Keeps edits except Compose address, folders, secret path, agent discovery and sandbox selection. Secret under `~/.local/state/factory/host-worker`; XDG overrides apply |
+| [Config](../reference/worker-config.md) | Edit `~/.config/factory/host-worker/worker.json`, not `remote-worker.json` of the container: your changes there do not carry over. Keeps edits except Compose address, folders, secret path, agent discovery and sandbox selection. Secret under `~/.local/state/factory/host-worker`; XDG overrides apply |
 | Discovery | Saves PATH, adds or updates Claude Code, Codex, OpenCode and Pi, even removed profiles. Neither copies nor verifies login |
 | `--no-sandbox` | Removes host confinement and includes Gemini CLI. Agents have your full account access |
 | Uninstall | Leaves projects, logins and lingering intact |
@@ -36,7 +36,7 @@ Wait for jobs to finish. Run `factory worker install --compose-dir <folder>` aga
 factory worker status
 ```
 
-It succeeds when the service runs and the server accepts its report. Otherwise read `journalctl --user -u factory-host-worker.service`.
+It succeeds when the service runs and the server accepts its report. `--json` prints the same for a script. Otherwise read `journalctl --user -u factory-host-worker.service`.
 
 ## Back up
 

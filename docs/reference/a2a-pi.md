@@ -1,6 +1,6 @@
 # Experimental A2A Pi adapter
 
-Set [adapter](agent-adapters.md) to `a2a-pi` with an absolute Pi executable, repository allowlist and no arguments. Normal [Worker limits](worker-config.md) and [checks](project-checks.md) apply.
+An experiment: the Worker talks to Pi over the A2A protocol on loopback. Use `pi` unless you test this. Set [adapter](agent-adapters.md) to `a2a-pi` with an absolute Pi executable, repository allowlist and no arguments. Normal [Worker limits](worker-config.md) and [checks](project-checks.md) apply.
 
 | Boundary | Rule |
 | --- | --- |

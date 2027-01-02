@@ -1,6 +1,6 @@
 # Add a computer
 
-Only connect trusted computers: Workers receive project data and credentials.
+Connect another computer whose agents take tickets from your server. Connect only computers you trust: a Worker gets project files, model keys and the GitHub token of its jobs.
 
 | Server | Worker options |
 | --- | --- |
@@ -28,26 +28,26 @@ go build -o bin/factory ./cmd/factory
 curl --fail-with-body --request POST --header @/path/to/private/curl-headers https://factory.home.arpa/v1/worker-codes
 ```
 
-5. Run the returned `command`, substituting `./bin/factory` for `factory`. Enter `code` separately at the prompt (scripts: one line on stdin). Other users can read command arguments.
-6. On Linux install the user service; elsewhere run the printed `worker remote` command:
+5. Run the `command` from the answer with `./bin/factory` in place of `factory`, and type the `code` when it asks. A script can send it as one line on stdin. **Keep the code secret**: the first computer that uses it joins. As an argument, other users and your shell history would see it.
+6. On Linux install the user service. Elsewhere run the printed `worker remote` command:
 
 ```sh
 ./bin/factory worker install
 ```
 
-7. Verify the computer and agent status in Compute. Set [agent keys](agent-keys.md) and assign a ticket. Add later agents under [harness_profiles](../reference/agent-adapters.md) and restart. To revoke this key immediately remove the computer in Compute.
+7. Verify the computer and agent status in Compute. Set [agent keys](agent-keys.md) and assign a ticket. Joined computers stop a job after 5 minutes: raise `job_timeout` under `limits` in the config for longer work. Add later agents under [harness_profiles](../reference/agent-adapters.md) and restart. To revoke this key immediately remove the computer in Compute.
 
 | Join result | Action |
 | --- | --- |
 | Success | Keep the private config in `~/.config/factory/host-worker/worker.json` (Mac: `~/Library/Application Support/factory/host-worker/worker.json`) and key in `~/.local/state/factory/host-worker/secret`. A running service reloads after rejoining |
 | No connection or rejected certificate | Verify address and trust; for a replaced server or certificate uninstall first |
-| Possibly registered | Retry with the same code; if expired, replace and remove unused registrations |
-| Invalid, used or expired code | Request another (single use, 15 minutes). After too many attempts wait 15 minutes first |
+| Possibly registered | Run it again with the same code. If that has expired, make a new one and remove the unused computer in Compute |
+| Invalid, used or expired code | Make another: a code works once, for 15 minutes. `Too many tries`: wait 15 minutes first |
 | Already joined | No change unless revoked; then join again. Wait for concurrent joins. For conflicting setups move the config or run `factory worker uninstall` |
 
 ## On a Mac
 
-No host sandbox. Use a dedicated account: agents can read and change everything it can. Without explicit consent join stops before consuming the code:
+There is no host sandbox. **Agents can read and change everything that the account can**, so make an account only for the Worker. Join stops until you accept that:
 
 ```sh
 ./bin/factory worker join https://factory.home.arpa --no-sandbox
@@ -63,7 +63,7 @@ git init --initial-branch=main ~/factory-work/local
 git -C ~/factory-work/local -c user.name=Factory -c user.email=factory@localhost commit --allow-empty -m 'Initial commit'
 ```
 
-2. Securely copy `secrets/remote-worker-secret` from the Kubernetes overlay or `/var/lib/factory-secrets/remote-worker-secret` from NixOS (root only) to `~/.config/factory/remote/secret`, mode 0600. Its holder can claim jobs and keys.
+2. Securely copy `secrets/remote-worker-secret` from the Kubernetes overlay or `/var/lib/factory-secrets/remote-worker-secret` from NixOS (root only) to `~/.config/factory/remote/secret`, mode 0600. [Its holder can take any job](../reference/worker-keys.md).
 3. Save `~/.config/factory/remote/worker.json` with your paths, server and unique persistent ID. Remove `host_sandbox` on Mac.
 
 ```json
@@ -87,4 +87,4 @@ git -C ~/factory-work/local -c user.name=Factory -c user.email=factory@localhost
 ./bin/factory worker remote --config "$HOME/.config/factory/remote/worker.json"
 ```
 
-Closing the terminal stops it. For unattended operation create a service with absolute paths. On Controller rejection check address, secret and repository names.
+Closing the terminal stops it. For unattended operation create a service with absolute paths. `remote Worker Controller rejected request` means a wrong address, a wrong secret, or a repository name that the server does not have.

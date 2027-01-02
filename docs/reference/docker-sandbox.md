@@ -1,56 +1,92 @@
 # Docker sandbox
 
-[Standalone HTTP Workers](worker.md) run agents in fresh containers, never falling back to the host. A sandbox limits access; it does not make arbitrary code safe. **Docker daemon access controls the host**; use a separate Linux machine for a public service.
+A [standalone HTTP Worker](worker.md) runs each attempt in a new container that reaches only the [model gateway](model-gateway.md). If the sandbox fails, the job fails: no agent runs on the host instead.
+
+| The container | Detail |
+| --- | --- |
+| Does not get | Internet, your LAN, host folders, the Docker socket, provider keys, the GitHub token, or the project's Git history |
+| Does get | The project files, **also a tracked `.env`**, the ticket's texts and files, and a gateway token for this attempt with a budget |
+| Can still do | Send all it can read to the model provider, and spend the attempt's budget. With an [operator login](../guides/sandbox-login.md), job code can also read that login |
+| Depends on | The Linux kernel, or gVisor when present, and the Docker daemon. **Whoever can use the daemon controls its host**: use a separate Linux machine for a public service |
 
 ## Worker settings
 
+`make up` sets this up for a [checkout stack](../features/compose-local-control-plane.md#run-agents-in-a-sandbox). For your own Worker, start the gateway and add:
+
+```json
+"sandbox": {
+  "enabled": true,
+  "image": "ghcr.io/leehosanganson/factory-sandbox-agent@sha256:<digest>",
+  "gateway": {
+    "admin_url": "http://127.0.0.1:8090",
+    "admin_secret_file": "/etc/factory/secrets/gateway-admin",
+    "url": "http://factory-gateway:8080",
+    "container": "factory-gateway"
+  }
+}
+```
+
 | `sandbox` field | Constraint or default |
 | --- | --- |
-| `enabled` | Off unless true. Cannot combine with host sandbox |
-| `image` | Pin `name@sha256:<digest>` or `sha256:<image ID>`, 64 hex digits. Preflight pulls missing registry image only. Rebuild missing local image |
-| `docker_binary` | Absolute path, default docker on PATH. `DOCKER_HOST` selects daemon |
-| `runtime` | `auto` prefers runsc (gVisor), otherwise daemon default. Explicit runsc or runc. `require_gvisor` excludes runc and fails without gVisor |
-| `limits.memory_bytes`, `scratch_bytes` | 4 GiB and 2 GiB. No swap. Scratch counts toward memory and must be smaller |
+| `enabled` | Off unless true. Not together with the host sandbox |
+| `image` | `name@sha256:<digest>` or `sha256:<image ID>`. A missing registry image is pulled at start-up only. `make sandbox-agent-image` builds `factory-sandbox-agent:local`; pin it by its ID |
+| `docker_binary` | Absolute path, default `docker` on PATH. `DOCKER_HOST` selects the daemon |
+| `runtime` | `auto` prefers `runsc` (gVisor), otherwise the daemon default. Or `runsc`, `runc`. `require_gvisor: true` refuses to start without gVisor |
+| `limits.memory_bytes`, `scratch_bytes` | 4 GiB and 2 GiB. No swap. Scratch space counts as memory and must be smaller |
 | `limits.cpus`, `pids` | 1 core, 256 processes |
-| `limits.run_timeout` | Positive duration, defaults to job timeout and cannot exceed it. **Leave one minute below 24h**: Worker adds 60s to grant lifetime, gateway refuses over 24h |
-| `gateway.admin_url` | HTTPS origin or HTTP on loopback or with `allow_insecure_http` on trusted network only. Absolute `admin_secret_file` for [gateway administration](model-gateway.md) |
-| `gateway.url` | Attempt network origin, host must match `gateway.container` name |
-| `gateway.max_requests`, `gateway.max_bytes` | Nonnegative shared attempt budget. Zero or absent uses gateway defaults |
-| `logins` | Optional [operator credentials](../guides/sandbox-login.md). Exposes login to job code |
+| `limits.run_timeout` | Default and maximum: the job timeout. Stay one minute below 24h, because the gateway refuses a longer grant |
+| `gateway.admin_url` | HTTPS, or HTTP on loopback. `allow_insecure_http` permits other HTTP; only on a private network |
+| `gateway.url` | Address on the attempt network. Its host must be the name in `gateway.container` |
+| `gateway.max_requests`, `max_bytes` | Budget of one attempt. 0 or absent: gateway defaults |
+| `logins` | [Operator logins](../guides/sandbox-login.md). Job code can read them |
 
 ## Preflight and sweep
 
-- **Unique Worker IDs per daemon**: startup removes containers and networks carrying that Worker's labels, including running work of duplicate IDs. Sweep failure blocks startup.
-- Requires Linux Docker with seccomp active, verified image, gateway health and successful network probe. Without gVisor, missing AppArmor and SELinux warn only. Increase daemon default-address-pools on exhaustion; warning below about eight free pools.
-- Each internal bridge connects only attempt and gateway, no host IPv4. Depends on Docker disabling IPv6 per interface (tested on Docker 29; preflight does not verify). No host mounts, Docker socket or published ports.
-- Claims and heartbeats refresh daemon and gateway checks after 20s, timeout 5s. Failed health stops new assignments. Model validation runs inside image, up to 3 minutes.
+- **Use a different `worker_id` for each Worker of one Docker daemon.** At start-up a Worker removes all containers and networks with its own ID, also running ones of a second Worker with the same ID. A failed removal stops the start.
+- The start needs Linux Docker with seccomp, the verified image, a healthy gateway and a working network test. Missing gVisor, or missing AppArmor and SELinux, gives only a warning.
+- Each attempt has its own internal network with the gateway and no host address. This needs Docker to turn off IPv6 on the interface: tested with Docker 29, **not checked at start-up**.
+- The Worker warns when fewer than about eight networks are free. Add `default-address-pools` to the daemon.
+- It checks Docker and the gateway again every 20 seconds, with a limit of 5 seconds, when it claims or sends a heartbeat. While one fails, it gets no new work. A model check takes at most 3 minutes.
 
 ## Which harnesses can use it
 
 | Adapter | Providers |
 | --- | --- |
-| `claude` | Anthropic. Host subscription ignored unless opted in |
+| `claude` | Anthropic. A subscription on the host is ignored, except as an operator login |
 | `codex` | OpenAI Responses API over HTTP, no WebSocket |
 | `opencode`, `pi` | Anthropic or OpenAI. Pi uses OpenCode's model list |
-| `gemini` | Google Gemini API key only, no Vertex or Google sign-in |
+| `gemini` | Google Gemini API key. No Vertex or Google sign-in |
 
-No generic or A2A profiles. With `require_harness_credentials` use saved provider keys, otherwise configure static gateway keys. Operator login overrides either. Ordinary runs receive grant tokens, not provider or GitHub credentials. Same-user checks may read helper environment through /proc.
+Generic and A2A profiles are refused. With `require_harness_credentials: true` agents use the provider keys saved in Factory. Without it, no saved key is sent: put static keys in the gateway.
 
 ## Execution
 
-- Snapshot includes tracked files **even tracked .env**, and nonignored untracked files. No project Git history, links, submodules or nested repositories. Reserved .factory-job path rejects project. [Transfer limits](../development/sandbox.md#bundle-rules).
-- [Command checks](project-checks.md) planned before execution run only in image. New commands wait until next run. Website links checked on host. Stock image lacks most toolchains beyond Node; missing required programs block delivery.
-- Required check edits can return; advisory edits excluded. Reject patches touching existing unsent paths. Oversized patch fails. Unreadable or oversized state may be dropped; missing conversations restart. Returned state is **only for sandbox runs**.
-- Infrastructure failures (Docker, gateway, malformed result, installation) fail job without invalidating model. Agent failures and timeouts can trigger retest. Inspect Worker logs and `sandbox-logs-*`.
+- The project copy holds tracked files and untracked files that Git does not ignore. Links, submodules and nested repositories stay out. A project with a `.factory-job` path is refused. [Size limits](../development/sandbox.md#bundle-rules).
+- [Command checks](project-checks.md) are planned before the agent starts and run only in the image. Checks that the agent adds wait for the next run. Only the website link check runs on the host.
+- A check runs as the same user as the agent's helper and can read the gateway token through `/proc`.
+- Changes made by a required check are kept, those of an advisory check are not. A change to an existing file that was not sent, such as an ignored `.env`, fails the job.
+
+## Failures
+
+| Message or reason | Meaning and cure |
+| --- | --- |
+| `The sandbox or model gateway on the Worker failed, not the agent.` | Docker, the gateway or the transfer failed. Read the Worker log and `sandbox-logs-*` in the attempt's output |
+| `The check's program is not in the sandbox image` (`missing_tool`) | The image has Node, Git and little else. Build an image from `factory-sandbox-agent` with the tool. Until then a required check blocks delivery |
+| `result_too_large` | The changes exceed 64 MiB in total or 16 MiB in a file. No changes come back |
+| `token_in_changes` | A changed file holds the gateway token. No changes come back |
+
+State that is too large or unreadable is dropped, and the next run starts a new conversation.
 
 ## A stopped run
 
-| Event | Recovery |
+| Event | What stays |
 | --- | --- |
-| Person stops retained ticket or attempt deadline expires | Up to 15s for valid changes and state, then kill. Require lease confirmation (5s). Roll back installation errors; Worker crash during write may leave partial changes. No publication. Older helpers may lose work |
-| Agent failure | Valid work can return for next run. Check evidence can survive interruption |
-| Shutdown, lease loss, container killed or disposable notebook stopped | No reliable recovery. Malformed or late hand-back leaves previous files |
+| A person stops the ticket, or its time is over | The agent gets up to 15 seconds to hand back its work, which the next run continues. Nothing is published. Late or invalid work is lost, and the ticket says so |
+| The agent fails | Valid changes stay for the next run |
+| Worker shutdown, lost lease, or a stopped notebook job | **Nothing from this run** |
+
+If the Worker itself dies while it writes the changes, part of them can remain.
 
 ## A steer note during a run
 
-[Steering](live-steer.md) replaces container, network and grant, keeping check plan. If work is lost restart from last kept copy with original task and all notes. Request remaining budget, minimum one request and one byte when exhausted. Without remaining balances (older gateway), previous budget can repeat.
+[A steer note](live-steer.md) replaces the container, its network and its grant, and keeps the plan of the checks. If the work so far cannot be kept, the agent starts again from the last kept copy with the task and all notes. The new grant gets the remaining budget, at least one request and one byte. If the gateway does not report the rest, the last budget applies again in full.

@@ -1,6 +1,8 @@
 # Operator login
 
-**Job code can read, transmit or store your login.** Use only trusted repositories and users. Prefer normal [gateway keys](../reference/model-gateway.md). A Claude subscription is personal: use only the unmodified Claude Code binary for your own requests.
+Let agents in the [Docker sandbox](../reference/docker-sandbox.md) use a login of the Worker instead of a key that stays in the gateway.
+
+**Every job can read your login, send it out through the connection to the provider, and hide it in its result.** Agents and the code of a project both can. Use it only for projects and people you trust, and prefer [gateway keys](../reference/model-gateway.md). A Claude subscription is personal: use only the unmodified Claude Code binary for your own requests.
 
 1. Add names, not values, inside the enabled [sandbox](../reference/docker-sandbox.md#worker-settings) block:
 

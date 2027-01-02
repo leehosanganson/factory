@@ -1,40 +1,72 @@
 # Host sandbox
 
-[Enable bubblewrap](../guides/host-sandbox.md) on Linux ≥5.4. Off by default. Depends on kernel namespace isolation; not a network or resource boundary.
+Confines each agent run and project check on Linux 5.4 or later with bubblewrap, without a container. Off by default. [Turn it on](../guides/host-sandbox.md).
 
-| `host_sandbox.enabled: true` | Effect |
+**It does not limit the network, CPU, memory or disk.** An agent can send anywhere what it can read. The sandbox relies on the kernel: a break of its user namespaces is a break-out. For a network boundary use the [Docker sandbox](docker-sandbox.md).
+
+## What an agent can reach
+
+| Resource | Access |
 | --- | --- |
-| Profiles | Pi, A2A Pi, Claude Code, Codex, OpenCode. No generic commands, Gemini (cannot verify root settings) or simultaneous Docker sandbox |
-| Access | Reports `process`, not `sandboxed`. No restricted jobs; connected process Workers prevent restricting projects |
-| Writes | Own worktree and ticket state. Checks can write per-project Go, npm and XDG caches reused by later checks. No CPU, memory or disk caps beyond user limits |
-| Network | Internet, LAN and **all localhost services**. Connectable sockets in visible paths. Abstract sockets blocked with Linux ≥6.12 and Landlock; otherwise warning and execution refused with exposed X server |
-| Metadata | Host, users, resource usage, kernel, network connections, socket, key and mounted folder names (including project names) visible. Key operations blocked on x86/ARM, otherwise fresh keyring |
-| Hidden | Other processes, home except mounts below, other jobs, Worker secrets and checkouts, /run including Docker and session sockets except resolver target and current-system |
-| Stop | Immediate, no session save grace. Background children end before inspecting files. For launch failure check Worker log for `host sandbox did not run a program` |
+| Network | Internet, your LAN and **every service on this computer's localhost**. A database or Controller without a password is open to the agent |
+| Unix sockets | Any socket inside a visible folder. Abstract sockets are blocked with Linux 6.12 or later and Landlock. Otherwise the Worker logs a warning, and refuses to run while an X server is reachable |
+| Files it can change | Its own worktree and ticket state. Checks also write Go, npm and XDG caches, which later checks of the same project read |
+| Files it can read | The [read-only folders](#read-only-folders) |
+| Its own sign-in | The keys of its agent program, in its environment. See [Sign-in](#sign-in) |
+| Facts about the computer | Host and user names, kernel, resource use, network connections, and the names of sockets, kernel keys and mounted folders. A folder name can be a project name |
 
-## Read-only mounts
+## What is hidden
 
-- System: /usr, /bin, /sbin, /lib, /lib32, /lib64, /etc, Nix store and profiles, /run/current-system, Factory, agent program directory. Checks see check executable and link target, not automatically siblings.
-- Home: .nvm, .npm-global/{bin,lib}, .local/bin, .local/share/pipx/{venvs,shared}, .local/pipx/venvs, .cargo/bin, .rustup/toolchains, .volta/{bin,tools}, go/bin, .nix-profile.
-- `host_sandbox.read_only`: extra absolute existing files or directories. No root, home, ancestors or directories containing Worker files. **Keep keys out of all visible paths.**
-- Store config, secrets and projects in dedicated subdirectories. Worker covers protected directories even within mounts; impossible covers, conflicts and missing parent paths can prevent startup. Checked per execution. **Never replace or rename covered directories during runs**: protection stays with old directory.
+- Your home folder except the tool folders below: `~/.ssh`, `~/.claude`, `~/.pi`, `~/.config` and browser profiles are not visible.
+- The Worker's config, secret files, checkouts and projects folder, and the files of other tickets, also inside a visible folder.
+- Other processes with their environment, and `/run` with the Docker socket and session bus. Only the target of `/etc/resolv.conf` and `/run/current-system` stay visible.
+- Kernel keys: key calls fail on x86 and ARM. Elsewhere the agent gets a new empty session keyring.
+
+## Read-only folders
+
+- System: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, Nix store and profiles, `/run/current-system`, the Factory program and the folder of the agent program. A check sees its program and the link target, not the files beside them.
+- Home: `.nvm`, `.npm-global/{bin,lib}`, `.local/bin`, `.local/share/pipx/{venvs,shared}`, `.local/pipx/venvs`, `.cargo/bin`, `.rustup/toolchains`, `.volta/{bin,tools}`, `go/bin`, `.nix-profile`.
+- Your additions: existing absolute paths in `read_only`. Not `/`, your home, or a folder that holds your home or a Worker file.
+
+```json
+"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}
+```
+
+**Keep keys out of all these folders.** Keep each Worker file in a folder of its own, such as `/etc/factory/remote-worker.json`. The Worker covers that folder. It cannot cover a file directly in a visible folder, such as `/etc/secret`: it then refuses to start and names both paths. Do not rename or replace a covered folder during a run, because the cover stays with the old one.
+
+## Limits
+
+| Case | Result |
+| --- | --- |
+| Agents | Pi, A2A Pi, Claude Code, Codex and OpenCode. The Worker refuses a profile without `adapter`, and Gemini CLI, which needs a settings file owned by root |
+| Worker runs as root, or Docker `sandbox` also on | The Worker refuses to start |
+| Sandbox not available | The Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent unconfined |
+| Limited projects | It reports `process`, not `sandboxed`, so it gets none of their jobs. No project can be limited while it is connected |
+| Program not run | The job only shows that it failed. Look in the Worker log for `host sandbox did not run a program:` |
+| Stop | The agent ends at once, without time to save its session. Background programs end before the Worker reads the files |
 
 ## Sign-in
 
-Agents can transmit exposed credentials anywhere. Factory does not copy personal logins.
+Factory does not copy logins.
 
-| Agent | Access |
+| Agent | What it can read |
 | --- | --- |
-| Claude Code | [Saved key or environment](agent-adapters.md), both local key and token if both set without saved key. No login file. Enabling sandbox loses earlier conversation, not files |
-| Pi | Set `PI_CODING_AGENT_DIR` to expose auth.json and models.json including **all logins**, not settings.json. Choose model explicitly. Mount referenced key file separately. Refresh expiring logins outside sandbox |
-| Codex, OpenCode | [Normal key selection](agent-adapters.md) |
+| Claude Code | [Saved key](managed-agents.md#trying-another-model), or `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` of the Worker, both if both are set. No sign-in file; `claude setup-token` makes a token. Tickets started before you turned the sandbox on keep files but forget the conversation |
+| Pi | `auth.json` and `models.json` in `PI_CODING_AGENT_DIR`, **with every login in them**. Not `settings.json`: choose the model in Factory. Add a key file that `models.json` names to `read_only`. Pi cannot refresh an expiring login here; run it once outside |
+| Codex, OpenCode | Saved key or the Worker's own [key](agent-adapters.md#native-credentials) |
 
 ## Git history
 
-GitHub and public Git projects expose read-only index, refs and objects without config or hooks. Local folders hide .git. Worker adds `-buildvcs=false` to GOFLAGS. For Factory tests provide /bin/sh, Git, Go, sleep and ps on PATH; see [Nix](../guides/nix-worker.md).
+On GitHub and public Git projects agents can read the index, refs and objects, not Git config or hooks. Folder projects hide `.git`. The Worker adds `-buildvcs=false` to `GOFLAGS`. This repository's own tests need `/bin/sh`, Git, Go, `sleep` and `ps` on the PATH: see [Nix](../guides/nix-worker.md#start-and-upgrade).
 
-**Even without confinement**, nested .git metadata can be removed after execution. Files remain, nested commits are lost. Ignored folders exempt unless they contain tracked files.
+**With or without a sandbox**, the Worker deletes the `.git` of a repository that an agent made inside the worktree. The files stay, its commits are lost. Repositories in ignored folders stay, unless the folder also holds tracked files.
 
 ## Share skills in the host sandbox
 
-Machine-wide under `/etc/claude-code`: CLAUDE.md, `.claude/skills/<name>/SKILL.md` and `.claude/agents/<name>.md`. Visible to all host Claude users, not Docker. Link only to visible locations; never include secrets.
+Agents do not see your own skills. Claude Code reads these files for every user of the computer, in and outside the sandbox, not in Docker. Put no secrets in them, and link only to visible folders.
+
+| Path | Content |
+| --- | --- |
+| `/etc/claude-code/CLAUDE.md` | Instructions |
+| `/etc/claude-code/.claude/skills/<name>/SKILL.md` | Skill |
+| `/etc/claude-code/.claude/agents/<name>.md` | Subagent |

@@ -1,6 +1,6 @@
 # Direct PostgreSQL Worker
 
-Use separate [server configurations](../features/rest-server-config.md). This legacy process runs no HTTP listener and uses PostgreSQL for claims and lifecycle, not the [HTTP Worker API](worker-protocol.md).
+The older way to run a Worker in its own process: it takes jobs straight from PostgreSQL. **It needs the database password**, which gives access to all data of the server. Prefer the [HTTP Worker](worker.md). Both processes use the [server configuration](../features/rest-server-config.md), each with its own file.
 
 ```sh
 factory server --config /etc/factory/control-plane.json
@@ -25,4 +25,4 @@ factory worker --config /etc/factory/worker.json
 | Registration or heartbeat failure | No new claims. Active work drains without deadline after heartbeat failure |
 | Graceful shutdown | Stops claims; heartbeat continues through shutdown call only, not necessarily to process exit |
 
-Shutdown and expiry do not retire sessions. Check for surviving processes before authenticated retirement of a stale session blocking registration. No automatic replay, workspace cleanup guarantee or checkpoint recovery. [Operational limits](worker.md).
+The end of a Worker does not end its session. If an old session blocks a new start, make sure that no program of that Worker still runs, and then retire the session. An interrupted job does not start again by itself.

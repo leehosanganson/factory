@@ -1,6 +1,8 @@
 # Workers
 
-[Add a computer](../guides/add-a-computer.md) or [compare installations](../../workers/README.md). Workers execute trusted programs and repository content with local privileges unless confined. Use dedicated accounts and network controls.
+A Worker asks the Controller for jobs, runs an agent and sends the result back. To set one up: [Add a computer](../guides/add-a-computer.md), or [compare the Workers](../../workers/README.md).
+
+**Without a sandbox, agents and project checks can do everything the account of the Worker can**: read its files and keys, and change its setup. Use an account only for the Worker.
 
 | Mode | Connection |
 | --- | --- |
@@ -8,7 +10,7 @@
 | `factory worker remote` | [HTTP protocol](worker-protocol.md), no database credentials. Used by Compose. Requires PostgreSQL Controller with [Worker API enabled](worker-keys.md) |
 | [`factory worker`](postgres-worker.md) | Legacy direct PostgreSQL connection; separate config and claims |
 
-Enabling HTTP does not disable other workers. No fleet coordinator. Durable queued jobs can resume after restart; investigate interrupted runs and uncertain writes before retrying. Lease loss does not prove processes stopped.
+The modes can run side by side: turning one on does not turn another off. Queued jobs go on after a restart. A job that was running stays for a person to decide: see [Interrupted work](../features/rest-server-operations.md#restart-and-interrupted-work). A lost Worker does not prove that its programs stopped.
 
 ## Standalone HTTP Worker
 
@@ -16,14 +18,35 @@ Enabling HTTP does not disable other workers. No fleet coordinator. Durable queu
 factory worker remote --config /etc/factory/remote-worker.json
 ```
 
-Expect polling and agent reports in Compute. See [JSON and storage](worker-config.md), [adapters](agent-adapters.md), [managed agents](managed-agents.md), [results](agent-results.md), [checks](project-checks.md), [publication](publishing.md) and [Nix](../guides/nix-worker.md).
+The computer and its agents appear in **Settings → Compute**. See [JSON and storage](worker-config.md), [adapters](agent-adapters.md), [managed agents](managed-agents.md), [results](agent-results.md), [checks](project-checks.md), [publication](publishing.md) and [Nix](../guides/nix-worker.md).
 
-| Isolation | Access |
+| Isolation | Jobs it gets |
 | --- | --- |
-| [Docker](docker-sandbox.md) | Required for restricted projects. Controller trusts `sandboxed: true`, not independently verified |
-| [Host sandbox](host-sandbox.md) or native process | Open projects only, as for built-in and legacy workers |
+| [Docker sandbox](docker-sandbox.md) | All projects. The only one that gets jobs of a project limited to some people. The Controller believes what the Worker says about this and cannot test it |
+| [Host sandbox](host-sandbox.md), none, built-in or PostgreSQL worker | Only projects open to everyone |
 
-The Controller rechecks access to ticket projects at assignment. Lost access fails the run (`access`); waiting for a capable Worker does not block other jobs.
+When it hands out a job, the Controller checks again that the person can open the project. If not, the run fails with `access`.
+
+## When a run fails
+
+A run that fails, is stopped by a person or reaches its time limit keeps its unfinished changes in the ticket's folder on the Worker. The next run continues from them. Nothing is published. In the Docker sandbox a [shutdown or lost connection](docker-sandbox.md#a-stopped-run) loses them.
+
+| `failure` of the run | Cure |
+| --- | --- |
+| `start`, `service`, `quota` | Check the agent's key, model and plan under **Users → Agents** |
+| `timeout` | Raise `limits.job_timeout`, at most 24h |
+| `checks` | Read [what the check printed](project-checks.md#what-a-check-printed) |
+| `sandbox` | See [Docker sandbox failures](docker-sandbox.md#failures) |
+| `no_changes` | The agent changed nothing where a change was required. Say what to change and start again |
+| `push_refused`, `workflow_permission` | The provider refused the push. See [GitHub projects](publishing.md#github-projects) |
+| `secret` | A change looks like it holds a secret. See [Secret check](publishing.md#secret-check-before-sending) |
+| `ticket_identity`, `no_files`, `workspace` | The ticket's folder is missing or not usable. See [Continuation](publishing.md#continuation) |
+| `fresh_space` | Free at least 1 GiB on the Worker |
+| `check_commit` | The commit to check could not be fetched |
+| `worker_lost` | Check the provider before you start again |
+| `update_worker` | Update the Worker |
+
+The [API](../openapi/rest-api-v1.json) lists all values.
 
 ## Model use
 
@@ -37,7 +60,7 @@ Upgrade Worker **before or with** sandbox helper: old Workers reject new result 
 
 ## Runs without publication
 
-[No-publish contract](../../workers/CONTRACT.md#what-a-worker-must-do): older Workers skip these jobs. Local edits and independently available credentials remain possible.
+The run answers, asks or returns files, but Factory sends nothing and gives the Worker no GitHub token. The agent can still edit its copy, and use any other login it can reach. Older Workers do not get these jobs: see the [contract](../../workers/CONTRACT.md#what-a-worker-must-do).
 
 | Connected project checkout | Constraint |
 | --- | --- |

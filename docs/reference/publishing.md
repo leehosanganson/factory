@@ -1,6 +1,8 @@
 # Publishing changes
 
-Only trusted native [profiles](agent-adapters.md) publish. [No-publish runs](worker.md#runs-without-publication), public links and [folder projects](worker-config.md#projects-folder) do not open reviews.
+How a Worker sends a change to GitHub or GitLab. The Worker pushes, not the agent: the token never goes into the prompt, the agent's environment, arguments, Git config or logs.
+
+Nothing is sent for [runs without publication](worker.md#runs-without-publication), public Git links, [folder projects](worker-config.md#projects-folder) and profiles without an [adapter](agent-adapters.md).
 
 ## Static repositories
 
@@ -15,53 +17,63 @@ Only trusted native [profiles](agent-adapters.md) publish. [No-publish runs](wor
 
 | Connected project | Rule |
 | --- | --- |
-| Support | PostgreSQL remote Worker, `github_projects`, native profile, neither side GitLab. No built-in workers. One Controller token. Disconnect cancels queued jobs, **not running jobs**, and leaves clones |
-| Claim | Connected display name or login and GitHub noreply address override static identity. Publishing claim includes project token for attempt only. Private Git helper restricted to HTTPS github.com; no token in prompt, agent environment, argv, stored config or logs |
-| Checkout | Disposable cache under `<state>/factory/rest-server/projects/<alias>`. Base only, no tags. Filtered fetch can fall back to shallow or receive full history. **Reset and clean -ffdx discard local and ignored files**. Broken or redirected checkout replaced |
-| History | Refresh failure need not stop execution. Offline old contents not guaranteed. [Checks](project-checks.md) have fallback lists; Docker agents lack branch history |
-| Required checks | Add Checks and Commit statuses read to Pull requests, Contents and Metadata read. Actions read for failure output, otherwise name/link only. Explicit denial can bypass waiting; transient failures retry from 30s doubling to 10 minutes |
-| Workflow edits | Owner decides whether to grant Workflows read/write or classic `workflow` scope. No automatic grant. Approve App installation changes and refresh token; retry saved commit or download instead |
+| Support | An HTTP Worker with an agent that has an `adapter`. Not with a GitLab backend on either side, and not with built-in workers. The Controller has one GitHub token for all projects. Disconnecting a project cancels its queued jobs, **not running ones**, and leaves the clone on the Worker |
+| Token and author | The Worker gets the token with each publishing job and forgets it afterwards. Git sends it only to `https://github.com`. Commits carry the name and GitHub noreply address of the connected account, not `commit_name` |
+| Checkout | A clone of the base branch under `<state>/factory/rest-server/projects/<alias>`. **Each run resets it and deletes all local and ignored files**: do not work in it |
+| History | Agents can compare with the base branch, not in the Docker sandbox, which has no `.git`. Old file contents may be missing offline |
+| Waiting for GitHub checks | The token also needs **Checks: Read** and **Commit statuses: Read**. Without them Factory does not wait, and logs the missing permission. **Actions: Read** adds the output of a failed check. After other errors it tries again, 30 seconds to 10 minutes apart |
+| Changes in `.github/workflows/` | GitHub can refuse them (`workflow_permission`) until the token has **Workflows: Read and write**, or the classic scope `workflow`. Grant it only if agents may change your CI. Then choose **Try again**: it sends the saved commit |
 
 ## Git link projects
 
-`git_projects`: public HTTPS only, native profile, no token or push. Fresh default tip without tags, hooks, helpers, redirects or submodules. Reject non-public addresses; **DNS can change before Git resolves again**. Initial clone and optional history share 2 minutes and 500 MiB. History failure can leave shallow copy; only successful clone replaces cache.
+A public HTTPS link, without a token and without a push. Each run takes the newest commit of the default branch, without tags or submodules. The clone has 2 minutes and 500 MiB.
+
+The Worker refuses links to private addresses. **This is not a full protection**: the name can point elsewhere by the time Git looks it up again. Restrict the network of the Worker if that matters.
 
 ## Continuation
 
-| Operation | Constraint |
+The next run of a ticket waits for the computer that has its files. If that computer is gone, move the agent, choose **Start afresh**, or make a new ticket.
+
+| Case | Rule |
 | --- | --- |
-| Follow-up | Keep original Worker and project unless moving review, confirmed fresh start or safe missing-copy recovery. Notebook affinity follows last success. Wait or create new ticket without files |
-| GitHub | `Factory-Continue-PR: 1` supports corrections; 2 adds Update. Upgrade Controller, Worker and helper. Same ticket, project, repository and base |
-| Update | One queued per result. Clean matching copy: temporary merge of published commits. Already included succeeds without checks or push. Otherwise check merge and publish merge commit only. Required failure preserves ticket. Conflicts or unsent work use correction path |
-| Correction | Fetch branch, not tag. Keep local edits; advance only safely. Require open original request, matching branches and history containing confirmed commit. Recheck before non-force push. Branch movement can stop delivery. No replacement of closed or merged PR |
-| Move | Named moved agent, last file-bearing run confirmed, `Factory-Move-PR: 1` plus continuation. Verify current open head and ancestry; no ignored files transferred. Read up to 3 × 1s, 250ms apart within 5s; fetch ≤2 minutes within job timeout |
-| Ownership | Reported preparation failure before agent start keeps previous owner. Retry access/network failures there. Started or unreported move assigns new owner. `Factory-Ticket-Start: 1` resumes matching interrupted installs; update both sides. Unknown existing start record requires confirmation |
-| Start afresh | `ticket_identity`: queue again and confirm. Older `no_files` may recover automatically without unpublished work. Require `Factory-Fresh-Copy: 1` and `fresh_copy` for unknown copies. Never bypass review validation. Start at latest verified head |
-| Replacement | Same disk, ≥1 GiB free before preparation and installation. Existing private Worker-owned folder renamed `.kept-<ticket ID>-<job ID>` only when ready. Unsafe paths or collision stop it. Restore attempted on failure. Kept copies never automatically removed for space |
-| GitHub text | Edits only intact factory:start/end section and unchanged Factory title. **Concurrent human edits can be lost** |
+| Correction (**Send back**) | Goes on with the files and unfinished changes, and pushes to the same pull request. It must be open, on the same branches, and still contain the commit that Factory sent |
+| Someone pushed to the branch | The Worker takes the new commits into a copy without local changes. Otherwise it stops and keeps the work. It never force-pushes |
+| **Update** | Merges the base branch into the pull request, runs the checks and pushes the merge. An agent starts only when there is a conflict or unsent work |
+| Closed or merged pull request | Stays as it is. Factory opens no other one for that run |
+| [Moved agent](managed-agents.md#admin-changes) | The new computer fetches the open pull request. **Unpublished changes and ignored files stay on the old one.** It has 5 seconds to read the pull request and 2 minutes to fetch it |
+| The move fails before the agent starts | The old computer keeps the ticket. Correct the access or the pull request, then **Start again** |
+| **Start afresh** | Needed when the ticket's folder is missing or not usable (`ticket_identity`). Starts at the newest commit of the pull request, or from the project. It leaves unpublished changes behind and needs 1 GiB of free space |
+| The old folder after a fresh start | Renamed to `.kept-<ticket ID>-<job ID>` beside it. Factory never deletes it: take what you need, then remove it |
+| Text on GitHub | Factory changes only its own section and an unchanged title. An edit by a person at the same moment can be lost |
+
+Update the Controller, the Worker and the sandbox image together: older versions leave updates and moves waiting.
 
 ## Delivery
 
 | Phase | Rule |
 | --- | --- |
-| Intent | Policy fixed at claim. Before dispatch persist commit for original branch or `factory/job/<job-id>`. Live ownership, no pending stop. Identical retries only. Confirm provider, repo, branch and commit together |
-| Refusal | `not_sent` clears unused intent; confirmed refusal fails. Older peers may downgrade workflow refusal to push refusal or refusal to uncertainty. Inspect; never blindly replay |
-| Uncertain | Lost push response, failed review call or expired lease with intent: **check first**. Previous head may lag: reread after 250ms doubling to 4s within 20s, never repeat write |
-| `Factory-Delivery: 1` | Submitter or ticket owner may check or retry without access to another person's request/download. Same Worker, checked commit and text, no agent. Read-only checks require exact open head, unchanged commit may require matching job marker. No edits, approval or merge |
-| Automatic checks | After 5s, 15s, 45s; persist across restarts. Manual check advances queue. Confirmed absence after last permits resend, failed lookup does not. Dispatch expires after 2 minutes; lost automatic attempt counts, lost manual result uncertain |
-| New run or completion | Cancels queued delivery; taken blocks with 409 delivery_busy. Pause holds queue. No delivery on completed ticket |
+| Before the push | The Worker tells the Controller which commit it sends. New work goes to the branch `factory/job/<job-id>`. Target and branch come from the Controller, not from the Worker or the agent |
+| Refused | The run fails with the reason. The branch did not change |
+| Uncertain | The answer was lost, or the Worker stopped after it named the commit. **Check the provider before you send again**, or you can get a second pull request |
+| **Check** and **Try again** | For the person who started the run and the ticket owner. **Check** only reads. **Try again** sends the saved commit and text from the same Worker, without an agent |
+| Automatic checks | 5, 15 and 45 seconds after an uncertain result. If the last one finds that the change is missing, you can send again. A failed lookup does not allow that |
+| New run, or ticket completed | Cancels a waiting delivery. While one is being sent: 409 `delivery_busy`. A completed ticket sends nothing |
 
 ## Secret check before sending
 
-- Betterleaks scans new lines across unsent history, names, headers, messages and PR text locally, not ticket replies. No repository overrides. Excludes already published content, common lockfile bodies, recognized images and submodules. Binary data and passwords can escape detection. False positives possible. No protection from agents.
-- History-only findings can trigger squash and rescan preserving merge parents. Stop on findings or incomplete scan (4 MiB/file, 32 MiB total, 30s or errors).
-- `Factory-Secret-Check: 1` plus delivery: held commit, count, completion and ≤20 locations/kinds. Send back shares locations only with access. **Send anyway** overrides for exact commit and description; lost local text uses plain title. Normal retry rescans. Older Controllers refuse, older Workers may skip scan; built-in cannot override.
+The Worker looks for secrets in everything that it is about to send, with the rules of Betterleaks. The project cannot change the rules. **This is a net with holes, not a guarantee**:
+
+- It reads new lines, file names, commit messages and the pull request text, in all unsent commits.
+- It does not read ticket replies, content that is already published, common lockfiles, pictures and submodules.
+- It can miss passwords and secrets in binary or encoded data. It does not stop an agent that sends a secret itself.
+- A secret that is only in an earlier commit: the Worker sends one new commit without it. Otherwise it sends nothing. It also stops when it cannot finish the scan: over 4 MiB in a file, 32 MiB in total or 30 seconds.
+- The ticket shows at most 20 places and kinds, never the secret. **Send anyway** sends exactly that commit. An older Worker may not scan at all.
 
 ## Private copies
 
-After failure, stop or timeout allow 30s for private zip (≤8 MiB, one retry). Folder projects and notebooks excluded. Controller sweeps daily after closure (`work_copy_days` 1–365, default 7); reopening resets clock. Ordinary downloads remain.
+When a run or its publication fails, or it is stopped or times out, the Worker uploads a ZIP of the unfinished change, at most 8 MiB, within 30 seconds. Not for folder projects and notebooks. The Controller deletes it `work_copy_days` after the ticket is closed: 1–365, default 7.
 
-Downloads can omit suspect paths and additions, not necessarily existing secrets. **Retry sends original commits, including omitted paths**. Bundle contains flattened final work, not original history. In a clone containing the README's base commit, fetch to FETCH_HEAD:
+The ZIP leaves out files and lines that look like secrets, and says so. It can still hold secrets that were there before. **Try again sends the original commits, with what the ZIP left out.** To take the change into your own clone, which must have the base commit that the README of the ZIP names:
 
 ```sh
 git fetch change.bundle factory-change
