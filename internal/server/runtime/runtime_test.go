@@ -1047,6 +1047,7 @@ func TestRunReadinessRecoversAfterProviderOutageAndBlocksAdmission(t *testing.T)
 	store.up.Store(true)
 	publisher := &readinessPublisher{}
 	publisher.up.Store(true)
+	resultsBase := testResultsBase(t)
 	var executions atomic.Int32
 	listenerReady := make(chan net.Listener, 1)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1054,8 +1055,9 @@ func TestRunReadinessRecoversAfterProviderOutageAndBlocksAdmission(t *testing.T)
 	done := make(chan error, 1)
 	go func() {
 		done <- run(ctx, config, runtimeOptions{
-			OpenStore: func(restserver.Config) (restjobs.Store, error) { return store, nil },
-			Publisher: publisher,
+			ResultsBase: resultsBase,
+			OpenStore:   func(restserver.Config) (restjobs.Store, error) { return store, nil },
+			Publisher:   publisher,
 			Executor: runtimeExecutor(func(context.Context, restjobs.Snapshot) error {
 				executions.Add(1)
 				return nil
@@ -1078,7 +1080,7 @@ func TestRunReadinessRecoversAfterProviderOutageAndBlocksAdmission(t *testing.T)
 		t.Fatal("server did not start a listener")
 	}
 	baseURL := "http://" + listener.Addr().String()
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := &http.Client{Timeout: 2 * time.Second, Transport: runtimeTestClient.Transport}
 	getStatus := func(path string) int {
 		t.Helper()
 		response, err := client.Get(baseURL + path)
@@ -1107,9 +1109,7 @@ func TestRunReadinessRecoversAfterProviderOutageAndBlocksAdmission(t *testing.T)
 	if got := getStatus("/healthz"); got != http.StatusOK {
 		t.Fatalf("health status=%d, want %d", got, http.StatusOK)
 	}
-	if got := getStatus("/readyz"); got != http.StatusOK {
-		t.Fatalf("initial readiness=%d, want %d", got, http.StatusOK)
-	}
+	waitForStatus(t, baseURL+"/readyz", http.StatusOK)
 	store.up.Store(false)
 	if got := getStatus("/readyz"); got != http.StatusServiceUnavailable {
 		t.Fatalf("readiness during store outage=%d, want %d", got, http.StatusServiceUnavailable)

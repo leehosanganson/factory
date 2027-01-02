@@ -77,6 +77,8 @@ type leakStore struct {
 	late func()
 	// failGroups makes only the projects unreadable.
 	failGroups atomic.Bool
+	// failGroupReads leaves writes available so a stream can have changes waiting.
+	failGroupReads atomic.Bool
 	// failAssets makes only the asset IDs unreadable.
 	failAssets atomic.Bool
 	// beforeClose runs after a request looked at a ticket and before it closes it.
@@ -99,7 +101,7 @@ func (s *leakStore) EventStreamState(ctx context.Context, id string) (restjobs.S
 
 func (s *leakStore) StoredProjectGroups(ctx context.Context) (restjobs.ProjectAccessState, []restjobs.ProjectGroup, error) {
 	s.runLate()
-	if s.failGroups.Load() {
+	if s.failGroups.Load() || s.failGroupReads.Load() {
 		return restjobs.ProjectAccessState{AllOpen: true}, nil, errors.New("the database is away")
 	}
 	return s.leakDatabase.StoredProjectGroups(ctx)
