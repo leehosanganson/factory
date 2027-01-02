@@ -190,6 +190,9 @@ var routes = append([]route{
 		}
 		h.changeTicketTask(c)
 	}},
+	{path: "/v1/threads/{id}/tasks/start", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
+	{path: "/v1/threads/{id}/tasks/stop", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
+	{path: "/v1/threads/{id}/tasks/{task}/retry", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
 	{path: "/v1/threads/{id}/tasks/{task}", methods: "PATCH, DELETE", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
 	{path: "/v1/threads/{id}/tasks/{task}/complete", methods: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
 	{path: "/v1/threads/{id}/tasks/{task}/skip", methods: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},

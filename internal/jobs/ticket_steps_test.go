@@ -573,6 +573,44 @@ func rejection(id string) string {
 	return fmt.Sprintf(`{"answer":"needs_changes","results":[{"id":%q,"passed":false,"proof":"Missing"}]}`, id)
 }
 
+func TestPostgresPairInterruptedRetry(t *testing.T) {
+	s := postgresTicketStore(t)
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Document", Repository: "widget", Sessions: true, Criteria: []string{"Has title"}})
+	must(t, err)
+	id := ticket.Thread.ID
+	start, err := s.StartTicketSteps(id, "first", "alice", false, "builder", "tester")
+	must(t, err)
+	_, err = s.db.Exec(`UPDATE factory_thread_jobs SET line='writer' WHERE job_id=$1`, start.Job.ID)
+	must(t, err)
+	claim := func(key string) AttemptClaim {
+		c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+		must(t, err)
+		return c
+	}
+	must(t, s.FinishRemoteAttempt(claim("one").Attempt, StatusFailed, VerificationEvidence{Reply: "Failed"}))
+	retry := func(key string) (AgentAssignment, error) {
+		return s.StartTicketStepsWithFeedback(id, key, "alice", false, "builder", "tester", "Add the title", nil)
+	}
+	next, err := retry("try")
+	must(t, err)
+	lost := claim("two")
+	_, err = s.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=now()-interval '1 minute' WHERE job_id=$1`, lost.Job.ID)
+	must(t, err)
+	again, err := retry("try")
+	must(t, err)
+	if !again.Replayed || again.Job.ID != next.Job.ID || again.Thread.Thread.Status != ThreadStatusNeedAttention {
+		t.Fatal("lost answer did not replay the interrupted run")
+	}
+	if _, err := retry("fresh"); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("fresh start over interrupted build: %v", err)
+	}
+	snap, err := s.GetThread(id)
+	must(t, err)
+	if len(snap.Jobs) != 2 || snap.Jobs[1].Line != "writer" {
+		t.Fatal("retry must stay on the original line without a second start")
+	}
+}
+
 func TestPostgresTicketSteps(t *testing.T) {
 	for _, scenario := range []string{"good", "unclear", "dispute", "answer dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "removed during check", "empty", "comment", "answer", "concurrent"} {
 		t.Run(scenario, func(t *testing.T) {

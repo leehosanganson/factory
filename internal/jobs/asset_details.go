@@ -48,14 +48,15 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 	for i, n := range numbers {
 		args[i] = n
 	}
-	request, evidence := "j.request_json", "e.evidence_json"
+	request := "j.request_json"
+	asked := "(e.evidence_json->>'awaiting_answer') IS NOT NULL"
 	if s.postgres {
 		request += "::jsonb"
-		evidence += "::jsonb"
+		asked = "(e.evidence_json::jsonb->>'awaiting_answer') IS NOT NULL AND " + taskQuestionSQL + " IS NOT FALSE"
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT a.number,a.kind,a.ref,COALESCE(t.id,''),COALESCE(t.submitter,''),COALESCE(t.owner,''),
  COALESCE(t.task,''),COALESCE(t.repository,''),COALESCE(j.id,''),COALESCE(j.status,''),
- COALESCE(`+request+`->>'repository',''),COALESCE(`+request+`->>'task',''),(`+evidence+`->>'awaiting_answer') IS NOT NULL,
+ COALESCE(`+request+`->>'repository',''),COALESCE(`+request+`->>'task',''),`+asked+`,
  COALESCE(s.id,''),COALESCE(s.owner,''),COALESCE(s.repository,''),COALESCE(s.task,''),COALESCE(`+personalStepSQL(s.postgres)+`,false),COALESCE(m.line,'')
  FROM factory_asset_ids a
  LEFT JOIN factory_threads t ON a.kind='ticket' AND t.id=a.ref

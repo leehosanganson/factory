@@ -3255,7 +3255,7 @@
         "operationId": "listThreadTasks",
         "summary": "List the tasks of a ticket",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "The same people read the tasks as the ticket itself, in order. The person of a task who may open the project also reads them with their own key, which does not open the ticket. A connected agent can read them where it can read the ticket.",
+        "description": "The same people read the tasks as the ticket itself, in order. The person of a task who may open the project also reads them with their own key, which does not open the ticket. A connected agent can read them where it can read the ticket. For a build and check, only the submitter and current owner see the two read-only tasks. Their IDs are build and check. Use the existing step controls, not task edits.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The tasks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
@@ -3365,6 +3365,72 @@
           "404": { "description": "Missing ticket or task, or no right to change the ticket." },
           "405": { "description": "Method not allowed." },
           "409": { "description": "revision_conflict has the current list in current. Also task_finished, idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/start": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "post": {
+        "operationId": "startThreadTasks",
+        "summary": "Start the ready tasks in order",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads)" ],
+        "description": "Queues one ready agent at a time as the caller. PostgreSQL and remote Workers only. Without a body, uses the stored issue review. Check wait_reason if no run starts.",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskIssueReview" } } } },
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Not allowed." },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "Cannot start this change, key conflict, or tasks unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/stop": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "post": {
+        "operationId": "stopThreadTasks",
+        "summary": "Stop task runs until the next start",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads)" ],
+        "description": "Cancels queued work and asks a running task to stop. PostgreSQL and remote Workers only. Send no body.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Not allowed." },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "Cannot start this change, key conflict, or tasks unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/{task}/retry": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } } ],
+      "post": {
+        "operationId": "retryThreadTask",
+        "summary": "Try a failed task again",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads)" ],
+        "description": "Requires an open task with a finished attempt. PostgreSQL and remote Workers only. Without a body, uses the stored issue review. Check wait_reason if no run starts.",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskIssueReview" } } } },
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Not allowed." },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "Cannot start this change, key conflict, or tasks unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
           "428": { "description": "If-Match is required." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -4265,7 +4331,7 @@
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
-        "parameters": [ { "name": "Factory-No-Publish", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept no_publish runs and use the Controller for Git reads." }, { "name": "Factory-Working-Notes", "in": "header", "schema": { "type": "string", "enum": ["0", "1"] }, "description": "1: with thread sessions, accept a writable copy of database notes instead of a local folder. 0: the Worker could do that, but its sandbox image is too old." }, { "name": "Factory-Worker-Profile", "in": "header", "schema": { "type": "string", "maxLength": 61 }, "description": "Name and version of the Worker, as Linux/1.0.0. Kept with the run." }, { "name": "Factory-Agent-Versions", "in": "header", "schema": { "type": "string", "maxLength": 1600 }, "description": "For each agent its name in the configuration, its adapter and, when known, its version, as claude=claude/2.1.358, second=codex. Kept with the run that the agent gets. Wrong parts are left out without an error." }, { "name": "Factory-Note-Sources", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that name documents. Read them through note-file." }, { "name": "Factory-Note-Research", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that ask for web research. Keep each page through note-result before the agent starts." }, { "name": "Factory-Return-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept private file hand-ins on supported tickets and replies." }, { "name": "Factory-Database-Notes", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept database_notes independently of local folder support." }, { "name": "Factory-Ticket-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept prior_work separately from the position in ticket history. Requires thread sessions." }, { "name": "Factory-Ticket-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer ticket steps with a disposable copy and no publication or write hand-in on checks. Only the host sandbox enforces read-only access. Requires thread sessions." }, { "name": "Factory-Ticket-Start", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts ticket_start and records the start with the checkout. Required to resume an interrupted recorded start, not because an earlier start succeeded. An incompatible computer cannot confirm that recovery and the ticket reports that an update is needed. This alone does not let another Worker take a correction. The named agent must have moved there, or the Worker with the files must have reported a missing or unusable checkout and recovery must be allowed or confirmed." }, { "name": "Factory-Fresh-Copy", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts fresh_copy on a confirmed fresh start." }, { "name": "Factory-Continue-PR", "in": "header", "schema": { "type": "string", "enum": ["1", "2"] }, "description": "Both versions support corrections and publication retries. Only version 2 can claim automatic updates, merge the target before checks, skip the agent on clean updates and recheck both branches before pushing." }, { "name": "Factory-Move-PR", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Continue-PR: 1 or 2, offer to take a moved review. Claims select the first eligible queued job without provider calls. For publication.moved or a review with no installed checkout, check the open pull request, repository, base, head branch and delivered commit before starting the agent. Allow three one-second reads with 250 ms between attempts for temporary errors and five seconds total for lookup. Allow a separate two minutes for Git fetch, within the job timeout. Fail the run on mismatch or exhaustion. The Worker fetches only the named branch under refs/heads/, not a tag. For both automatic moves and fresh_copy, start at the checked branch head if it contains the recorded commit. Reject a different fetched head or a rewritten history. An existing folder requires consent unless its record proves an earlier start. Only a Worker report of failure before the agent starts leaves the files with the previous Worker. If a moved run stops without a report, resume on the new Worker unless a fresh start is confirmed. Another destination must check the review again. A Worker with an installed checkout from the current start resumes in place, keeping drafts and local commits or stopping if it cannot advance safely." }, { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Criteria", "in": "header", "schema": { "type": "string", "enum": ["2"] }, "description": "The Worker can receive success criteria in agent_prompt and keep reports out of logs and publication text." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
+        "parameters": [ { "name": "Factory-No-Publish", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept no_publish runs and use the Controller for Git reads." }, { "name": "Factory-Working-Notes", "in": "header", "schema": { "type": "string", "enum": ["0", "1"] }, "description": "1: with thread sessions, accept a writable copy of database notes instead of a local folder. 0: the Worker could do that, but its sandbox image is too old." }, { "name": "Factory-Worker-Profile", "in": "header", "schema": { "type": "string", "maxLength": 61 }, "description": "Name and version of the Worker, as Linux/1.0.0. Kept with the run." }, { "name": "Factory-Agent-Versions", "in": "header", "schema": { "type": "string", "maxLength": 1600 }, "description": "For each agent its name in the configuration, its adapter and, when known, its version, as claude=claude/2.1.358, second=codex. Kept with the run that the agent gets. Wrong parts are left out without an error." }, { "name": "Factory-Note-Sources", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that name documents. Read them through note-file." }, { "name": "Factory-Note-Research", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Working-Notes: 1, accept tickets on database notes that ask for web research. Keep each page through note-result before the agent starts." }, { "name": "Factory-Return-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept private file hand-ins on supported tickets and replies." }, { "name": "Factory-Database-Notes", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept database_notes independently of local folder support." }, { "name": "Factory-Ticket-Files", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept prior_work separately from the position in ticket history. Requires thread sessions." }, { "name": "Factory-Ticket-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer ticket steps with a disposable copy and no publication or write hand-in on checks. Only the host sandbox enforces read-only access. Requires thread sessions." }, { "name": "Factory-Ticket-Start", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts ticket_start and records the start with the checkout. Required to resume an interrupted recorded start, not because an earlier start succeeded. An incompatible computer cannot confirm that recovery and the ticket reports that an update is needed. This alone does not let another Worker take a correction. The named agent must have moved there, or the Worker with the files must have reported a missing or unusable checkout and recovery must be allowed or confirmed." }, { "name": "Factory-Fresh-Copy", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Worker accepts fresh_copy on a confirmed fresh start." }, { "name": "Factory-Continue-PR", "in": "header", "schema": { "type": "string", "enum": ["1", "2"] }, "description": "Both versions support corrections and publication retries. Only version 2 can claim automatic updates, merge the target before checks, skip the agent on clean updates and recheck both branches before pushing." }, { "name": "Factory-Move-PR", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "With Factory-Continue-PR: 1 or 2, offer to take a moved review. Claims select the first eligible queued job without provider calls. For publication.moved or a review with no installed checkout, check the open pull request, repository, base, head branch and delivered commit before starting the agent. Allow three one-second reads with 250 ms between attempts for temporary errors and five seconds total for lookup. Allow a separate two minutes for Git fetch, within the job timeout. Fail the run on mismatch or exhaustion. The Worker fetches only the named branch under refs/heads/, not a tag. For both automatic moves and fresh_copy, start at the checked branch head if it contains the recorded commit. Reject a different fetched head or a rewritten history. An existing folder requires consent unless its record proves an earlier start. Only a Worker report of failure before the agent starts leaves the files with the previous Worker. If a moved run stops without a report, resume on the new Worker unless a fresh start is confirmed. Another destination must check the review again. A Worker with an installed checkout from the current start resumes in place, keeping drafts and local commits or stopping if it cannot advance safely." }, { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Criteria", "in": "header", "schema": { "type": "string", "enum": ["2"] }, "description": "The Worker can receive success criteria in agent_prompt and keep reports out of logs and publication text." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." }, { "name": "Factory-Ticket-Tasks", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Accept agent tasks with thread sessions." } ],
         "summary": "Claim a queued job for a remote Worker",
         "description": "Optional Worker-only endpoint, enabled by remote_worker_api on a PostgreSQL-backed Controller. It is authenticated with the separately configured shared-secret Worker bearer credential, not the human/operator API credential or worker-session credential. Claim ID retries from the same worker and boot return the same active claim and owner token only when the allowed repository set is exactly unchanged; reuse with a changed set, worker, or boot conflicts. Returns 204 when no queued job or worker capacity is available. The returned owner_token is a worker-only fencing value: it is present only in this authenticated claim response and is required for that attempt's heartbeat and finish. It is not exposed in public job snapshots. The HTTP API server does not terminate TLS; use HTTPS except for loopback-only development. Standalone Workers reject non-loopback HTTP unless the local config explicitly sets allow_insecure_http=true; redirects are not followed.",
         "security": [ { "remoteWorkerBearer": [] } ],
@@ -7791,6 +7857,7 @@
         "type": "object", "required": [ "text" ], "additionalProperties": false,
         "properties": {
           "text": { "$ref": "#/components/schemas/CriterionText" },
+          "agent": { "type": "string", "description": "Agent instead of person. An empty name clears the assignment." },
           "person": { "type": "string", "description": "The ID of an active person who may open the ticket. Empty means nobody yet." },
           "waits_for": { "type": "array", "maxItems": 30, "description": "Tasks of the same ticket.", "items": { "type": "string" } },
           "above": { "type": "string", "description": "Put it above this task. Use above or below, not both." },
@@ -7801,6 +7868,7 @@
         "type": "object", "additionalProperties": false, "minProperties": 1,
         "properties": {
           "text": { "$ref": "#/components/schemas/CriterionText" },
+          "agent": { "type": "string", "description": "Agent instead of person. An empty name clears the assignment." },
           "person": { "type": "string", "description": "The ID of an active person who may open the ticket. Empty means nobody yet." },
           "waits_for": { "type": "array", "maxItems": 30, "description": "Tasks of the same ticket.", "items": { "type": "string" } },
           "above": { "type": "string", "description": "Put it above this task. Use above or below, not both." },
@@ -7817,7 +7885,9 @@
           "id": { "type": "string" },
           "text": { "$ref": "#/components/schemas/CriterionText" },
           "person": { "type": "object", "description": "Who does it. Left out for nobody yet.", "required": [ "id", "name" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" } } },
-          "state": { "type": "string", "enum": [ "ready", "waiting", "done", "skipped" ], "description": "Worked out from the whole list on each read." },
+          "agent": { "type": "string", "description": "Assigned agent." },
+          "runs": { "type": "array", "description": "Runs of the task in order, for the submitter and owner.", "items": { "$ref": "#/components/schemas/TicketStep" } },
+          "state": { "type": "string", "enum": [ "ready", "waiting", "done", "skipped", "queued", "running", "failed", "canceled", "need_attention", "needs_answer" ], "description": "Worked out from the whole list on each read. Only a build or check has run states." },
           "waits_for": { "type": "array", "maxItems": 30, "description": "The tasks it was set to wait for.", "items": { "type": "string" } },
           "open_waits": { "type": "array", "maxItems": 30, "description": "The open tasks that hold it now, also through a skipped one.", "items": { "type": "string" } },
           "result": { "type": "string", "description": "What the person of finished_by wrote. It stays when the task is opened again, until the task is completed or skipped anew." },
@@ -7828,10 +7898,18 @@
           "revision": { "type": "integer", "format": "int64", "minimum": 1 }
         }
       },
+      "TaskIssueReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "issue_version": { "type": "string", "description": "A person who may change the ticket can review the displayed issue version. Factory checks GitHub again. A stale version returns 409 issue_changed; a failed read returns 409 issue_unavailable. Connected agents cannot review an issue." }
+        }
+      },
       "ThreadTasks": {
         "type": "object", "required": [ "tasks" ],
         "properties": {
           "tasks": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/ThreadTask" } },
+          "wait_reason": { "type": "string", "description": "Why a person must start the tasks again." },
           "task_id": { "type": "string", "description": "The task that was added or changed." },
           "replayed": { "type": "boolean" }
         }
@@ -8158,9 +8236,9 @@
         "required": ["agent", "builder", "checker", "kind", "job_id", "state", "round"],
         "properties": {
           "agent": {"type":"string"}, "builder": {"type":"string"}, "checker": {"type":"string"},
-          "kind": {"enum":["build","check"]}, "job_id": {"type":"string"}, "state": {"type":"string"}, "round": {"type":"integer","minimum":1,"maximum":6,"description":"Original build (1) or correction number plus one. Answers to agent questions resume the same round. Send back and answers to the Controller’s stalled correction question start at 1. Unclear proof repeats Check once."},
+          "kind": {"enum":["build","check","task"]}, "job_id": {"type":"string"}, "state": {"type":"string"}, "round": {"type":"integer","minimum":1,"maximum":6,"description":"Original build (1) or correction number plus one. Answers to agent questions resume the same round. Send back and answers to the Controller’s stalled correction question start at 1. Unclear proof repeats Check once."},
           "new_plan": {"type":"boolean","description":"A correction trying another approach after no improvement. It must beat the best unmet count to continue. Changed criteria reset that count, not the limit."},
-          "wait_reason": {"enum":["agent_unavailable","needs_step_worker","worker_unavailable"]},
+          "wait_reason": {"enum":["agent_unavailable","needs_step_worker","worker_unavailable","needs_task_worker","waiting_for_files_worker"]},
           "github_checks": {
             "type":"object", "required":["state"], "description":"GitHub results for report.commit. Only passed permits review. Each failed required check counts as one unmet criterion towards the same correction decision. No field on older steps or when no checks apply.",
             "properties": {

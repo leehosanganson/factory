@@ -754,8 +754,9 @@ type Snapshot struct {
 	Worker                *WorkerSummary        `json:"worker,omitempty"`
 	Steps                 []Step                `json:"-"`
 	// Line is the line of work in its ticket, empty for the runs of the ticket itself; see ThreadSnapshot.decide.
-	Line     string           `json:"-"`
-	Progress *ProgressSummary `json:"progress,omitempty"`
+	Line                   string `json:"-"`
+	taskRun, staleQuestion bool
+	Progress               *ProgressSummary `json:"progress,omitempty"`
 	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
 	// from remote claim records and is never part of the public JSON form.
 	ClaimedAgent string `json:"-"`
