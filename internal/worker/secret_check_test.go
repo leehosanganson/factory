@@ -312,3 +312,36 @@ func TestPublicationInputs(t *testing.T) {
 		t.Fatal("accepted oversized file")
 	}
 }
+
+func TestKnownTextInALockFile(t *testing.T) {
+	dir := nestedWorktree(t)
+	const known = "made-up-text-of-this-computer"
+	ctx := secretscan.WithKnown(t.Context(), []string{known})
+	rule := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	tip := nestedGit(t, dir, "rev-parse", "HEAD")
+	for _, tc := range []struct {
+		name, text string
+		line       int
+	}{
+		{"checksums", "one\n" + rule, 0},
+		{"added", "one\n" + rule + "\nhttps://" + known + "@example.invalid\n", 3},
+		{"already there", "one\n" + rule + "\nhttps://" + known + "@example.invalid\nmore\n", 0},
+		{"twice", known + "\n" + rule + "\nhttps://" + known + "@example.invalid\nmore\n", 3},
+		{"removed", "one\n", 0},
+		{"large", strings.Repeat("x", secretscan.MaxFile) + "\n", 0},
+		{"large with it", strings.Repeat("x", secretscan.MaxFile) + "\n" + known, 2},
+	} {
+		base := tip
+		nestedWrite(t, filepath.Join(dir, "web/package-lock.json"), tc.text)
+		nestedGit(t, dir, "add", "-A")
+		nestedGit(t, dir, "commit", "-qm", "work")
+		tip = nestedGit(t, dir, "rev-parse", "HEAD")
+		_, r := CheckPublication(ctx, dir, base, tip, restprovider.Change{JobID: executorJobID}, false)
+		if !r.Checked || (r.Total > 0) != (tc.line > 0) || tc.line > 0 && (r.Total != 1 || r.Findings[0] != secretscan.Finding{Kind: "Secret", Path: "web/package-lock.json", Line: tc.line}) {
+			t.Errorf("%s: %+v", tc.name, r)
+		}
+		if _, r = CheckPublication(t.Context(), dir, base, tip, restprovider.Change{JobID: executorJobID}, false); !r.Clean() {
+			t.Errorf("%s: without known texts %+v", tc.name, r)
+		}
+	}
+}

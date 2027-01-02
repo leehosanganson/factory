@@ -2,8 +2,11 @@
 package secretscan
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -112,29 +115,68 @@ type knownKey struct{}
 
 // WithKnown makes every Scan with the returned context also find these texts, each as a secret of no special kind.
 func WithKnown(parent context.Context, texts []string) context.Context {
-	return context.WithValue(parent, knownKey{}, texts)
+	return context.WithValue(parent, knownKey{}, slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return text == "" }))
 }
 
-// knownLines are the lines of text, from 0, with a known text that old does not have as often.
-func knownLines(known []string, text, old string) []int {
-	var lines []int
-	for _, secret := range known {
-		if secret == "" {
-			continue
-		}
-		had := strings.Count(old, secret)
-		for from := 0; ; {
-			at := strings.Index(text[from:], secret)
+// Known are the texts of WithKnown.
+func Known(ctx context.Context) []string {
+	known, _ := ctx.Value(knownKey{}).([]string)
+	return known
+}
+
+// KnownMatch is a known text and its line, from 0.
+type KnownMatch struct {
+	Line int
+	Text string
+}
+
+// FindKnown finds the known texts that old does not have as often, at most one for each line. It stops when ctx ends.
+func FindKnown(ctx context.Context, text, old string) []KnownMatch {
+	var matches []KnownMatch
+	lines := map[int]bool{}
+	for _, known := range Known(ctx) {
+		had := strings.Count(old, known)
+		line := 0
+		for from := 0; ctx.Err() == nil; {
+			at := strings.Index(text[from:], known)
 			if at < 0 {
 				break
 			}
-			if had--; had < 0 {
-				lines = append(lines, strings.Count(text[:from+at], "\n"))
+			line += strings.Count(text[from:from+at], "\n")
+			if had--; had < 0 && !lines[line] {
+				lines[line] = true
+				matches = append(matches, KnownMatch{line, known})
 			}
-			from += at + len(secret)
+			line += strings.Count(known, "\n")
+			from += at + len(known)
 		}
 	}
-	return lines
+	return matches
+}
+
+// KnownIn reports whether r holds a known text. It reads r in pieces, so its size does not matter.
+func KnownIn(ctx context.Context, r io.Reader) (bool, error) {
+	longest := 1
+	for _, known := range Known(ctx) {
+		longest = max(longest, len(known))
+	}
+	data := make([]byte, longest-1+64<<10)
+	for kept := 0; ; {
+		n, err := io.ReadFull(r, data[kept:])
+		now := data[:kept+n]
+		for _, known := range Known(ctx) {
+			if bytes.Contains(now, []byte(known)) {
+				return true, nil
+			}
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return false, ctx.Err()
+		}
+		if err != nil {
+			return false, err
+		}
+		kept = copy(data, now[len(now)-longest+1:])
+	}
 }
 
 func check(ctx context.Context, pieces []Piece) Result {
@@ -145,7 +187,6 @@ func check(ctx context.Context, pieces []Piece) Result {
 		return r
 	}
 	remaining := MaxTotal
-	known, _ := ctx.Value(knownKey{}).([]string)
 	for _, p := range pieces {
 		remaining -= len(p.Text) + len(p.Old)
 		if remaining < 0 || len(p.Text) > MaxFile || len(p.Old) > MaxFile || ctx.Err() != nil {
@@ -159,7 +200,7 @@ func check(ctx context.Context, pieces []Piece) Result {
 		}
 		pathFor := func() string {
 			path := safePath(p.Path)
-			if len(s.ScanString(p.Path)) > 0 || len(s.ScanString(path)) > 0 || len(knownLines(known, p.Path, "")) > 0 {
+			if len(s.ScanString(p.Path)) > 0 || len(s.ScanString(path)) > 0 || len(FindKnown(ctx, p.Path, "")) > 0 {
 				return "File name"
 			}
 			return path
@@ -187,14 +228,13 @@ func check(ctx context.Context, pieces []Piece) Result {
 			}
 			r.Findings = append(r.Findings, Finding{kind, pathFor(), max(1, p.First) + line})
 		}
-		for _, line := range knownLines(known, p.Text, p.Old) {
-			if found[line] {
+		for _, match := range FindKnown(ctx, p.Text, p.Old) {
+			if found[match.Line] {
 				continue // one finding for a value that a rule also knows
 			}
-			found[line] = true
 			r.Total++
 			if len(r.Findings) < maxFindings {
-				r.Findings = append(r.Findings, Finding{"Secret", pathFor(), max(1, p.First) + line})
+				r.Findings = append(r.Findings, Finding{"Secret", pathFor(), max(1, p.First) + match.Line})
 			}
 		}
 	}

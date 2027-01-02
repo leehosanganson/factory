@@ -7,6 +7,7 @@ import (
 	"log"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestScan(t *testing.T) {
@@ -57,5 +58,19 @@ func TestScanFindsKnownText(t *testing.T) {
 	}
 	if !Scan(t.Context(), []Piece{{Path: "new", Text: known}}).Clean() {
 		t.Error("found a text that nobody named")
+	}
+}
+
+func TestKnownTextOnManyLines(t *testing.T) {
+	const known = "made-up-value-16"
+	text := strings.Repeat(known+"\n", MaxFile/(len(known)+1))
+	ctx, cancel := context.WithTimeout(WithKnown(t.Context(), []string{known}), 2*time.Second)
+	defer cancel()
+	if matches := FindKnown(ctx, text, ""); ctx.Err() != nil || len(matches) != strings.Count(text, "\n") || matches[len(matches)-1].Line != len(matches)-1 {
+		t.Errorf("found %d lines, %v", len(matches), ctx.Err())
+	}
+	cancel()
+	if matches := FindKnown(ctx, text, ""); len(matches) != 0 {
+		t.Errorf("went on for %d lines after the end", len(matches))
 	}
 }
