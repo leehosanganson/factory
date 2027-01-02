@@ -88,8 +88,9 @@ Each lists old exceptions; do not add to them. Explain a new link between parts 
 ## Who uses a function
 
 ```sh
-make code-map
 make code-users NAME=followupStep
 ```
 
-The map takes about a minute and needs Nix. [graphify](https://github.com/Graphify-Labs/graphify) makes it locally, without an AI service, in `bin/code-map`. For a name in several places, give one of the printed results: `NAME='internal/jobs/thread_jobs.go::.AdmitThreadJobAs()'`. It misses calls through a Go interface and many tests, so search the text too before you remove something. Do not run `graphify install`: it changes the agents' instruction files and adds hooks.
+With Nix, the first lookup builds a local map in `bin/code-map` (about a minute). Run `make code-map` after edits. For ambiguous names, use a printed match. Search the text too: [Graphify](https://github.com/Graphify-Labs/graphify) misses interface calls and many tests.
+
+Use `nix run .#graphify -- --help` or `nix shell .#graphify`. The flake disables AI and query logging. Avoid `graphify install`: it edits agent instructions and adds hooks.

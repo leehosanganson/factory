@@ -39,6 +39,15 @@
       packages = forAllSystems (pkgs: rec {
         factory = factoryFor pkgs;
         dashboard = factory.passthru.dashboard;
+        graphify = pkgs.writeShellApplication {
+          name = "graphify";
+          runtimeEnv = {
+            GRAPHIFY_BACKEND = "none";
+            GRAPHIFY_QUERY_LOG_DISABLE = "1";
+            GRAPHIFY_OUT = "bin/code-map";
+          };
+          text = ''exec ${lib.getExe pkgs.graphify} "$@"'';
+        };
         default = factory;
       });
 

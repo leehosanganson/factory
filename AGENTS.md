@@ -23,7 +23,7 @@ Read only what your task needs.
 | How to upgrade a Worker, or go back | [Upgrade a Worker](docs/guides/worker-upgrade.md) |
 | Which Workers there are, and what is in each | [Workers](workers/README.md), then the [contract](workers/CONTRACT.md) between a Worker and the server |
 | The settings of a Worker and its agents | [Worker reference](docs/reference/worker.md), [Workers with Nix](docs/guides/nix-worker.md) |
-| What uses a function, before you change it | `make code-map`, then `make code-users NAME=…`: see [Who uses a function](docs/development/checks.md#who-uses-a-function) |
+| What uses a function, before you change it | `make code-users NAME=…` (refresh after edits with `make code-map`): see [Who uses a function](docs/development/checks.md#who-uses-a-function) |
 | How to change the code and open a pull request | [Contributing](CONTRIBUTING.md), then the rules below |
 
 When something does not work:
