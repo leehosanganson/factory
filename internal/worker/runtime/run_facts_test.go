@@ -17,6 +17,30 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+// newFactsFixture has agents that are installed as npm does it: a node script, with a link to it in the PATH.
+func newFactsFixture(t *testing.T) *checkFixture {
+	t.Helper()
+	f := newCheckFixture(t)
+	if err := os.Symlink("/bin/sh", filepath.Join(f.home, "node")); err != nil {
+		t.Fatal(err)
+	}
+	f.agent(t, "claude", "echo '2.1.358 (Claude Code)'")
+	f.agent(t, "codex", "echo 'codex-cli 0.180.0'")
+	return f
+}
+
+func (f *checkFixture) agentFile(name string) string {
+	return filepath.Join(f.home, "lib/node_modules", name, "cli.js")
+}
+
+func (f *checkFixture) agent(t *testing.T, name, script string) {
+	t.Helper()
+	path, link := f.agentFile(name), filepath.Join(f.bin, name)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte("#!"+filepath.Join(f.home, "node")+"\n"+script+"\n"), 0o700), os.RemoveAll(link), os.Symlink(path, link)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func claimHeaders(t *testing.T, c *remoteWorkerClient) http.Header {
 	t.Helper()
 	header := http.Header{}
@@ -45,11 +69,11 @@ func TestClaimSaysWhatWouldRun(t *testing.T) {
 		"second setup": {func(_ *testing.T, f *checkFixture) {
 			f.config.HarnessProfiles["second"] = f.config.HarnessProfiles["claude"]
 		}, "claude=claude/2.1.358, codex=codex/0.180.0, second=claude/2.1.358"},
-		"cannot be read":       {func(t *testing.T, f *checkFixture) { f.program(t, "claude", "echo MK_private") }, "claude=claude, codex=codex/0.180.0"},
-		"exits with a failure": {func(t *testing.T, f *checkFixture) { f.program(t, "claude", "echo '2.1.358 (Claude Code)'; exit 1") }, "claude=claude, codex=codex/0.180.0"},
-		"trial version":        {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo 'codex-cli 0.181.0-alpha.3'") }, "claude=claude/2.1.358, codex=codex"},
+		"cannot be read":       {func(t *testing.T, f *checkFixture) { f.agent(t, "claude", "echo MK_private") }, "claude=claude, codex=codex/0.180.0"},
+		"exits with a failure": {func(t *testing.T, f *checkFixture) { f.agent(t, "claude", "echo '2.1.358 (Claude Code)'; exit 1") }, "claude=claude, codex=codex/0.180.0"},
+		"trial version":        {func(t *testing.T, f *checkFixture) { f.agent(t, "codex", "echo 'codex-cli 0.181.0-alpha.3'") }, "claude=claude/2.1.358, codex=codex"},
 		"two versions": {func(t *testing.T, f *checkFixture) {
-			f.program(t, "codex", "echo 'codex-cli 0.1.0'; echo 'codex-cli 0.2.0'")
+			f.agent(t, "codex", "echo 'codex-cli 0.1.0'; echo 'codex-cli 0.2.0'")
 		}, "claude=claude/2.1.358, codex=codex"},
 		"gone": {func(t *testing.T, f *checkFixture) { f.remove(t, "codex") }, "claude=claude/2.1.358, codex=codex"},
 		"own program": {func(_ *testing.T, f *checkFixture) {
@@ -60,7 +84,7 @@ func TestClaimSaysWhatWouldRun(t *testing.T) {
 		}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newCheckFixture(t)
+			f := newFactsFixture(t)
 			test.change(t, f)
 			got := claimHeaders(t, factsClient(t, f))
 			if got.Get("Factory-Agent-Versions") != test.want || got.Get("Factory-Worker-Profile") != "Linux/1.0.0" {
@@ -72,7 +96,7 @@ func TestClaimSaysWhatWouldRun(t *testing.T) {
 
 // The agents in Docker are in another image. Nothing on this computer may answer for them.
 func TestClaimWithDockerSandboxSaysOnlyWhatTheImageSays(t *testing.T) {
-	f := newCheckFixture(t)
+	f := newFactsFixture(t)
 	f.config.HarnessProfiles["pi"] = restserver.RemoteHarnessConfig{Adapter: "a2a-pi", Executable: "pi"}
 	for want, known := range map[string]map[string]string{
 		"claude=claude, codex=codex, pi=a2a-pi":                   nil,
@@ -102,7 +126,7 @@ func TestWorkerProfileFollowsTheSetup(t *testing.T) {
 
 // A claim starts nothing. After an update the old version is never said again, and the new one comes without a restart.
 func TestAgentUpdateIsSeen(t *testing.T) {
-	f := newCheckFixture(t)
+	f := newFactsFixture(t)
 	c := factsClient(t, f)
 	var starts atomic.Int32
 	ask := c.versions.ask
@@ -121,13 +145,13 @@ func TestAgentUpdateIsSeen(t *testing.T) {
 	}
 
 	// A package manager can give the new file the old date and the old size.
-	path := filepath.Join(f.bin, "claude")
+	path := f.agentFile("claude")
 	old, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.program(t, "new", "echo '2.1.359 (Claude Code)'")
-	if err := errors.Join(os.Chtimes(filepath.Join(f.bin, "new"), old.ModTime(), old.ModTime()), os.Rename(filepath.Join(f.bin, "new"), path)); err != nil {
+	f.agent(t, "new", "echo '2.1.359 (Claude Code)'")
+	if err := errors.Join(os.Chtimes(f.agentFile("new"), old.ModTime(), old.ModTime()), os.Rename(f.agentFile("new"), path)); err != nil {
 		t.Fatal(err)
 	}
 	if got := said(); strings.Contains(got, "2.1.358") {
@@ -136,17 +160,68 @@ func TestAgentUpdateIsSeen(t *testing.T) {
 	waitFor(t, func() bool { return said() == "claude=claude/2.1.359, codex=codex/0.180.0" })
 }
 
+// The script stays the same file while the agent that it starts is updated. It never says a version.
+func TestAgentBehindAScriptHasNoVersion(t *testing.T) {
+	f := newFactsFixture(t)
+	target := filepath.Join(f.home, "real-claude")
+	update := func(version string) {
+		t.Helper()
+		if err := os.WriteFile(target, []byte("#!/bin/sh\necho '"+version+" (Claude Code)'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update("2.1.358")
+	if err := os.Remove(filepath.Join(f.bin, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	f.program(t, "claude", "exec "+target+" \"$@\"")
+	c := factsClient(t, f)
+	for _, version := range []string{"2.1.358", "2.1.359"} {
+		update(version)
+		if got := claimHeaders(t, c).Get("Factory-Agent-Versions"); got != "claude=claude, codex=codex/0.180.0" {
+			t.Errorf("with %s behind the script it said %q", version, got)
+		}
+	}
+}
+
+func TestOnlyAnAgentItselfSaysItsVersion(t *testing.T) {
+	const store = "/nix/store/0c-claude-2.1.358/bin/claude"
+	for name, test := range map[string]struct {
+		path, text string
+		want       bool
+	}{
+		"program":                     {"/home/a/.local/share/claude/versions/2.1.358", "\x7fELF", true},
+		"npm":                         {"/usr/lib/node_modules/@openai/codex/bin/codex.js", "#!/usr/bin/env node\nimport", true},
+		"own node script":             {"/home/a/bin/claude", "#!/usr/bin/env node\nspawn()", false},
+		"sh":                          {"/usr/local/bin/claude", "#!/bin/sh\nexec /opt/claude \"$@\"\n", false},
+		"python":                      {"/usr/local/bin/claude", "#!/usr/bin/env python3\n", false},
+		"sh of npm":                   {"/usr/lib/node_modules/.bin/claude", "#!/bin/sh\nexec node x \"$@\"\n", false},
+		"version manager":             {"/usr/bin/mise", "\x7fELF", false},
+		"Nix":                         {store, "#! /nix/store/1c-bash/bin/bash -e\nexport A='1'\nexec -a \"$0\" \"/nix/store/2c-claude/bin/.claude-wrapped\"  \"$@\" \n", true},
+		"Nix, node with a flag":       {store, "#! /nix/store/1c-bash/bin/bash -e\nexec \"/nix/store/2c-node/bin/node\" --no-warnings /nix/store/3c-pi/cli.js \"$@\"\n", true},
+		"Nix, node":                   {store, "#!/nix/store/2c-node/bin/node\n", true},
+		"Nix, but a file outside":     {store, "#!/nix/store/1c-bash/bin/bash\nexec /home/a/.local/bin/claude \"$@\"\n", false},
+		"Nix, node of a file outside": {store, "#!/nix/store/1c-bash/bin/bash\nexec /nix/store/2c-node/bin/node /home/a/cli.js \"$@\"\n", false},
+		"Nix, from the PATH":          {store, "#!/nix/store/1c-bash/bin/bash\nclaude \"$@\"\n", false},
+		"Nix, one of two":             {store, "#!/nix/store/1c-bash/bin/bash\n[ -x ~/claude ] && exec ~/claude\nexec /nix/store/2c-claude/bin/claude \"$@\"\n", false},
+	} {
+		if got := isAgentFile(test.path, test.text); got != test.want {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+}
+
 // A disk can give a new file the number of the one that was removed, and its date can be old too.
 func TestReplacedFileWithTheSameNumberIsSeen(t *testing.T) {
-	f := newCheckFixture(t)
+	f := newFactsFixture(t)
 	c := factsClient(t, f)
-	path, program := filepath.Join(f.bin, "claude"), agentProgram{"Claude Code", "claude"}
+	path, program := f.agentFile("claude"), agentProgram{"Claude Code", "claude"}
 	old, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.program(t, "claude", "echo '2.1.359 (Claude Code)'")
-	if err := errors.Join(os.Chtimes(path, old.ModTime(), old.ModTime()), os.Chtimes(f.bin, time.Now(), old.ModTime().Add(time.Minute))); err != nil {
+	f.agent(t, "claude", "echo '2.1.359 (Claude Code)'")
+	if err := errors.Join(os.Chtimes(path, old.ModTime(), old.ModTime()), os.Chtimes(filepath.Dir(path), time.Now(), old.ModTime().Add(time.Minute))); err != nil {
 		t.Fatal(err)
 	}
 	if got := c.versions.of(program); got != "" {
@@ -156,11 +231,11 @@ func TestReplacedFileWithTheSameNumberIsSeen(t *testing.T) {
 
 // The program that answered can be replaced before its answer is kept.
 func TestAgentUpdateDuringTheReadIsNotBelieved(t *testing.T) {
-	f := newCheckFixture(t)
+	f := newFactsFixture(t)
 	c := factsClient(t, f)
 	program := agentProgram{"Claude Code", "claude"}
 	c.versions.ask = func(context.Context, string) (string, error) {
-		f.program(t, "claude", "echo '2.1.1000 (Claude Code)'")
+		f.agent(t, "claude", "echo '2.1.1000 (Claude Code)'")
 		return "2.1.358 (Claude Code)", nil
 	}
 	c.versions.read(t.Context(), program, true)
@@ -172,8 +247,8 @@ func TestAgentUpdateDuringTheReadIsNotBelieved(t *testing.T) {
 // The whole Worker with an agent that never answers: it claims at once, and it stops at once. An older server gets the
 // headers and no new field.
 func TestHangingAgentDelaysNoClaim(t *testing.T) {
-	f := newCheckFixture(t)
-	f.program(t, "claude", ": > \"$0.started\"; while :; do :; done")
+	f := newFactsFixture(t)
+	f.agent(t, "claude", ": > \"$0.started\"; while :; do :; done")
 	claims := make(chan http.Header, 100)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/worker/claims" {

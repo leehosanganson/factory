@@ -2,11 +2,13 @@ package runtime
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +17,8 @@ import (
 	"github.com/leehosanganson/factory/workers"
 )
 
-// agentVersionsPeriod is how soon a version is read again although its program is the same file, because that file can
-// start another one that was updated.
+// agentVersionsPeriod is how soon a version is read again although its program is the same file, because an agent that
+// did not answer in time can do so later.
 const agentVersionsPeriod = 10 * time.Minute
 
 // agentVersionsPause keeps a program whose folder changes all the time from being started for every claim.
@@ -155,13 +157,15 @@ func (v *agentVersions) read(ctx context.Context, program agentProgram, all bool
 	if !found || ctx.Err() != nil || !all && asked && known.file.same(before) {
 		return
 	}
-	output, err := v.ask(ctx, before.start)
-	if ctx.Err() != nil {
-		return
-	}
 	version := ""
-	if err == nil {
-		version = plainAgentVersion(program.name, output)
+	if before.isAgent() {
+		output, err := v.ask(ctx, before.start)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			version = plainAgentVersion(program.name, output)
+		}
 	}
 	// When the file changed meanwhile, the next claim sees that and has it read again.
 	v.mu.Lock()
@@ -204,6 +208,57 @@ func findProgramFile(executable string) (programFile, bool) {
 	}
 	folder, err := os.Stat(filepath.Dir(path))
 	return programFile{start, path, file, folder}, err == nil
+}
+
+// isAgent is false for a file that can start another program, such as a script of a person or of a version manager:
+// that program can change while this file stays the same, and a wrong version is worse than none.
+func (p programFile) isAgent() bool {
+	file, err := os.Open(p.path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	text, err := io.ReadAll(io.LimitReader(file, 64<<10))
+	// Nobody can change the agents in Factory's own image.
+	inImage := os.Getenv("FACTORY_IMAGE_ROLE") == "remote-worker" && strings.HasPrefix(p.path, "/opt/factory/agent-tools/")
+	return err == nil && (inImage || isAgentFile(p.path, string(text)))
+}
+
+func isAgentFile(path, text string) bool {
+	if !strings.HasPrefix(text, "#!") {
+		// These start the version that the person chose last.
+		return !slices.Contains([]string{"mise", "volta-shim", "proto-shim"}, filepath.Base(path))
+	}
+	inStore := strings.HasPrefix(path, "/nix/store/")
+	first, _, _ := strings.Cut(text[2:], "\n")
+	if slices.ContainsFunc(strings.Fields(first), func(word string) bool { return filepath.Base(word) == "node" }) {
+		return inStore || strings.Contains(path, "/node_modules/")
+	}
+	return inStore && startsOnlyStorePrograms(text)
+}
+
+// startsOnlyStorePrograms knows the scripts that Nix makes around a program. Their last line starts a file in the store,
+// which cannot change.
+func startsOnlyStorePrograms(text string) bool {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	last := len(lines) - 1
+	for _, line := range lines[:last] {
+		if slices.Contains(strings.Fields(line), "exec") {
+			return false
+		}
+	}
+	found := false
+	for _, word := range strings.Fields(lines[last]) {
+		word = strings.Trim(word, `"'`)
+		switch {
+		case strings.HasPrefix(word, "/nix/store/"):
+			found = true
+		case slices.Contains([]string{"exec", "-a", "$0", "$@"}, word), strings.HasPrefix(word, "-") && !strings.ContainsAny(word, "/$"):
+		default:
+			return false
+		}
+	}
+	return found
 }
 
 func (p programFile) same(other programFile) bool {
