@@ -36,7 +36,7 @@ Agreed, not built: new code projects need a code host; notes, files and tickets 
 2. **DB notebooks:** done with PostgreSQL: new notebooks start there, and folder notebooks move by themselves.
 3. **Cross-project note links:** one shared row, never a copy; UI shows newly exposed users before confirmation; unlinking revokes access immediately.
 4. **Cross-Worker ticket continuation** from saved file-store work copies.
-5. **Remove folder notebooks from the code** once SQLite servers also support DB notebooks.
+5. **Remove folder notebooks from the code** once every notebook of our own server has moved. Notebooks then need PostgreSQL; a SQLite server keeps tickets and code projects.
 
 ## Rejected options
 

@@ -7,7 +7,7 @@ With SQLite or memory storage nothing moves.
 ## Before you update the server
 
 1. Back up each notebook's folder on the Worker, with `.git` and `sources/`, and [the database](../README.md#operate).
-2. [Update the Worker](worker-upgrade.md). Let only one computer have the folder.
+2. [Update the Worker](worker-upgrade.md). Keep the folder on one compute only.
 3. Keep or discard waiting results. Save or remove files that Git does not hold.
 
 ## See that it is done
@@ -34,7 +34,7 @@ It works as before until it moves. Factory tries again after a minute, then afte
 | --- | --- |
 | Somebody who writes, an upload, or work of an agent | Nothing. An open page where nobody writes does not hold it up |
 | Waiting results or changed files | Keep or discard the results. Save or remove the files |
-| The computer, or two computers with the same folder | Start the Worker, or take the folder away from one of them |
+| The compute is away, or more than one compute has the folder | Start the Worker, or take the folder away from the others |
 | The file store | [Set it up](../reference/server-storage.md#files) or repair it |
 | A folder that Factory cannot use, or a name that another project has | Follow the reason in the message |
 

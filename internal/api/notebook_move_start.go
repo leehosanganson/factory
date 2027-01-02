@@ -14,8 +14,8 @@ const (
 	moveTimeout  = 5 * time.Minute
 	moveMinPause = time.Minute
 	moveMaxPause = time.Hour
-	// moveDuplicatePause is longer than a restart of one of two computers with the same notebook, so that a copy does not
-	// move only because the other computer was away for a moment.
+	// moveDuplicatePause is longer than a restart of one of two Workers with the same notebook, so that a copy does not
+	// move only because the other compute was away for a moment.
 	moveDuplicatePause = 10 * time.Minute
 	moveDatabaseAway   = "Factory could not ask the database."
 	moveTaken          = "Another project already uses this name. Rename this folder."
@@ -25,7 +25,7 @@ const (
 type moveTry struct {
 	last, next time.Time
 	pause      time.Duration
-	// seen is the computer, its start and the state of the folder at the last look. A change there is worth an early try.
+	// seen is the compute, its start and the state of the folder at the last look. A change there is worth an early try.
 	seen   string
 	reason string
 	logged map[string]bool
@@ -64,7 +64,7 @@ func (h *Handler) nextMove() (project FolderProject, ok bool) {
 	f, n := h.folders, h.notebooks
 	f.mu.Lock()
 	now := f.now()
-	// A second computer with the same notebook gets time to report after this server started.
+	// A second compute with the same notebook gets time to report after this server started.
 	if !f.settling.IsZero() && now.Before(f.settling.Add(folderReportTTL)) {
 		f.mu.Unlock()
 		return project, false

@@ -177,7 +177,7 @@ func (h *Handler) transfer(ctx context.Context, name, title string) (status tran
 	}
 	list := copyTo.list
 	files := list.Fingerprint
-	// The commit alone names neither the files that are not committed nor the computer.
+	// The commit alone names neither the files that are not committed nor the compute.
 	list.Fingerprint += ":" + owner.worker
 	// Serialize new reports with the switch, not folder lookups or the Worker queue.
 	f.reports.Lock()

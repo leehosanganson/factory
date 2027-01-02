@@ -225,7 +225,7 @@ func TestMoveWaits(t *testing.T) {
 				b.check(err)
 			}
 		}, moveMinPause},
-		{"two computers", moveDuplicate, func(b *moveBench) func() {
+		{"two Workers", moveDuplicate, func(b *moveBench) func() {
 			b.handler.folders.sync(moveReport("worker-two", "boot-two"))
 			return func() { b.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two"}) }
 		}, moveDuplicatePause},
@@ -267,7 +267,7 @@ func TestMoveWorkerAway(t *testing.T) {
 	b.shows("database", "")
 }
 
-// A new server first hears from every computer: two can have the same notebook.
+// A new server first hears from every compute: two can have the same notebook.
 func TestMoveAfterStart(t *testing.T) {
 	b := newMoveBench(t)
 	b.handler.folders.settling = b.clock.Now().Add(folderSettle)
@@ -483,7 +483,7 @@ func TestMovedFolderLeftOut(t *testing.T) {
 	b.report(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one"})
 	b.report(moveReport("worker-two", "boot-two"))
 	if got := shown(b); got != "plan rename" {
-		t.Fatal("a notebook of another computer:", got)
+		t.Fatal("a notebook of another compute:", got)
 	}
 	// Nobody but an administrator learns why a notebook waits.
 	w := httptest.NewRecorder()

@@ -215,7 +215,7 @@ func TestPostgresNotebookTransfer(t *testing.T) {
 		t.Fatal(count)
 	}
 	// The folder stays, and what happens there never reaches the database again.
-	x.write("pages/a.md", "old computer")
+	x.write("pages/a.md", "old compute")
 	x.handler.folders.sync(moveReport("worker-one", "boot-after"))
 	x.run("database", "")
 	x.saved("pages/a.md", "outside")

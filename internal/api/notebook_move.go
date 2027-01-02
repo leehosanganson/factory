@@ -18,8 +18,8 @@ import (
 
 const (
 	moveSlow       = "Reading these notes took too long."
-	moveAway       = "The computer with these notes is not connected."
-	moveDuplicate  = "Two computers have a folder with this name. Disconnect one first."
+	moveAway       = "The compute with these notes is not connected."
+	moveDuplicate  = "More than one compute has a folder with this name. Disconnect the others first."
 	moveChanged    = "The notes changed during the move, so they stay in the folder for now."
 	moveIncomplete = "The check stopped before it could finish."
 	moveFailed     = "Factory cannot read these files."
