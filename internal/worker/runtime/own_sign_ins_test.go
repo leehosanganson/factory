@@ -482,6 +482,12 @@ func TestOwnSignInIsNotAnotherTokenInAFile(t *testing.T) {
 		if (sent.Refusal != "") != want {
 			t.Errorf("%s in a returned file: %+v", end, sent)
 		}
+		root, publisher, controller := resolvedTempDir(t), &remotePublisherFake{}, &agentGitController{delivery: true, secretCheck: true}
+		initE2ERepository(t, root)
+		runScriptAttempt(t, controller, 0, scriptAgent{script: "echo 'token " + start + end + "' > draft.txt"}, []string{"true"}, root, resolvedTempDir(t), publisher)
+		if (publisher.calls == 0) != want || (controller.finished.Evidence.Failure == restjobs.FailureSecret) != want {
+			t.Errorf("%s in a push: %d pushes, finished with %s", end, publisher.calls, controller.finishBody)
+		}
 	}
 }
 
