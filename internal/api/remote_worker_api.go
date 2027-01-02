@@ -530,6 +530,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if legacy {
 		selections = []restjobs.HarnessSelection{{}}
 	}
+	AddRunFacts(selections, r.Header)
 	// Use one cutoff at PostgreSQL timestamp precision for selection and expiry.
 	folders.ReplyCutoff = h.now().Add(-restjobs.ReplyQueueLimit).Truncate(time.Microsecond)
 	// A text-only Worker can offer several agents but answer mentions with only some of them.

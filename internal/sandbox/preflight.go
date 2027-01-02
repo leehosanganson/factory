@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -36,7 +37,9 @@ type PreflightOptions struct {
 // PreflightReport is what the preflight found. Use Runtime as
 // DockerConfig.Runtime.
 type PreflightReport struct {
-	WorkingNotes  bool
+	WorkingNotes bool
+	// AgentVersions maps an adapter to its exact version. It is empty unless the image is one that Factory published.
+	AgentVersions map[string]string
 	ServerVersion string
 	// Runtime is the runtime to request: "runsc", "runc", or "" for the
 	// daemon's default, DefaultRuntime.
@@ -70,6 +73,8 @@ func (e *PreflightError) Error() string {
 func (e *PreflightError) Unwrap() error { return e.Err }
 
 const (
+	// publishedImage must match REGISTRY and the sandbox image in .github/workflows/images.yml.
+	publishedImage   = "ghcr.io/leehosanganson/factory-sandbox-agent"
 	imagePullTimeout = 10 * time.Minute
 	// defaultAddressPools is how many bridge networks Docker's default pools
 	// hold: 172.17-31.0.0/16 and 192.168.0.0/16 split into /20s.
@@ -101,6 +106,10 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	}
 	label, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.working-notes"}}`, d.cfg.Image)
 	report.WorkingNotes = inspectErr == nil && strings.TrimSpace(string(label)) == "1"
+	origin, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={"label":{{json (index .Config.Labels "factory.agents")}},"digests":{{json .RepoDigests}}}`, d.cfg.Image)
+	if inspectErr == nil {
+		report.AgentVersions = agentVersions(origin)
+	}
 	if opts.CheckGateway != nil {
 		if err := opts.CheckGateway(ctx); err != nil {
 			return report, &PreflightError{Check: "gateway", Err: err}
@@ -122,6 +131,30 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 		report.Warnings = append(report.Warnings, fmt.Sprintf("%d bridge networks exist and the daemon's address pools hold about %d, so only about %d attempts can run at once; raise default-address-pools in daemon.json", report.BridgeNetworks, report.AddressPools, free))
 	}
 	return report, nil
+}
+
+var agentLabel = regexp.MustCompile(`^([a-z]{1,20})=(\d{1,6}\.\d{1,6}\.\d{1,6})$`)
+
+// agentVersions reads the versions that Factory gives its image as a label. An image built from it has the same label
+// and can have other agents, so only an image that came from Factory's own registry is believed.
+func agentVersions(data []byte) map[string]string {
+	// The label is JSON, so its text cannot pass for a digest.
+	var origin struct {
+		Label   string
+		Digests []string
+	}
+	if json.Unmarshal(data, &origin) != nil || !slices.ContainsFunc(origin.Digests, func(digest string) bool { return strings.HasPrefix(digest, publishedImage+"@") }) {
+		return nil
+	}
+	versions := map[string]string{}
+	for _, agent := range strings.Fields(origin.Label) {
+		match := agentLabel.FindStringSubmatch(agent)
+		if match == nil {
+			return nil
+		}
+		versions[match[1]] = match[2]
+	}
+	return versions
 }
 
 // dockerInfo is the part of `docker info` the preflight reads.

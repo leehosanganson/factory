@@ -1812,7 +1812,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	if evidence.Run != nil {
-		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: settings.Provider, Model: settings.Model, Usage: evidence.Run.Usage}
+		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: settings.Provider, Model: settings.Model, Usage: evidence.Run.Usage, RunFacts: settings.RunFacts}
 	}
 	// Preserve exact retry identity without saving the private block.
 	retry := evidence
@@ -2049,25 +2049,30 @@ func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a A
 	if storedPublication != encodedPublication {
 		return ErrInvalidTransition
 	}
-	if storedStatus != string(status) || storedEvidence != evidenceJSON && storedEvidence != withoutRunModel(evidenceJSON) {
+	if storedStatus != string(status) || storedEvidence != evidenceJSON && !slices.Contains(olderEvidence(evidenceJSON), storedEvidence) {
 		return ErrInvalidTransition
 	}
 	return nil
 }
 
-// withoutRunModel is the evidence as a server from before the model was
-// recorded stored it, so a result it accepted still matches its retry.
-func withoutRunModel(evidenceJSON string) string {
+// olderEvidence is the evidence as servers stored it from before they recorded the facts of a run, and from before they
+// recorded its model. A result that one of them accepted still matches its retry.
+func olderEvidence(evidenceJSON string) []string {
 	var evidence VerificationEvidence
 	if json.Unmarshal([]byte(evidenceJSON), &evidence) != nil || evidence.Run == nil {
-		return evidenceJSON
+		return nil
+	}
+	evidence.Run.RunFacts = RunFacts{}
+	withoutFacts, err := json.Marshal(evidence)
+	if err != nil {
+		return nil
 	}
 	evidence.Run.Model = ""
-	encoded, err := json.Marshal(evidence)
+	withoutModel, err := json.Marshal(evidence)
 	if err != nil {
-		return evidenceJSON
+		return nil
 	}
-	return string(encoded)
+	return []string{string(withoutFacts), string(withoutModel)}
 }
 
 func (s *PostgresStore) FinishAttempt(a AttemptHandle, status Status) error {
