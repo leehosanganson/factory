@@ -2917,7 +2917,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only PATCH and DELETE are supported on this path." },
-          "409": { "description": "Another compute has the name (name_taken), too much compute has a name or a pause (too_many), or this server has no settings file to save it in (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Another compute has the name (name_taken), the list of compute is full (too_many), or this server has no settings file to save it in (conflict).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "description": "The change could not be saved, or the runs cannot be read now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
