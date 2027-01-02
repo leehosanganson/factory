@@ -4,9 +4,10 @@
 FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
 WORKDIR /app
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
-# Corepack gets the pnpm that package.json names. The cache keeps downloaded packages between builds and out of the image.
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store --mount=type=tmpfs,target=/root/.cache \
-    corepack pnpm install --frozen-lockfile --store-dir /pnpm-store
+# Corepack gets the pnpm that package.json names, and a cache keeps it between builds. The store of packages is in the
+# image's own file system: pnpm then links the files, where a cache would make it write each one twice.
+RUN --mount=type=cache,id=corepack,target=/corepack \
+    COREPACK_HOME=/corepack corepack pnpm install --frozen-lockfile --store-dir /tmp/pnpm-store && rm -rf /tmp/pnpm-store
 COPY frontend/ ./
 RUN FACTORY_ASSET_OUT_DIR=/out node --run build
 
@@ -51,8 +52,10 @@ ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 # move that part: change it by hand, together with the worker.json files in workers/ (CI names each difference).
 FROM node:24-alpine3.25 AS agent-tools
 COPY agent-tools/package.json agent-tools/pnpm-lock.yaml agent-tools/pnpm-workspace.yaml /opt/factory/agent-tools/
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store --mount=type=tmpfs,target=/root/.cache \
-    cd /opt/factory/agent-tools && corepack pnpm install --frozen-lockfile --prod --store-dir /pnpm-store \
+RUN --mount=type=cache,id=corepack,target=/corepack \
+    cd /opt/factory/agent-tools \
+    && COREPACK_HOME=/corepack corepack pnpm install --frozen-lockfile --prod --store-dir /tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-* /root/.cache /root/.local \
     && for bin in pi claude codex opencode gemini; do \
         test -x "/opt/factory/agent-tools/node_modules/.bin/$bin" \
         && ln -s "/opt/factory/agent-tools/node_modules/.bin/$bin" "/usr/local/bin/$bin" || exit 1; \
