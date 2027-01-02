@@ -1342,15 +1342,16 @@ func (h *Handler) recordOfferedLocked(workerID string, choice *agentHarness, ada
 		choice.workerLeft = false
 		h.startCheckLocked(choice)
 	}
-	lost := missing && !c.programMissing
+	// A Worker that comes back with its failure can be the only one left to ask.
+	settle := missing && !c.programMissing || !missing && c.programMissing && c.status == "failed"
 	c.programMissing = missing
-	if lost {
+	if settle {
 		h.settleWithoutLocked(workerID, choice)
 	}
 	c.models, c.keyProviders, c.needsModel = r.Models, r.APIKeyProviders, r.NeedsModel
 }
 
-// settleWithoutLocked fails a choice when this Worker lost the program and every other one that can run it has failed. They
+// settleWithoutLocked fails a choice when this Worker cannot pass it and every one that can run it has failed. They
 // may report only the choice in use by now, so their stored results decide.
 func (h *Handler) settleWithoutLocked(workerID string, choice *agentHarness) {
 	if s := choice.settings.Status; s != "pending" && s != "passed" || choice.othersStand(workerID, false) {

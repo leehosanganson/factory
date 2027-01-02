@@ -288,6 +288,32 @@ func TestAgentProgramGoneSettlesANewChoice(t *testing.T) {
 	}
 }
 
+// Both programs went away before worker-a could say anything, and only the one that failed the new choice came back.
+func TestAgentProgramBackWithItsFailureSettlesANewChoice(t *testing.T) {
+	f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+	b := f.join("worker-b", "boot-b", map[string]string{"claude": "passed"})
+	b.models = map[string]string{"new": "model_unavailable"}
+	rounds(3, b)
+	f.operator(`{"action":"save","agent":"claude","revision":1,"provider":"fake","model":"new"}`)
+	f.operator(`{"action":"validate","agent":"claude","revision":2}`)
+	rounds(3, b)
+	b.reportMissing()
+	a.reportMissing()
+	agent := f.h.harness.agents["claude"]
+	if s := agent.settings; s.Model != "new" || s.Status != "pending" {
+		t.Fatalf("before: %+v", s)
+	}
+	b.report()
+	if s := agent.settings; s.Status != "failed" || s.FailureReason != "model_unavailable" {
+		t.Fatalf("only worker-b is left, and it failed: %+v", s)
+	}
+	b.models = nil
+	rounds(4, a, b)
+	if s := agent.settings; s.Status != "passed" {
+		t.Fatalf("both programs are back: %+v", s)
+	}
+}
+
 func TestMentionNeedsOneReadyReplyWorker(t *testing.T) {
 	for _, tc := range []struct {
 		name, passed, failed string
