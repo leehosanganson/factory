@@ -292,21 +292,21 @@ func (a handInAgent) Run(_ context.Context, task harness.Task) (harness.Reply, e
 	if told := strings.Contains(task.Prompt, "/tickets/export.md"); told != a.wants || (task.HandInDir != "") != a.wants {
 		a.t.Errorf("hand-in folder = %q, told = %t, want %t", task.HandInDir, told, a.wants)
 	}
-	if strings.Contains(task.Prompt, "/evidence/") {
-		a.t.Error("the agent was asked for proof that nobody sends")
+	if told := strings.Contains(task.Prompt, "/evidence/"); told != a.wants {
+		a.t.Errorf("asked for proof = %t, want %t", told, a.wants)
 	}
 	if !a.wants {
 		return harness.Reply{Text: "Pass."}, nil
 	}
-	for name, text := range map[string]string{"tickets/beds.md": "Dig the beds\n\nTwo beds.", "notes/soil.md": "Soil\n\nClay."} {
+	for name, text := range map[string]string{"tickets/beds.md": "Dig the beds\n\nTwo beds.", "notes/soil.md": "Soil\n\nClay.", "evidence/beds.png": "\x89PNG\r\n\x1a\n"} {
 		if err := os.WriteFile(filepath.Join(task.HandInDir, name), []byte(text), 0o600); err != nil {
 			return harness.Reply{}, err
 		}
 	}
-	return harness.Reply{Text: "done"}, nil
+	return harness.Reply{Text: "| Beds | ![Beds](evidence/beds.png) |"}, nil
 }
 
-// A ticket on notes in the database gives new notes and tickets, as one on a folder does. Planning a goal needs it.
+// A ticket on notes in the database gives new notes, tickets and proof, as one on a folder does. Planning a goal needs it.
 func TestPostgresWorkingNotesHandIn(t *testing.T) {
 	ctx := t.Context()
 	s := runtimePostgresStore(t)
@@ -349,5 +349,8 @@ func TestPostgresWorkingNotesHandIn(t *testing.T) {
 	}
 	if _, text, err := s.ReadNote(ctx, "widget", "pages/Soil.md"); err != nil || !strings.Contains(text, "Clay.") {
 		t.Errorf("new note = %q, %v", text, err)
+	}
+	if proof, err := s.Proofs(ctx, now.ID); err != nil || len(proof[now.ID]) != 1 || proof[now.ID][0].Name != "beds.png" {
+		t.Errorf("proof = %+v, %v", proof, err)
 	}
 }

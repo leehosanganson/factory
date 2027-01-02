@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	var reply harness.Reply
 	var agentErr error
 	var left *restjobs.HandIn
+	var proof []restjobs.ProofFile
 	readOnly := job.Request.Reply || claim.Review != nil
 
 	limit := min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)
@@ -111,10 +113,6 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		if claim.Review == nil {
 			handIn = prepareHandIn(claim, state, sandboxed)
 		}
-		if handIn != nil {
-			// A run on notes sends no proof files.
-			handIn.noProof = true
-		}
 		prompt := briefPrompt(claim) + handIn.prompt(!readOnly) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
 		if claim.Review != nil {
 			prompt += checkReportLimit(limit)
@@ -126,6 +124,10 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		handIn.uploadFiles(ctx, client, claim)
 		reply.Text = handIn.withUploadWarning(reply.Text)
 		if agentErr == nil {
+			if !readOnly {
+				var noPullRequest string
+				proof = readProof(ctx, handIn, &noPullRequest, &reply.Text, redact)
+			}
 			left = handIn.read(redact)
 		}
 		return agentErr
@@ -162,5 +164,11 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		reply, err = threadReply(reply)
 	}
 	evidence.Reply, evidence.ReplyTruncated = sandbox.ProofText(reply.Text, false), reply.Truncated
-	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, left)
+	finishErr := finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, left)
+	if finishErr == nil && parent.Err() == nil && err == nil && len(proof) > 0 {
+		if warning := client.sendProof(parent, claim, proof); warning != "" {
+			log.Printf("job %s: %s", job.ID, warning)
+		}
+	}
+	return finishErr
 }
