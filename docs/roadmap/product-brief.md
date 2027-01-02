@@ -1,48 +1,71 @@
 # Product brief: what makes Factory special
 
-Status: partly built (database notebooks, Worker project-memory copy, unified asset types, and personal productivity are still in progress). Last checked: 2 January 2027.
+Status: partly built. Last checked: 2 January 2027.
 
-Product direction only; shipped behavior is in the [documentation index](../README.md). Features that do not strengthen the promise below wait.
+Product direction, not shipped behavior: see the [documentation index](../README.md) for what works and the [roadmap](roadmap.md) for the order of work. An idea that does not strengthen the promise below waits. "The owner" marks the owner's decisions; "the agents" marks choices made by agents, which the owner may still change.
 
 ## The promise
 
-Motto (owner's exact words, sole tagline, used sparingly): **"Where great things start"**.
+Motto: **"Where great things start"**. The owner calls it "the core message of factory" and chose this wording on 2026-12-28. Use them exactly, as the only tagline, in few places. The agents read it as being about what people begin here, not about AI.
 
 > Factory is the home of your projects. Notes, tickets, schedules and links to code live in one place, always live, and people and AI agents work on them as one team, on your own servers.
 
-- **Replaces Obsidian for the owner.** Notes must be fast, Markdown-native, and owned as plain files.
-- **Does not replace the code host.** GitHub, GitLab, and Bitbucket hold code and line-by-line review; Factory links to them.
-- **Target audience.** Self-hosting hobbyists (Docker Compose, Kubernetes, NixOS, bare metal) come first, followed by average non-developer users who join a self-hosted server by invite link (easy start, comparable to Discord). No managed service in the first release; see [hosting and LLM model](hosting-and-llm-model.md).
-- **Hero moment.** Every screen serves one loop in a user's first session on desktop or phone: **"I assigned it, I watched it work, I approved it."**
+The owner's words on 2026-12-24: "I want one place to manage all of my projects", "an opinionated Obsidian with strong Linear", and "a layer to move both product and development together in one place for multiple users".
+
+- **Replaces Obsidian for the owner.** The notes must be good enough for that.
+- **Does not replace the code host.** GitHub, GitLab and Bitbucket hold the code and the review of its lines. Factory links to them.
+- **Hero moment.** Every screen serves **"I assigned it, I watched it work, I approved it."** A new user reaches it in the first session, on desktop or phone.
+
+## Who it is for
+
+The owner named two groups on 2026-12-21: self-hosting hobbyists (Docker Compose, Kubernetes, bare metal) and average users. Starting must be as easy as on Discord. Self-hosting comes first. The first release has no managed service, and there may never be one; see [hosting and LLM model](hosting-and-llm-model.md).
+
+The agents read this as follows: average users join someone's self-hosted server. The host installs Factory without a long setup. An invited friend opens a link, chooses a name and works with the team.
+
+## What Factory combines
+
+Assigning work to an agent on a board is not special by itself. This combination is the aim:
+
+1. **Notes, projects and building in one place,** in one flow: assign, watch, approve.
+2. **Shared work.** People edit a page together and keep or drop what agents propose.
+3. **Your own servers,** with the [isolation mode](../features/rest-worker.md) you choose.
+4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi run behind the same board.
+5. **Nothing changes without a person saying yes.** Every agent result comes back for approval, with how it was checked.
+
+[Competitive review](../competitive-review.md#rivals) says what each rival lacks.
 
 ## Product model
 
-- **Projects own all assets.** Notes, tickets, schedules, goals, files, and code links live inside a project, not in a separate notebooks area.
-- **Fixed asset types, no user-created folders.** Opinionated flat structure; users find assets by type, links, and search. Proposed types: `note`, `decision`, `research`, `ticket`, `schedule`, `file`, `code`, `app` (how goals fit is open). Written pages store their type inside the Markdown file.
-- **Canvas and list views.** A project opens in the user's preferred or last-used view: lists or a linked-asset canvas.
-- **Notes are team memory.** People write them, agents read and add to them (including on code tickets). Security rule: an agent must never expose a private note to people who cannot open it.
-- **Everything is live, with no side channels.** Concurrent editing in notes and live comments on tickets; no channels or message threads outside the note or ticket they belong to.
-- **Agents are teammates, bring your own.** Assign, tag, and mention agents like people; [Workers](../features/rest-worker.md) run your own agents (Claude Code, Codex, OpenCode, Gemini CLI, Pi) on your servers with your chosen isolation mode. Local tools stay on the Worker, not in tickets.
-- **Product-level results, human approval.** Finished tickets summarize what changed, report check results, and link to the pull request, app, or download. Every agent change requires human approval (Keep/Drop per note change; Approve/Send back per ticket result).
+- **A project is the home of its assets.** Notes, tickets, schedules, goals, files and code belong to a project. There is no separate notebooks area.
+- **Fixed types, no folders to make** (owner, 2026-12-24). People find an asset by type, links and search. The agents proposed note, decision, research, ticket, schedule, file, code and app; the owner called them "good for now". How goals fit is open. A written page keeps its type in its own Markdown file (the agents' choice).
+- **Canvas or lists.** The owner asked for a canvas that shows how assets are linked. A project opens in the view the person last used or prefers (owner, 2026-12-24).
+- **Notes are the team's memory.** People write them. Agents add to them and can use them in every ticket of the project, also about code. Safety rule, chosen by the agents: never carry a private note to people who may not open it.
+- **Everything is live, without side channels.** People see each other type in a note, and comments on a ticket should appear as they are written. The owner calls having no channels "a pattern we differentiate from others". What is said stays on its note or ticket.
+- **Agents are teammates.** Each has a name, a face and a status. People assign, tag and mention an agent as they do a person, and send its work back. Admins set its responsibility, instructions and project access.
+- **Bring your own agent.** The [Worker](../features/rest-worker.md) connects the programs you run. The program and its local tools belong on the Worker, not in a ticket.
+- **Results at the level of the product** (owner, 2026-12-24). A finished ticket says what changed and whether the checks passed, and links to the app, the download or the pull request.
+- **A person approves.** Approve and Send back are on every result; in a note, Keep and Drop work on each change.
 
 ## Design principles
 
-- **Opinionated and calm.** One obvious way per task, sensible defaults, few settings, keyboard-first, light/dark themes, and phone layouts designed for approving and assigning; see [style direction](../ux/taste.md).
-- **Document, not form.** Always-editable Markdown pages with syntax hidden outside the cursor; no view/edit toggle.
-- **No chatbot and no "ask the agent" action.** Owner's rule: no chat window, assistant panel, question box, or "Ask the agent" button. Users work with agents by assigning a ticket, selecting text to change, or commenting on a ticket; agents request decisions via **Needs your answer** and reply in ticket discussions when mentioned. Avoid chatbot terms such as "summon" or "Ask Factory".
-- **Show, do not explain.** Carry meaning with icons, faces, thumbnails, layout, and motion rather than explanatory prose.
-- **Calm, visible trust.** Show live progress and arriving suggestions without fake typing animations. Surface directly in the UI that work ran on the user's servers and passed checks.
-- **One primary next action per screen.** Hide secondary controls behind Filter, Display, or More.
+- **Opinionated.** One obvious way for each thing, sensible defaults, few settings. The look follows Linear: calm, compact, keyboard-first, one blue accent. See the [style direction](../ux/taste.md).
+- **The page is a document, not a form.** Always ready to type, with Markdown marks hidden except at the cursor.
+- **No chatbot, and nothing to "ask"** (owner, 2026-12-23: "an anti pattern to how ai gets integrated to the app"). No chat window, assistant panel, question box or "Ask the agent" button. People assign a ticket, select text and say what should change, or comment on a ticket. An agent that needs a decision shows **Needs your answer**, and an agent named in a comment replies there. Avoid words such as "summon" or "Ask Factory".
+- **Show, do not explain** (owner, 2026-12-23, about "a giant wall of text"). Icons, faces, pictures, position and movement carry the meaning.
+- **Show the work, calmly.** Show real progress and suggestions when they arrive. Never simulate typing.
+- **Make trust visible.** The product itself shows that work ran on your servers, and which checks passed, failed or did not run.
+- **One obvious next action per screen.** Other options sit behind Filter, Display or More. Light and dark themes and phone layouts are designed; the phone is a place to approve and assign, not a small desktop.
 
-## Explicit non-goals
+## What Factory will not do
 
-- Copying a rival's screen (such as a GitHub PR diff clone) or adding a feature solely because a rival has it.
-- Line-by-line or file-by-file code review inside Factory.
-- Channels, side threads, or any conversation detached from a note or ticket.
-- Any chat interface or "ask the agent" workflow.
-- Non-essential customization settings (such as accent-color pickers).
-- Treating mobile as a shrunk desktop instead of an assign-and-approve surface.
+- Copy a rival's screen, or add a feature only because a rival has it. The owner said the code review screen "feels like it's a GitHub PR review clone".
+- Show code changes file by file or line by line.
+- Have channels, message threads or any conversation that is not on a note or ticket.
+- Have a chat with an agent, or a feature whose main step is asking an agent a question.
+- Add settings that do not help the hero moment, such as an accent color picker.
 
 ## Evaluation
 
-See [competitive review](../competitive-review.md#how-the-council-works-today) for rival comparisons and review-round criteria. Evaluate changes by whether they help people find context, follow work, reach the hero moment, and close other tools.
+The [review council](../competitive-review.md#how-the-council-works-today) tests this brief. One home, team memory, agents as teammates, live work and getting started weigh most. If reviewers cannot name what makes Factory different, the product has not made it visible yet.
+
+Judge each change by whether it helps people find context, follow work and make a decision.

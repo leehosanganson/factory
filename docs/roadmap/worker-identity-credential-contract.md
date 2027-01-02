@@ -14,12 +14,12 @@ A **boot ID** is an incarnation label, never an authenticator or hardware attest
 
 | Control | Contract |
 | --- | --- |
-| Principal & role | Unique operator-managed `worker`-role principal per revocable slot (distinct from human submitters; display name is metadata). Submitter/operator tokens cannot claim jobs; Worker credentials cannot call operator/submitter routes, list arbitrary jobs, change config, or publish. |
+| Principal & role | Unique operator-managed `worker`-role principal per revocable slot (distinct from human submitters; display name is metadata). Submitter/operator tokens cannot claim jobs; Worker credentials cannot call operator/submitter routes, list arbitrary jobs, change config, or publish. They give no database or provider access and cannot choose a job generation or token. |
 | Least data & privacy | Return only assigned work with minimum fields (never global queues or other jobs). Deny auth before returning payload/status/history/artifacts. Return generic auth errors only (zero enumeration). |
 | Issuance & custody | Distinct client cert/key per principal from an operator CA with bounded lifetime and audit trail (no self-enrollment, no arbitrary CAs). Store keys in supervisor-only secret storage; never intentionally pass keys, TLS sockets, FDs, or capabilities into checkouts, images, payloads, args, harness env, logs, or shared mounts. |
 | Rotation | Overlap-based (provision + verify replacement cert for same principal, then revoke old). Reject unknown/expired certs; atomic config reload or fail readiness preserving last known-good verifier. Never fall back to shared key, caller-asserted ID, or anonymous access. |
 | Revocation & outage | Immediately blocks new sessions/claims and fails active sessions on the next authenticated request (including renewals/mutations), not at lease expiry. Marks active attempts `suspect` without rewriting history; blocks replacement/writes until [stop proof](worker-recovery-cancellation-contract.md) and [side-effect disposition](attempt-workspace-provider-write-contract.md). On compromise, isolate host and rotate secrets (revocation != process death). Fail closed on DB/control-plane outage. |
-| Audit & redaction | Record authenticated principal and boot ID in immutable attempt history; never persist private keys, session capabilities, or fencing tokens in history, logs, or user output. |
+| Audit & redaction | Record issuance, successful and failed authentication, rotation, revocation, mapping changes, session registration and retirement, and recovery decisions, by identifier only. Keep principal and boot ID in immutable attempt history. Never persist authorization headers, private keys, session capabilities, or fencing tokens in history, logs, or user output. |
 
 ## Proposed session and attempt sequence
 

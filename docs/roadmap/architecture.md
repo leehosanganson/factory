@@ -1,8 +1,8 @@
 # Target architecture: stateless server and Workers
 
-Status: partly built (Worker catalog/contract, Docker/host sandboxes, and file-store downloads exist; DB notes creation/migration, DB accounts/settings, cross-Worker continuation, universal sandboxes, and built-in offsite backup remain). Last checked: 2 January 2027.
+Status: partly built (Worker catalog/contract, Docker/host sandboxes, and file-store downloads exist; DB notes creation/migration, DB accounts/settings, cross-Worker continuation, universal sandboxes, the Worker choices of #1265, and built-in offsite backup remain). Last checked: 2 January 2027.
 
-Goal: delete and recreate the Controller or any Worker at any time, losing at most the currently running attempt. See [storage design](storage-design.md) for data persistence details.
+Goal, not today's behavior: delete and recreate the Controller or any Worker at any time, losing at most the currently running attempt. See [storage design](storage-design.md) for data persistence details.
 
 ![People and their own AI tools use the Factory server. Workers ask the server for work and ask AI services for a model. The server and Workers keep nothing. The database, the file storage and the code host keep everything, and a backup of the database and files is made every night in another place.](architecture/architecture.svg)
 
@@ -33,7 +33,9 @@ Dashed components are stateless; blue components hold durable state; numbers lin
 | Notes today | Worker folder (DB notes incomplete) | Worker folder (DB notes incomplete) | Worker PVC (DB notes incomplete) |
 | Unfinished work today | Worker disk (work copy uploaded, not resumable elsewhere) | Same | Worker PVC/host disk |
 | Backup today | Manual offline (script in checkout stack) | Manual offline | Manual offline |
-| Host-loss resilient | Only with offsite backup | Only with offsite backup | Yes if DB and S3 are off-node (backup still required) |
+| Survives losing the host, after the move | Only with offsite backup | Only with offsite backup | Yes if DB and S3 are off-node (backup still required) |
+
+Until the move is finished, every setup also depends on the local disks and volumes named in the "today" rows.
 
 Workers run on any topology (offline Workers simply pause work) via [supported Workers](../../workers/README.md) (`Standard` Docker, `Kubernetes`, `Linux` Nix/systemd, `Mac` Nix/launchd) or custom Workers implementing the [Worker contract](../../workers/CONTRACT.md). A single-host deployment can replace binaries/containers freely, not its local storage.
 
@@ -48,4 +50,5 @@ Workers run on any topology (offline Workers simply pause work) via [supported W
 | [#1276](https://github.com/leehosanganson/factory/issues/1276) | Enforce a per-run sandbox across every deployment setup |
 | [#1275](https://github.com/leehosanganson/factory/issues/1275) | Converge on one standalone HTTP Worker with no direct database access |
 | [#1274](https://github.com/leehosanganson/factory/issues/1274) | Add scheduled offsite backup for operators without an external backup pipeline |
-| [#982](https://github.com/leehosanganson/factory/issues/982) / [#1263](https://github.com/leehosanganson/factory/issues/1263) | Standalone Docker Worker on another host; one-command setup |
+
+Beside these, in any order: [#1265](https://github.com/leehosanganson/factory/issues/1265) describes the Workers to choose from, [#982](https://github.com/leehosanganson/factory/issues/982) adds a second computer with Docker, and [#1263](https://github.com/leehosanganson/factory/issues/1263) makes setup one command.

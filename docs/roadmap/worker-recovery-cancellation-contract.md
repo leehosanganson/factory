@@ -21,12 +21,28 @@ Keep `Job`, append-only `Attempt`, and `ExternalOperation` separate; a transitio
 | --- | --- | --- | --- | --- |
 | **Job** | `queued`, `running`, `cancel_requested`, `needs_operator`, terminal (`succeeded`, `failed`, `canceled`) | Control-plane transaction + durable attempt/op evidence. Signals or ambiguous commits are not authority. | `queued -> canceled` only if cancel wins pre-claim; else `cancel_requested`. Terminal requires stop proof + disposition; uncertainty -> `suspect`/`needs_operator`. | Audited classification only; never proves stop, provider non-application, or safe reassignment. |
 | **Attempt** (append-only) | `claimed`, `active`, `cancel_requested`, `stopping`, `stopped` or `suspect` | Generation-fenced control-plane record + trusted supervisor exact-attempt stop proof. | `claimed -> active -> stopping -> stopped` only on verified stop proof; else `suspect`. Never reassign on lease/heartbeat loss or absent inventory. | Appends investigation outcome; cannot assert stop or clear `suspect` without evidence. |
-| **ExternalOperation** | `not_started`, `in_flight_or_unknown`, `confirmed`, `conclusively_not_applied`, `operator_blocked` | Durable publisher record + provider-specific evidence. Timeout/disconnect = `in_flight_or_unknown`. | `confirmed` or `conclusively_not_applied` only when provider evidence proves outcome and quiescence; else remain blocked with no retry/unlock. | Audit record (actor, reason, time, evidence refs); cannot turn uncertainty into proof or unlock active writes. |
+| **ExternalOperation** | `not_started`, `in_flight_or_unknown`, `confirmed`, `conclusively_not_applied`, `operator_blocked` | Durable publisher record + provider-specific evidence. `not_started` only when the trusted publisher can prove it never sent the request. Timeout, disconnect or lost acknowledgement = `in_flight_or_unknown`. | `confirmed` or `conclusively_not_applied` only when provider evidence proves outcome and quiescence; else remain blocked with no retry/unlock. | Audit record (actor, reason, time, evidence refs); cannot turn uncertainty into proof or unlock active writes. |
 
 ## Cancellation, drain, and stop-proof rules
 
-- **Cancellation (idempotent per active generation; terminal jobs immutable):** (1) Controller persists cancel atomically against claim; (2) supervisor receives generation-bound cancel, halts new stages, requests cooperative stop, and terminates tracked processes within grace period; (3) Worker renews lease only while stopping and starts zero new writes (cancel ack != stop proof); (4) Controller records append-only history, stop proof, and terminal state (unresolved provider writes stay blocked even after process stop); (5) deadline expiry, unavailable supervisor, unproven stop, or ambiguous commit -> `suspect`/`needs_operator`, block cleanup/reassignment/writes.
-- **Drain & shutdown:** (1) atomically enter `draining`, stop claiming, set readiness false; (2) keep renewing leases during bounded finish/cancel (never drop control channel assuming it stops work); (3) at drain deadline, request supervisor termination and collect stop proof (deadline != stop proof); (4) retire session only when zero tracked attempts remain active, else mark remaining `suspect` and retain workspaces (if Controller is down, keep supervising without restarting/publishing); (5) on restart, reconcile supervisor inventory and quarantine tracked orphans before claiming. Hosts unable to maintain this invariant are unsupported for independent workers.
+Cancellation is idempotent for the active generation; terminal jobs never change.
+
+1. The Controller persists the cancellation atomically against the claim.
+2. The supervisor receives it bound to the generation, starts no new stage, asks for a cooperative stop, and ends the tracked processes within the grace period.
+3. The Worker renews its lease only while it can still stop the work and report reliably. It starts no new write. A cancel acknowledgement is not stop proof.
+4. The Controller records history, stop proof and the final state. An unresolved provider write stays blocked even after the process stopped.
+5. Passed deadline, unavailable supervisor, unproven stop or ambiguous commit: `suspect`/`needs_operator`, and block cleanup, reassignment and writes.
+
+Drain and shutdown:
+
+1. Enter `draining` atomically, stop claiming, and set readiness false.
+2. Keep renewing leases during the bounded finish or cancel. Never drop the control channel and assume that this stops work.
+3. At the deadline, ask the supervisor to terminate and collect stop proof. The deadline itself is not stop proof.
+4. Retire the session only when no tracked attempt is active. Otherwise mark the rest `suspect` and keep their workspaces. If the Controller is down, keep supervising without restarting or publishing.
+5. On restart, reconcile the supervisor's inventory and quarantine tracked orphans before claiming.
+
+A host that cannot keep these rules is not supported for independent Workers.
+
 - **Valid stop proof:** generated by a trusted supervisor outside the workload for exact `(job, generation, runtime scope)`, proving pre-launch scope identity, zero remaining tracked/descendant processes, distinction from container/PID reuse, and authenticated timestamped result.
 - **Insufficient signals (never stop proof):** lease timeout, heartbeat loss, DB row update, `SIGTERM`/`SIGKILL` sent, group-leader exit, HTTP cancel response, unverified runtime stop command, missing post-reboot runtime record, host reboot, or operator belief.
 
@@ -46,6 +62,17 @@ Keep `Job`, append-only `Attempt`, and `ExternalOperation` separate; a transitio
 
 ## Required deterministic fault tests and gates
 
-With independent Controller and worker/supervisor processes, real test DB, barriers, controllable supervisor, and delay-injecting fake provider: (1) claim vs queued-cancel race; (2) cancel in every stage waits for stop proof; (3) cancel during unacknowledged provider write with absent lookup stays uncertain; (4) drain with cooperative/non-cooperative work fences late results; (5) partitioned live Worker A vs B (PID/runtime reuse + descendants); (6) crash/restart at every persistence barrier preserves append-only history; (7) mid-attempt credential revocation blocks mutations without implying stop; (8) DB partition, lost ack, stale authority, restored snapshot, unavailable supervisor, and operator-disposition audit limits; (9) cleanup blocked while active/suspect; (10) log/audit redaction (no transcripts, secrets, raw responses, host paths, or fencing tokens).
+Use independent Controller and worker/supervisor processes, a real test DB, barriers, a controllable supervisor, and a fake provider that can delay.
+
+1. Claim races with a cancel of a queued job.
+2. Cancel in every stage waits for stop proof.
+3. Cancel during an unacknowledged provider write with an absent lookup stays uncertain.
+4. Drain with cooperative and non-cooperative work fences late results.
+5. Partitioned live Worker A against B, with PID/runtime reuse and descendants.
+6. Crash and restart at every persistence barrier keeps append-only history.
+7. Credential revocation during an attempt blocks mutations without implying a stop.
+8. DB partition, lost acknowledgement, stale authority, restored snapshot and unavailable supervisor; operator disposition stays within its audit limits.
+9. Cleanup is blocked while an attempt is active or suspect.
+10. Logs and audit hold no transcripts, secrets, raw responses, host paths or fencing tokens.
 
 Gates: integrate with [Worker identity](worker-identity-credential-contract.md), [attempt/provider-write](attempt-workspace-provider-write-contract.md), and production validation beyond [PostgreSQL ownership](postgresql-ownership-deployment-contract.md).

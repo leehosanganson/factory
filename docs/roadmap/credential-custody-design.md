@@ -17,7 +17,7 @@ Persist only: Factory principal ID (record ID + AAD), verified GitHub numeric us
 
 | Control | Requirement |
 | --- | --- |
-| Master key | Operator-provisioned 32-byte AES-256 key via secret mount/manager (never JSON config, CLI flags, process args, or fallback key beside data). Open with regular-file, non-symlink, owner/mode, exact-32-byte, and `O_NONBLOCK` checks; fail closed if missing/unsafe. |
+| Master key | Operator-provisioned **random** 32-byte AES-256 key (never JSON config, CLI flags, process args, or a fallback key beside data). A secret mount or manager is preferred; the delivery interface is open. Open a key file with regular-file, non-symlink, owner/mode, exact-32-byte, and `O_NONBLOCK` checks; fail closed if missing/unsafe. |
 | Encryption | Stdlib `crypto/aes` + `crypto/cipher` AES-GCM with fresh `crypto/rand` nonce per write. AAD binds envelope version, record type, and principal ID against cross-principal transplant. Reject bad versions, unknown key IDs, bad nonces, tag failures, or bad schema with zero partial decode; write atomically under single-host lock. Minimize plaintext lifetime; do not claim Go memory zeroization. |
 | Key rotation | One active key ID + bounded prior decrypt-only keys. Add new active key -> idempotently decrypt/re-encrypt all grants atomically -> verify all readable under new key -> remove old key. Recovery checks use active and prior keys; unreadable != absent. |
 | Key loss / corruption | Fail closed with no plaintext fallback or auto-delete; log sanitized principal/record ID only. Lost final decryption key requires fresh OAuth reauthorization. |
@@ -34,7 +34,7 @@ Applies to GitHub's [GitHub App user access token web flow](https://docs.github.
 
 V1 rejects callback linking if an active grant exists (conflict; no auto-replace, no public API unlink route). Operator revoke marks unavailable, pauses/reconciles active work, then removes ciphertext.
 
-**Refresh & revocation:** respect returned expiries (never hard-code); serialize refresh per principal because [GitHub refresh tokens rotate](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) and immediately invalidate old tokens. Persist rotated tokens atomically before use; lost response marks unavailable unless safely reconciled (no blind retry). Revalidate GitHub user ID on refresh (mismatch = security failure: mark unusable, keep old record for diagnosis). Expired, revoked, reduced-permission, or unknown status blocks admission and pauses work—**never fall back to the App's installation credential**.
+**Refresh & revocation:** respect returned expiries (never hard-code) and refresh before use within a bounded clock skew; serialize refresh per principal because [GitHub refresh tokens rotate](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) and immediately invalidate old tokens. Persist rotated tokens atomically before use; lost response marks unavailable unless safely reconciled (no blind retry). Verify the returned GitHub user ID **before** replacing the grant. A mismatch is a security failure: disable the grant, keep the old record for diagnosis, and require fresh authorization. Expired, revoked, reduced-permission, or unknown status blocks admission and pauses work—**never fall back to the App's installation credential**.
 
 ## Open implementation gates
 

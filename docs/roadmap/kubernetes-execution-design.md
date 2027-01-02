@@ -38,12 +38,12 @@ Flow: (1) PostgreSQL Worker claims job -> (2) resolves digest-pinned images, che
 ## Exec framing, artifact validation, and gateway
 
 - **Fixed-helper invariant:** `pods/exec` runs a fixed pinned helper. **RBAC does not restrict exec argv**—security relies on Worker code review, pinned digests, and narrow Worker identity.
-- **Framing & artifacts:** versioned, length-delimited multiplexed frames with job/attempt/phase correlation IDs, pre-allocation size caps, compression ratio caps, cryptographic digests, and timeouts; disconnects or malformed frames fail closed (no partial completion). Reject absolute paths, `..`, NULs, case/duplicate collisions, reserved paths, symlinks/hardlinks, special files, unsafe permissions, and count/size/nesting caps; never follow links; verify file + manifest digests into private staging, fsync, and atomically rename.
-- **Gateway limits:** strict schema, max encoded/decoded bytes, max turns/calls, deadlines, concurrency caps, job+generation auth binding, and log redaction of secrets/prompts.
+- **Framing & artifacts:** versioned, length-delimited multiplexed frames with job/attempt/phase correlation IDs, pre-allocation size caps, compression ratio caps, cryptographic digests, and timeouts; disconnects or malformed frames fail closed (no partial completion). Reject absolute paths, `..`, NULs, case/duplicate collisions, reserved paths, symlinks/hardlinks, special files, and unsafe permissions. Enforce file-count, size and nesting limits. Never follow links; verify file + manifest digests into private staging, fsync, and atomically rename.
+- **Gateway limits:** strict schema, max encoded/decoded bytes, max turns/calls, deadlines, concurrency caps, and log redaction of secrets/prompts. Every request is checked for job, generation and expiry; stale generations are rejected. Key rotation, TLS and replay protection are open and must be settled before deployment.
 
 ## Lifecycle and approved conservative stale-worker policy
 
-Store state (`queued`, `running`, `succeeded`, `failed`, `canceled`, recovery-needed) is authoritative over Pod status. **Owner-approved policy:** Kubernetes API mechanics + PostgreSQL leases do **not** prove zero stale external writes. Do **not** reassign or auto-replay while a prior attempt or external write may remain active; persist unresolved state; accept that ephemeral artifacts may be lost and a delayed provider write may still land (even after an independent no-match lookup); require independent operator investigation. If zero stale provider writes later becomes mandatory, block rollout until provider-side conditional fencing is proven.
+Store state (`queued`, `running`, `succeeded`, `failed`, `canceled`) is authoritative over Pod status. An uncertain job stays `running` and needs operator investigation: a lost Pod or an ambiguous write proves neither failure nor cancellation, and permits no retry. **Owner-approved policy:** Kubernetes API mechanics + PostgreSQL leases do **not** prove zero stale external writes. Do **not** reassign or auto-replay while a prior attempt or external write may remain active; persist unresolved state; accept that ephemeral artifacts may be lost and a delayed provider write may still land (even after an independent no-match lookup); require independent operator investigation. If zero stale provider writes later becomes mandatory, block rollout until provider-side conditional fencing is proven.
 
 - **Create retry:** deterministic Pod name `(job_id, generation, phase)`; GET first and adopt only on exact match of namespace, UID/owner, job, generation, phase, and immutable security/image fields (mismatch blocks).
 - **Exact-object delete:** delete with observed UID + `resourceVersion` preconditions (`409` re-observes; prevents deleting a newer object, does not fence old worker auth).
@@ -52,5 +52,20 @@ Store state (`queued`, `running`, `succeeded`, `failed`, `canceled`, recovery-ne
 ## Deployment, tests, and open gates
 
 - **Kustomize, RBAC & audit:** opt-in base + overlays; external secrets only (never Kustomize literals or job Pod specs); separate Controller, Worker, and zero-privilege Job SAs; namespace quotas; digest-pinned rollouts; generation-aware orphan cleanup (never rely on Pod TTL). Emit bounded structured audit events/labels; never log or expose prompts, repo content, model bodies, host paths, exec argv, raw Pod logs, tokens, or DSNs.
-- **Required tests:** (1) mode selection/fail-closed, (2) cluster admission, (3) RBAC & default-deny NetworkPolicy, (4) Pi gateway schemas/bounds/auth/redaction, (5) adversarial artifact framing/staging, (6) lifecycle/cancel/deadline/eviction, (7) stale-worker delayed-create, 409-precondition-delete, and fake-provider delayed-write fault injection (including delayed write after no-match lookup), (8) log redaction, and (9) **mandatory live disposable-cluster gate** recording K8s/RuntimeClass/CNI versions, admission, RBAC, quotas, and fault results on an isolated non-production cluster with disposable repos/credentials.
 - **Non-goals & unresolved gates:** no generic K8s executor, fleet manager, checkpointing, auto-replay, caller log API, in-Pod publishing, or shared artifact recovery. Must approve before coding: supported K8s/RuntimeClass/CNI versions, admission engine, image provenance/rollback, helper framing/archive format, Pi gateway protocol/identity/TLS/budgets, RBAC verbs, quotas/deadlines/grace periods, audit sink, and live-cluster procedure.
+
+### Required tests
+
+1. Mode selection fails closed.
+2. Cluster admission policy.
+3. RBAC and default-deny NetworkPolicy.
+4. Pi gateway: schemas, limits, authentication, replay and redaction.
+5. Adversarial artifact framing and staging.
+6. Lifecycle, cancellation, deadline and eviction.
+7. Stale Worker: delayed create, delete refused with `409`, and a delayed write to a fake provider, also one that lands after a no-match lookup.
+8. Log redaction.
+9. The live-cluster gate below.
+
+### Live-cluster gate
+
+The first deployment needs explicit approval, an isolated non-production cluster, and disposable repositories and credentials. Record the Kubernetes, RuntimeClass and CNI versions, admission, RBAC, quotas and fault results. A failed or unknown result for isolation, admission, network, credentials or exact-object deletion blocks rollout. The owner deferred recovery artifacts kept by Factory. Passing does not prove production readiness.

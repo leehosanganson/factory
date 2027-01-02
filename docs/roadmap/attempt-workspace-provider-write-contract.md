@@ -26,10 +26,11 @@ Treat all Worker artifacts and metadata as hostile even after exit 0. The truste
 - Reject absolute paths, `..`, normalized traversal, duplicate/case-colliding names, symlinks, hardlinks, devices/FIFOs/sockets, unexpected ownership/mode/setuid bits, path races, and writes outside fresh staging.
 - Copy via FD-relative/no-follow operations without trusting archive paths or Worker ownership; verify only allowed paths changed and reject `.git` metadata, secrets/config, or unapproved binaries.
 - Reconstruct the final diff/commit in a trusted context and hand only that immutable result to the publisher. Validation failures leave the job failed/unresolved with bounded evidence; never auto-sanitize and publish.
+- Bind integration to the current generation. Commit it in one transaction with durable artifact references, or make it safely repeatable before any provider operation.
 
 ## Trusted serialized publisher boundary
 
-Workers receive zero provider tokens, Git push credentials, or direct provider-write access. One serialization authority owns each external identity—at minimum `(provider, repository, job_id/branch)` and conflicting shared remote refs—holding serialization until conclusive classification.
+Workers receive zero provider tokens, Git push credentials, or direct provider-write access. One serialization authority owns each external identity—at minimum `(provider, repository, job_id/branch)` and conflicting shared remote refs. It accepts only a durable operation record naming the job, generation, source, commit, repository, branch and operation kind. It checks current ownership first, which is not fencing by itself, and holds serialization until the outcome is conclusive.
 
 Persist operation identity and intent **before** any external write:
 
@@ -52,6 +53,18 @@ Ambiguous DB commits remain unresolved (never assume rollback). Publisher restar
 
 ## Required deterministic tests and gates
 
-With independent control-plane, supervisor, and publisher processes, disposable DB, barriers, and delay-injecting fake provider: (1) concurrent-generation workspace isolation and stale-artifact rejection; (2) source-identity drift detection; (3) adversarial artifact attacks produce zero external writes/provider calls; (4) crashes at every state transition avoid blind second writes; (5) delayed provider acceptance with absent read stays locked; (6) visible match with pending original request does not unlock without quiescence proof; (7) mismatch/duplicate/pagination/outage/lost-DB-ack perform read-only recovery only; (8) post-DB-check ownership race serialized at publisher, and worker kill with active children/write blocks cleanup without stop proof + disposition; (9) mismatched DB/workspace/op restore blocks claims/writes with secret-free diagnostics; (10) credential custody audit (no secret/raw-response leaks).
+Use independent control-plane, supervisor and publisher processes, a disposable DB, barriers, and a fake provider that can delay.
+
+1. Concurrent generations: isolated workspaces, stale artifacts rejected.
+2. Source identity drift is detected.
+3. Adversarial artifacts cause no external write or provider call.
+4. A crash at every state transition causes no blind second write.
+5. Delayed provider acceptance with an absent read stays locked.
+6. A visible match while the original request is pending does not unlock without quiescence proof.
+7. Mismatch, duplicate, pagination, outage and lost DB acknowledgement lead to read-only recovery only.
+8. An ownership race after the DB check is serialized at the publisher.
+9. Killing a Worker with active children or writes blocks cleanup until stop proof and disposition.
+10. A restore with mismatched DB, workspace or operations blocks claims and writes, with diagnostics free of secrets.
+11. Credential custody: no secret or raw response leaks.
 
 Dependencies: [Worker identity](worker-identity-credential-contract.md), [Worker recovery](worker-recovery-cancellation-contract.md), and production validation beyond [PostgreSQL ownership](postgresql-ownership-deployment-contract.md). Validate live provider fencing separately; Kubernetes placement does not fence provider writes.

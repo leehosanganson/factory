@@ -77,7 +77,7 @@ Plans, not what works today.
 - [Product brief](roadmap/product-brief.md): for whom Factory is, and why.
 - [Roadmap](roadmap/roadmap.md): what comes next, and in which order.
 - [Architecture](roadmap/architecture.md): a server and Workers you can throw away.
-- [Comparison with other products](competitive-review.md): strengths, gaps and sources.
+- [Comparison with other products](competitive-review.md): rivals, council rules and the last result.
 
 Designs that are not built, or only in part:
 
@@ -86,7 +86,7 @@ Designs that are not built, or only in part:
 - [A Kubernetes Pod per job](roadmap/kubernetes-execution-design.md)
 - [Attempts and publishing](roadmap/attempt-workspace-provider-write-contract.md): isolate each attempt, publish from the Controller.
 - [Worker recovery](roadmap/worker-recovery-cancellation-contract.md): prove that a lost run stopped.
-- [Worker identity](roadmap/worker-identity-credential-contract.md): a credential for each Worker.
+- [Worker identity](roadmap/worker-identity-credential-contract.md): a certificate for each Worker.
 - [GitHub permissions per person](roadmap/credential-custody-design.md)
 - [Evaluation before delivery](roadmap/dogfood-three-service-decision.md): an independent check of each change.
 - [Job lifecycle](roadmap/rest-api-contract.md): later safeguards.
