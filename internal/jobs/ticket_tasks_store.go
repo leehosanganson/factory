@@ -21,8 +21,8 @@ func (s sqlAssetIDs) TicketTasks(ctx context.Context, id string) ([]TicketTask, 
 func readTasks(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, id string) ([]TicketTask, error) {
-	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
- k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
+	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.agent,t.tasks_wait,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
+ k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k JOIN factory_threads t ON t.id=k.thread_id LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
  WHERE k.thread_id=$1 ORDER BY k.position,k.id`, id)
 	if err != nil {
 		return nil, errTasks
@@ -33,7 +33,7 @@ func readTasks(ctx context.Context, q interface {
 		var t TicketTask
 		var finished, added int64
 		var wait string
-		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
+		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.Agent, &t.WaitReason, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
 			return nil, errTasks
 		}
 		if n := len(tasks); n == 0 || tasks[n-1].ID != t.ID {
@@ -81,11 +81,11 @@ func writeTasks(ctx context.Context, tx *sql.Tx, id string, old, next []TicketTa
 		}
 		var err error
 		if i < 0 {
-			_, err = tx.ExecContext(ctx, `INSERT INTO factory_ticket_tasks(id,thread_id,position,text,person,state,result,revision,added_by,added_by_kind,added_at) VALUES($1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10)`,
-				t.ID, id, t.position, t.Text, t.Person, t.State, t.Revision, t.AddedBy, t.AddedByKind, t.AddedAt.UnixMicro())
+			_, err = tx.ExecContext(ctx, `INSERT INTO factory_ticket_tasks(id,thread_id,position,text,person,state,result,revision,added_by,added_by_kind,added_at,agent) VALUES($1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10,$11)`,
+				t.ID, id, t.position, t.Text, t.Person, t.State, t.Revision, t.AddedBy, t.AddedByKind, t.AddedAt.UnixMicro(), t.Agent)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1,text=$2,person=$3,state=$4,result=$5,finished_by=NULLIF($6,''),finished_by_kind=NULLIF($7,''),finished_at=$8,revision=$9 WHERE id=$10`,
-				t.position, t.Text, t.Person, t.State, t.Result, t.FinishedBy, t.FinishedByKind, finished, t.Revision, t.ID)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1,text=$2,person=$3,state=$4,result=$5,finished_by=NULLIF($6,''),finished_by_kind=NULLIF($7,''),finished_at=$8,revision=$9,agent=$11 WHERE id=$10`,
+				t.position, t.Text, t.Person, t.State, t.Result, t.FinishedBy, t.FinishedByKind, finished, t.Revision, t.ID, t.Agent)
 		}
 		if err != nil {
 			return errTasks
@@ -122,6 +122,15 @@ func changeTask(actor, hash string, change TaskChange, result *TaskList) func(co
 			return nil
 		case !errors.Is(err, sql.ErrNoRows):
 			return errTasks
+		}
+		if change.Do == TaskRetry || change.Do == TaskRemove {
+			var linked bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE task_id=$1 AND ($2 OR revision=$3 AND j.status IN ('failed','succeeded','canceled')))`, change.ID, change.Do == TaskRemove, change.Revision).Scan(&linked); err != nil {
+				return errTasks
+			}
+			if linked == (change.Do == TaskRemove) {
+				return ErrInvalidTransition
+			}
 		}
 		if change.BadPerson {
 			return ErrTaskPerson
@@ -178,6 +187,9 @@ func changeTaskIn(actor string, change TaskChange, run func(actor string, change
 }
 
 func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
+	if change.Do == TaskStart || change.Do == TaskStop || change.Do == TaskRetry || change.TaskAgent != nil && *change.TaskAgent != "" {
+		return TaskList{}, ErrAgentTasks
+	}
 	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
 		_, err := s.changeThreadAs(id, actor, operator || change.Own, apply)
 		return err
@@ -185,10 +197,66 @@ func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change
 }
 
 func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
-	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
-		_, err := s.changeThreadAs(id, actor, operator || change.Own, false, apply)
-		return err
+	actor, err := normalizePrincipalID(actor)
+	if err != nil {
+		return TaskList{}, err
+	}
+	hash, err := change.normalize()
+	if err != nil {
+		return TaskList{}, err
+	}
+	var list TaskList
+	_, err = s.changeThreadAs(id, actor, operator || change.Own, true, func(ctx context.Context, tx *sql.Tx, id string) error {
+		if err := changeTask(actor, hash, change, &list)(ctx, tx, id); err != nil || list.Replayed {
+			return err
+		}
+		if change.IssueVersion != "" {
+			if err := reviewIssueTx(ctx, tx, id, []string{change.IssueVersion}); err != nil {
+				return err
+			}
+		}
+		if change.Do == TaskStart {
+			if len(list.Tasks) == 0 {
+				return ErrInvalidTransition
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_started_by=$2,tasks_stopped=false,tasks_wait='' WHERE id=$1`, id, actor); err != nil {
+				return err
+			}
+		}
+		if change.Do == TaskStop {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_stopped=true WHERE id=$1`, id); err != nil {
+				return err
+			}
+		}
+		if err := s.cancelChangedTask(ctx, tx, id, change, list.Tasks); err != nil {
+			return err
+		}
+		if err := s.advanceTasks(ctx, tx, id, list.Tasks, actor); err != nil {
+			return err
+		}
+		if change.Do == TaskStart || change.Do == TaskRetry || change.Own {
+			var reason string
+			if err := tx.QueryRowContext(ctx, `SELECT tasks_wait FROM factory_threads WHERE id=$1`, id).Scan(&reason); err != nil {
+				return err
+			}
+			for i := range list.Tasks {
+				list.Tasks[i].WaitReason = reason
+			}
+		}
+		return nil
 	})
+	return list, err
+}
+
+// LastTaskThread returns the ticket to recheck for a merge after a Worker finish.
+func (s *PostgresStore) LastTaskThread(ctx context.Context, job string) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT t.id FROM factory_ticket_task_runs r JOIN factory_ticket_tasks task ON task.id=r.task_id JOIN factory_threads t ON t.id=task.thread_id
+ WHERE r.job_id=$1 AND task.state='done' AND task.revision=r.revision+1 AND t.completed_at IS NULL AND NOT `+openTaskSQL, job).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 // checkTasks refuses to finish a ticket with an open task. A merge is only put off: the last task finishes the ticket.

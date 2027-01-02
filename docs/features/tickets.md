@@ -1,6 +1,6 @@
 # Tickets and runs
 
-A ticket (`Thread` in the API) holds a task, an owner, an agent, a [discussion](comments.md) and its runs. A run is a `Job`. A successful run never approves or completes its ticket: a person does, except when its pull request is merged.
+A ticket (`Thread`) holds work, an owner, an agent, a [discussion](comments.md) and runs (`Job`). A person completes it unless its pull request merges.
 
 ## Status
 
@@ -12,7 +12,7 @@ A ticket (`Thread` in the API) holds a task, an owner, an agent, a [discussion](
 | `need_attention` | A run was interrupted and an operator must check it |
 | `done` | The last run ended; `completed_at` says whether the ticket itself is complete |
 
-The latest run decides the status. A successful run that waits for review is `done` but not complete.
+A run awaiting review is `done`, not complete. An unanswered question outranks later work on other tasks.
 
 ## Permissions
 
@@ -29,7 +29,7 @@ People without project access get 404. Assignment gives no access to other ticke
 
 ## Assign an agent
 
-Assigning an agent to an idle, open ticket **starts a run at once** as the person who assigned it, also after earlier runs. The run gets the first run's task, or the ticket's task when there is none.
+Assigning an idle, open ticket starts work as the person who assigned it. The agent gets the first run's task or the ticket text.
 
 | Situation | Result |
 | --- | --- |
@@ -38,8 +38,6 @@ Assigning an agent to an idle, open ticket **starts a run at once** as the perso
 | `"start": false` | The agent is set and nothing starts |
 | The agent is cleared | No run is canceled, except a queued build or check, which is skipped |
 | The agent is not ready | The run waits in the queue |
-
-Two agents can share a ticket: [build and check](../reference/ticket-build-check.md).
 
 ## Run without publishing
 
@@ -61,8 +59,11 @@ An unstarted ticket can wait for up to 20 unfinished tickets of the same project
 
 ## Tasks in a ticket
 
-A ticket can hold up to 30 ordered tasks, each for one person or nobody. A ticket with an open task cannot be completed or approved.
+Up to 30 tasks, assigned or not. Open tasks block approval and completion, even after merge. No web task list yet.
 
-**Known gaps:** tasks exist only in the API and the agent tools, not in the web app. An agent cannot be given one, and a ticket cannot have both tasks and a build and check.
+- Open agent tasks block assignment and direct runs except a requested pull request update while no task runs.
+- Agents take turns. Answer the oldest outstanding question by comment. Stopped tasks wait for Start.
+- A failed GitHub check or a request for changes on a task's pull request does not reopen the task or start a correction. A person must arrange the fix.
+- [Build and check](../reference/ticket-build-check.md) has separate correction rules and two read-only tasks.
 
 API: [assign](../reference/ticket-assignment.md), [states](../reference/ticket-api.md).

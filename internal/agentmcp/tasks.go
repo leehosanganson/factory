@@ -2,6 +2,7 @@ package agentmcp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 )
 
@@ -9,18 +10,22 @@ import (
 type task struct {
 	ID     string `json:"id"`
 	Text   string `json:"text"`
+	Agent  string `json:"agent,omitempty"`
 	Person *struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"person,omitempty"`
-	State     string   `json:"state"`
-	WaitsFor  []string `json:"waits_for"`
-	OpenWaits []string `json:"open_waits"`
-	Result    string   `json:"result,omitempty"`
+	Revision  int64             `json:"revision,omitempty"`
+	State     string            `json:"state"`
+	WaitsFor  []string          `json:"waits_for"`
+	OpenWaits []string          `json:"open_waits"`
+	Result    string            `json:"result,omitempty"`
+	Runs      []json.RawMessage `json:"runs,omitempty"`
 }
 
 type taskList struct {
-	Tasks []task `json:"tasks"`
+	Tasks      []task `json:"tasks"`
+	WaitReason string `json:"wait_reason,omitempty"`
 }
 
 type listTasks struct {
@@ -39,7 +44,8 @@ func runListTasks(ctx context.Context, factory Factory, arguments listTasks) (an
 type addTask struct {
 	ID       string    `json:"id" desc:"The ticket's id."`
 	Text     string    `json:"text" desc:"One line of 1 to 500 characters."`
-	Person   string    `json:"person,omitempty" desc:"Who does it: an id or a name from list_people, or me. Omit for nobody yet."`
+	Person   string    `json:"person,omitempty" desc:"Person id, name or me."`
+	Agent    string    `json:"agent,omitempty" desc:"Agent instead of person."`
 	WaitsFor *[]string `json:"waits_for,omitempty" desc:"Ids of tasks to finish first. Omit for all tasks above it, [] for none."`
 }
 
@@ -49,6 +55,9 @@ func runAddTask(ctx context.Context, factory Factory, arguments addTask) (any, e
 		return nil, err
 	}
 	body := map[string]any{"text": arguments.Text}
+	if arguments.Agent != "" {
+		body["agent"] = arguments.Agent
+	}
 	if arguments.Person != "" {
 		if body["person"], err = factory.personID(ctx, arguments.Person); err != nil {
 			return nil, err
@@ -73,4 +82,38 @@ func runAddTask(ctx context.Context, factory Factory, arguments addTask) (any, e
 		}
 	}
 	return added.taskList, nil
+}
+
+type runTasks struct {
+	ID       string `json:"id" desc:"Ticket id."`
+	Action   string `json:"action" desc:"start, stop or retry."`
+	Task     string `json:"task,omitempty" desc:"Task id for retry."`
+	Revision int64  `json:"revision,omitempty" desc:"Task revision for retry."`
+}
+
+func runTaskAction(ctx context.Context, f Factory, a runTasks) (any, error) {
+	id, err := segment("a ticket id", a.ID)
+	if err != nil {
+		return nil, err
+	}
+	path := "/v1/threads/" + id + "/tasks/"
+	switch a.Action {
+	case "start", "stop":
+		if a.Revision != 0 || a.Task != "" {
+			return nil, refuse("Only retry takes a task.")
+		}
+	case "retry":
+		task, err := segment("a task id", a.Task)
+		if err != nil {
+			return nil, err
+		}
+		if a.Revision < 1 {
+			return nil, refuse("Give the task revision.")
+		}
+		path += task + "/"
+	default:
+		return nil, refuse("Choose start, stop or retry.")
+	}
+	var list taskList
+	return &list, f.requestAt(ctx, http.MethodPost, path+a.Action, nil, nil, a.Revision, &list)
 }
