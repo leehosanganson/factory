@@ -288,7 +288,7 @@ func (r *MoveReader) inventory(ctx context.Context, page *MoveList) error {
 		}
 		tracked[path] = fields[2]
 	}
-	status, err := moveGit(ctx, dir, 4<<20, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z", "--", ".", ":(exclude)pages/", ":(exclude)sources/")
+	status, err := moveGit(ctx, dir, 4<<20, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z")
 	if err != nil {
 		return err
 	}
