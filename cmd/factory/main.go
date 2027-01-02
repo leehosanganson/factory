@@ -594,7 +594,7 @@ func printCommandHelp(out io.Writer, args []string) {
 			{"factory server bundle inspect --source <absolute-path>", "Display bounded recovery bundle job metadata."},
 			{"factory server bundle restore --source <absolute-path> --destination <absolute-path>", "Restore a verified bundle into a new private directory."},
 		}
-		paragraphs = []string{"The REST API uses a shared API key and executes the configured Factory workflow locally. Server doctor is local-only; provider reachability is not tested. See docs/features/rest-server-operations.md for backup and recovery guidance."}
+		paragraphs = []string{"The REST API uses a shared API key and executes the configured Factory workflow locally. Server doctor is local-only; provider reachability is not tested. See docs/guides/sqlite-backup.md for backup and docs/guides/interrupted-work.md for recovery."}
 	}
 	width := detectHelpWidth(out)
 	_, noColor := os.LookupEnv("NO_COLOR")
