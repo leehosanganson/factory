@@ -2,6 +2,7 @@ package restserver
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
@@ -189,6 +190,14 @@ func (secret RemoteWorkerSecret) Authenticate(candidate string) bool {
 	configured := sha256.Sum256(secret.value)
 	return subtle.ConstantTimeCompare(provided[:], configured[:]) == 1
 }
+
+// Hash returns the hash of a short text under this secret, so that someone who has only the hash cannot guess the text.
+func (secret RemoteWorkerSecret) Hash(text string) string {
+	mac := hmac.New(sha256.New, secret.value)
+	mac.Write([]byte(text))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (RemoteWorkerSecret) String() string   { return "[REDACTED]" }
 func (RemoteWorkerSecret) GoString() string { return "[REDACTED]" }
 

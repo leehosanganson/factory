@@ -7,13 +7,13 @@ This page describes `factory worker remote`, which all Workers in this folder ru
 ## Before they can talk
 
 - The server uses PostgreSQL and has `remote_worker_api` turned on.
-- Both have the same secret of 32 to 4,096 bytes. The Worker sends it with each request. It is one secret for all Workers, and whoever has it can take any work and the keys that go with it.
+- Both have the same secret of 32 to 4,096 bytes. The Worker sends it with each request. It is one secret for all Workers that do not have a key of their own, and whoever has it can take any work and the keys that go with it. A Worker that [joined with a code](../docs/features/rest-worker.md#a-key-for-each-computer) sends its own key instead. That key works for one `worker_id`, and an admin can end it. A Worker with the shared secret cannot use the `worker_id` of one that joined.
 - The Worker reaches the server over HTTPS. Plain HTTP works only on the same computer, unless the Worker's settings allow it with `allow_insecure_http`. A Worker does not follow a redirect.
 - Each Worker has its own `worker_id` and keeps it together with its state folder. A ticket's next run waits for the Worker that has its files. It can move to another Worker when its agent moved there and the ticket's last result is on GitHub, when a person confirms **Start afresh**, or when the files are gone and no unpublished work is lost with them. The [Worker reference](../docs/features/rest-worker.md) has the exact rules.
 
 ## What a Worker must do
 
-1. **Say what it has.** It reports its agents, whether each one works, and which projects it can open. When it asks for work, it also says whether jobs run in the Docker sandbox.
+1. **Say what it has.** It reports its agents, whether each one works, and which projects it can open. A Worker with its own key cannot report a project that another connected Worker has. Each server process knows only what was reported to it. When it asks for work, it also says whether jobs run in the Docker sandbox.
 2. **Ask for work.** It sends a new ID with each claim, and repeats the same ID when it did not get an answer. So a lost answer never hands out a second job. Factory's Worker asks again after one second when there is nothing to do.
 3. **Show that it is alive.** While a job runs, it sends a heartbeat. Factory's Worker does this every 5 seconds.
 4. **Stop in time.** It stops the agent when a heartbeat says that someone asked for that, when the server refuses a heartbeat, or when none has arrived for 40 seconds. The server keeps the job for the Worker for one minute after each heartbeat, so the agent has stopped before that ends.

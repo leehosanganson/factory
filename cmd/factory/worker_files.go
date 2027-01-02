@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/leehosanganson/factory/internal/server"
 )
@@ -129,16 +130,34 @@ func (w workerService) uninstall(hasUnit bool) error {
 			return fmt.Errorf("cannot stop and disable %s", workerUnit)
 		}
 	}
-	for _, p := range []string{w.unit, w.config, w.secret} {
+	secret, _ := restserver.LoadWebhookSecret(w.secret)
+	joined := isJoinedKey(secret.Value()) || w.pendingJoin() != joining{}
+	paths := []string{w.unit, w.config, w.secret, w.certificate(), w.pending()}
+	for _, p := range []string{w.config, w.secret} {
+		// Of an install or a join that was killed. They can hold a key.
+		left, _ := os.ReadDir(filepath.Dir(p))
+		for _, file := range left {
+			if strings.HasPrefix(file.Name(), ".install-") {
+				paths = append(paths, filepath.Join(filepath.Dir(p), file.Name()))
+			}
+		}
+	}
+	for _, p := range paths {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	if _, err := w.systemctl("daemon-reload"); err != nil {
-		return err
+	if hasUnit {
+		if _, err := w.systemctl("daemon-reload"); err != nil {
+			return err
+		}
 	}
 	for _, p := range []string{w.config, w.secret} {
 		_ = os.Remove(filepath.Dir(p))
+	}
+	if joined {
+		fmt.Fprintln(w.out, "Removed this computer's Worker and its key. Ask an admin to remove the computer from Factory too.")
+		return nil
 	}
 	fmt.Fprintln(w.out, "Removed the host Worker. Lingering is unchanged because other services may need it.\nTo start the container Worker, remove COMPOSE_FILE from .env and run docker compose up -d.")
 	return nil

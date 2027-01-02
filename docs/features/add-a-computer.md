@@ -14,10 +14,10 @@ A computer that runs agents for your server is a **Worker**. Agents use the file
 
 It must be a Linux computer or a Mac with `git` and at least one agent, such as Claude Code, Codex, OpenCode or Pi. Linux can confine each agent to its own job. A Mac cannot.
 
-**With NixOS or nix-darwin**, do steps 1 and 2, then let the [Worker module](nix-worker.md) do the rest. It also keeps the Worker running after a restart. On any other system, follow all steps as your ordinary user, not as root.
+**With NixOS or nix-darwin**, do steps 1 and 2, then let the [Worker module](nix-worker.md) do the rest. It also keeps the Worker running after a restart. On any other system, follow the steps as your ordinary user, not as root.
 
 1. **Let the computer in.** Change the server as described for [Kubernetes](kubernetes.md#run-the-worker-on-another-machine) or [NixOS](nixos-server.md#run-the-worker-on-another-machine). If a Worker already runs in your cluster, finish its work and [make a backup](kubernetes.md#back-up) first: this change can delete it with its files, and nothing moves to the new computer by itself.
-2. **Trust the server.** With a public certificate there is nothing to do. If the server signs its own, such as NixOS with `internalTLS`, install its root certificate in the system list of the new computer. The Worker has no setting for it. The [NixOS guide](nixos-server.md#run-the-worker-on-another-machine) says which file it is and how to do it on NixOS and a Mac. For other Linux systems, see [Trust the certificate](compose-local-control-plane.md#trust-the-certificate).
+2. **Trust the server.** With a public certificate there is nothing to do. If the server signs its own, such as NixOS with `internalTLS`, install its root certificate in the system list of the new computer. The [NixOS guide](nixos-server.md#run-the-worker-on-another-machine) says which file it is and how to do it on NixOS and a Mac. For other Linux systems, see [Trust the certificate](compose-local-control-plane.md#trust-the-certificate).
 3. **Build Factory.** There is no download yet. You need `git` and Go 1.26.12 or later. This makes the program without the web app, which a Worker does not use:
 
 ```sh
@@ -26,7 +26,36 @@ cd factory
 go build -o bin/factory ./cmd/factory
 ```
 
-4. **Make the folders and the settings.** These commands make a first project, `local`, and a folder for the others:
+4. **Join**, or go on with step 5 to write the settings yourself. An admin makes a code for one computer. There is no button for it yet. Ask the server with the key of `api_key_file`, after you updated [every server process](rest-worker.md#a-key-for-each-computer). The key here is in a private file that `curl` reads, so that it is not in the command:
+
+```sh
+curl --fail-with-body --request POST --header @/path/to/private/curl-headers https://factory.home.arpa/v1/worker-codes
+```
+
+The answer has a `command` and a `code`, such as `K7QM-2XPD-9HTV`. Run the command on the new computer, with the program you built, and type or paste the code when it asks. It does not show. The code works once, within 15 minutes:
+
+```sh
+./bin/factory worker join https://factory.home.arpa
+```
+
+A script can send the code as one line of standard input. [A code in the command itself](rest-worker.md#a-key-for-each-computer) works too, but other accounts of that computer can read it.
+
+The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json`, on a Mac `~/Library/Application Support/factory/host-worker/worker.json`, and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. A Mac always needs `--no-sandbox`.
+
+Then start the Worker. On Linux, `./bin/factory worker install` also starts it after every restart. Elsewhere, run the `worker remote` line that the command printed. A service that already runs when you join again takes the new key and goes on by itself, and the command says so. Steps 5 and 6 are not for you. An agent that you install later needs its own entry under `harness_profiles` in `worker.json`, and a restart of the Worker.
+
+| It says | What to do |
+| --- | --- |
+| The address does not answer | Check the address in the line, and that this computer can reach the server |
+| The certificate was refused | Do step 2, or let the [server name its certificate](rest-worker.md#a-key-for-each-computer) |
+| The server may have added this computer already | The server took too long or was away, also after some more tries. Run the same line again with the same code while that works. After that, make a new one, and remove the computer that was never used from the list |
+| The code is wrong, was already used, or is older than 15 minutes | Make a new one |
+| There were too many wrong codes | Wait 15 minutes, then make a new one |
+| Another `factory worker join` is running | Wait until it is done |
+| This computer already has another Worker setup | It changes nothing of yours. Run `factory worker uninstall`, or move the file away |
+| This computer already joined | Nothing is changed. If an admin removed the computer, it joins again and gets a new key. If the server is gone or has a new certificate, run `factory worker uninstall` first, also on a Mac |
+
+5. **Make the folders and the settings.** These commands make a first project, `local`, and a folder for the others:
 
 ```sh
 mkdir -p ~/factory-work/projects ~/.config/factory/remote
@@ -53,7 +82,7 @@ Then save this as `~/.config/factory/remote/worker.json`. Change the address, ev
 }
 ```
 
-5. **Start it**, from the folder where you built Factory:
+6. **Start it**, from the folder where you built Factory:
 
 ```sh
 ./bin/factory worker remote --config "$HOME/.config/factory/remote/worker.json"
@@ -61,7 +90,7 @@ Then save this as `~/.config/factory/remote/worker.json`. Change the address, ev
 
 The computer appears in **Settings → Compute**. Open its agent under **Users → Agents** and give it a key under **Model**. In the host sandbox, Claude Code cannot use the sign-in of your own account. Then assign the agent a ticket.
 
-The Worker stops when you close the terminal. Outside Nix there is no ready-made service for this yet, so make one with your system's own tools, such as systemd. The command to run is the one above, with full paths.
+The Worker stops when you close the terminal. Outside Nix there is no ready-made service for settings that you wrote yourself, so make one with your system's own tools, such as systemd. The command to run is the one above, with full paths.
 
 If the Worker stops with `remote Worker Controller rejected request`, check its address, its secret and its repository names. For another agent, use its [adapter](rest-worker.md#standalone-worker-configuration).
 

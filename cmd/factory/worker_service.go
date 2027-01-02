@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,8 @@ type workerService struct {
 	compose                              func(dir string, args ...string) (string, error)
 	sandbox                              func(context.Context, restserver.RemoteWorkerConfig) error
 	rename                               func(string, string) error
+	pause                                func(time.Duration)
+	in                                   io.Reader
 }
 
 func workerCommand(name string, args ...string) (string, error) {
@@ -86,11 +89,12 @@ func newWorkerService(out io.Writer) (workerService, error) {
 	if err != nil {
 		return workerService{}, err
 	}
-	return workerService{unit: filepath.Join(config, "systemd", "user", workerUnit), config: filepath.Join(config, "factory", "host-worker", "worker.json"), secret: filepath.Join(state, "factory", "host-worker", "secret"), state: state, program: program, uid: os.Geteuid(), out: out, command: workerCommand, compose: composeCommand, sandbox: serverruntime.CheckHostSandbox, rename: os.Rename}, nil
+	return workerService{unit: filepath.Join(config, "systemd", "user", workerUnit), config: filepath.Join(config, "factory", "host-worker", "worker.json"), secret: filepath.Join(state, "factory", "host-worker", "secret"), state: state, program: program, uid: os.Geteuid(), out: out, command: workerCommand, compose: composeCommand, sandbox: serverruntime.CheckHostSandbox, rename: os.Rename, pause: time.Sleep}, nil
 }
 
 func runWorkerService(args []string, out io.Writer) error {
-	if runtime.GOOS != "linux" {
+	// What factory worker join wrote can be removed anywhere.
+	if runtime.GOOS != "linux" && args[0] != "uninstall" {
 		return errors.New("Worker services are only available on Linux, not yet on macOS")
 	}
 	w, err := newWorkerService(out)
@@ -121,9 +125,6 @@ func (w workerService) run(args []string) error {
 	if args[0] == "status" {
 		return w.status(asJSON)
 	}
-	if _, err := w.systemctl("show", "--property=Version"); err != nil {
-		return errors.New("systemd user services are unavailable; sign in as the user who will run the Worker")
-	}
 	unit, err := os.ReadFile(w.unit)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -131,15 +132,34 @@ func (w workerService) run(args []string) error {
 	if err == nil && !strings.HasPrefix(string(unit), workerHeader) {
 		return errors.New("refusing to change a unit not managed by factory worker install")
 	}
+	hasUnit := err == nil
+	if args[0] == "uninstall" && !hasUnit {
+		return w.uninstall(false)
+	}
+	if _, err := w.systemctl("show", "--property=Version"); err != nil {
+		return errors.New("systemd user services are unavailable; sign in as the user who will run the Worker")
+	}
 	if args[0] == "uninstall" {
-		return w.uninstall(err == nil)
+		return w.uninstall(true)
 	}
-	if noSandbox {
-		fmt.Fprintln(w.out, "Warning: without the sandbox, agents can read and change everything this account can.")
+	// A computer that joined with a code already has its setup. Only the service is missing.
+	if w.unfinished(w.pendingJoin()) {
+		return errors.New("factory worker join was stopped before it was done. Run its line again, or remove what it wrote with factory worker uninstall")
 	}
-	cfg, secret, err := w.prepare(dir, noSandbox)
+	cfg, secret, joined, err := w.joined()
 	if err != nil {
 		return err
+	}
+	if joined && (dir != "." || noSandbox) {
+		return fmt.Errorf("this computer has joined %s; run factory worker install without options", cfg.ControllerBaseURL)
+	}
+	if !joined {
+		if noSandbox {
+			fmt.Fprintln(w.out, "Warning: without the sandbox, agents can read and change everything this account can.")
+		}
+		if cfg, secret, err = w.prepare(dir, noSandbox); err != nil {
+			return err
+		}
 	}
 	if err := w.install(cfg, secret, unit != nil); err != nil {
 		return err
@@ -153,7 +173,11 @@ func (w workerService) run(args []string) error {
 	if _, found := cfg.HarnessProfiles["codex"]; found {
 		fmt.Fprintln(w.out, "Codex never uses your own sign-in, with or without the sandbox. Save a key for it in Factory under Users > Agents.")
 	}
-	fmt.Fprintf(w.out, "Connected. Agents: %s\nProjects: %s\nLog: %s\n", strings.Join(slices.Sorted(maps.Keys(cfg.HarnessProfiles)), ", "), cfg.ProjectsFolder, workerLog)
+	projects := ""
+	if cfg.ProjectsFolder != "" {
+		projects = "Projects: " + cfg.ProjectsFolder + "\n"
+	}
+	fmt.Fprintf(w.out, "Connected. Agents: %s\n%sLog: %s\n", strings.Join(slices.Sorted(maps.Keys(cfg.HarnessProfiles)), ", "), projects, workerLog)
 	return nil
 }
 
@@ -242,7 +266,12 @@ func (w workerService) status(asJSON bool) error {
 			secret, err := restserver.LoadWebhookSecret(w.secret)
 			ctx, cancel := context.WithTimeout(context.Background(), workerProbeTimeout)
 			defer cancel()
-			s.Connected = err == nil && strings.HasPrefix(cfg.ControllerBaseURL, "http://127.0.0.1:") && probeController(ctx, cfg.ControllerBaseURL, secret.Value()) == nil
+			if err == nil && isJoinedKey(secret.Value()) {
+				status, err := serverruntime.ProbeWorker(ctx, cfg, secret.Value())
+				s.Connected = err == nil && status == http.StatusNoContent
+			} else {
+				s.Connected = err == nil && strings.HasPrefix(cfg.ControllerBaseURL, "http://127.0.0.1:") && probeController(ctx, cfg.ControllerBaseURL, secret.Value()) == nil
+			}
 		}
 	}
 	if asJSON {

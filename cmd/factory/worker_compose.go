@@ -155,6 +155,14 @@ func (w workerService) prepare(dir string, noSandbox bool) (restserver.RemoteWor
 		cfg.Repositories = map[string]string{}
 	}
 	cfg.Repositories["local"] = stack.checkout
+	if err := w.chooseAgents(&cfg, noSandbox); err != nil {
+		return cfg, nil, err
+	}
+	return cfg, secret.Value(), nil
+}
+
+// chooseAgents puts the agents of this computer in the config and checks the sandbox they run in.
+func (w workerService) chooseAgents(cfg *restserver.RemoteWorkerConfig, noSandbox bool) error {
 	if cfg.HarnessProfiles == nil {
 		cfg.HarnessProfiles = map[string]restserver.RemoteHarnessConfig{}
 	}
@@ -180,7 +188,7 @@ func (w workerService) prepare(dir string, noSandbox bool) (restserver.RemoteWor
 		cfg.HarnessProfiles[name] = profile
 	}
 	if len(cfg.HarnessProfiles) == 0 {
-		return cfg, nil, errors.New("no supported agent found on PATH; install Claude Code, Codex, OpenCode or Pi, or Gemini CLI with --no-sandbox")
+		return errors.New("no supported agent found on PATH; install Claude Code, Codex, OpenCode or Pi, or Gemini CLI with --no-sandbox")
 	}
 	switch {
 	case noSandbox:
@@ -191,14 +199,14 @@ func (w workerService) prepare(dir string, noSandbox bool) (restserver.RemoteWor
 		cfg.HostSandbox.Enabled = true
 	}
 	if err := cfg.Validate(); err != nil {
-		return cfg, nil, err
+		return err
 	}
 	if !noSandbox {
 		ctx, cancel := context.WithTimeout(context.Background(), workerProbeTimeout)
 		defer cancel()
-		if err := w.sandbox(ctx, cfg); err != nil {
-			return cfg, nil, fmt.Errorf("host sandbox is not ready: %w", err)
+		if err := w.sandbox(ctx, *cfg); err != nil {
+			return fmt.Errorf("host sandbox is not ready: %w", err)
 		}
 	}
-	return cfg, secret.Value(), nil
+	return nil
 }

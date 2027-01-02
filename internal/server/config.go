@@ -224,10 +224,13 @@ type WorkerListenerConfig struct {
 	Certificates          []WorkerCertificatePrincipal `json:"certificates,omitempty"`
 }
 
-// RemoteWorkerAPIConfig enables the shared-secret-authenticated PostgreSQL pull API.
+// RemoteWorkerAPIConfig enables the PostgreSQL pull API, for computers with the shared secret and for those that joined.
 type RemoteWorkerAPIConfig struct {
 	Enabled    bool   `json:"enabled"`
 	SecretFile string `json:"secret_file,omitempty"`
+	// CertificateFile is the certificate this server shows when it is not one that every computer trusts. A computer that
+	// joins gets its fingerprint and trusts only that certificate.
+	CertificateFile string `json:"certificate_file,omitempty"`
 }
 
 // WorkerControllerConfig connects a worker process to its authenticated session controller.
@@ -499,6 +502,11 @@ func (c Config) Validate() error {
 			if !filepath.IsAbs(c.RemoteWorkerAPI.SecretFile) || strings.TrimSpace(c.RemoteWorkerAPI.SecretFile) == "" || strings.ContainsRune(c.RemoteWorkerAPI.SecretFile, 0) {
 				return errors.New("remote_worker_api.secret_file must be an absolute path")
 			}
+			if file := c.RemoteWorkerAPI.CertificateFile; file != "" && (!filepath.IsAbs(file) || strings.ContainsRune(file, 0)) {
+				return errors.New("remote_worker_api.certificate_file must be an absolute path")
+			}
+		} else if c.RemoteWorkerAPI.CertificateFile != "" {
+			return errors.New("remote_worker_api.certificate_file requires remote_worker_api.enabled")
 		} else if c.RemoteWorkerAPI.SecretFile != "" {
 			return errors.New("remote_worker_api.secret_file requires remote_worker_api.enabled")
 		}
@@ -996,7 +1004,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "worker_controller":
 		fields = map[string]struct{}{"base_url": {}, "client_cert_file": {}, "client_key_file": {}, "server_ca_file": {}}
 	case "remote_worker_api":
-		fields = map[string]struct{}{"enabled": {}, "secret_file": {}}
+		fields = map[string]struct{}{"enabled": {}, "secret_file": {}, "certificate_file": {}}
 	case "github_webhook":
 		fields = map[string]struct{}{"secret_file": {}, "trigger_label": {}, "sources": {}, "owners": {}, "owner_generations": {}}
 	case "github_webhook_sources", "github_webhook_owners", "github_webhook_owner_generations":
