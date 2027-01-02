@@ -1,31 +1,23 @@
-import { dockedReview } from './layout';
 import { changeRequest, ChangeRequestContext } from './change-request';
 import { IconLink } from './icons';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, StrictMode, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, StrictMode, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek, TicketPage } from './request-peek';
 import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
-import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
-import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
-import type { TicketAsset } from './ticket-assets';
+import { notify, ToastSlot, UndoShortcut } from './actions';
 import { startPair } from './ticket-steps';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList } from './inbox';
-import type { CardAction, Thread } from './thread-card';
-import { answerPending, personWorking, requestStatus } from './status';
+import type { Thread } from './thread-card';
 import { threadAgentLabel } from './agent-field';
 import { AdminInvites } from './assignee-picker';
-import { shownAssignment, usePeople, type OwnerFields } from './thread-owner';
+import { usePeople } from './thread-owner';
 import type { TicketRequest } from './request-composer';
-import { boardLabels } from './ticket-fields';
-import { clearComments, commentFailure, nextSequence, removeStoredComment, storeComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
-import type { Entry } from './discussion-rows';
-import { useThreadEvents } from './thread-events';
-import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
-import { documentsResult } from './run-checks';
+import { clearComments } from './ticket-writes';
+import { RequestReview, type Session, type Job } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { AgentMarks, AgentNames } from './face';
 import { AgentRoles } from './mentions';
@@ -49,7 +41,7 @@ import { ChoosePasswordPage, PasswordSettings } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksSettings } from './project-checks';
 import { RequestTemplatesPanel, startNextRequestFrom, takeNextStart, type RequestTemplate } from './request-templates';
-import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
+import { GoalPage, GoalsPage, goalIDFromHash } from './goals';
 import { CalendarPage } from './calendar';
 import { forgetDatedLines, WeeklyDigest } from './weekly-digest';
 import { NotebookScreen, notebookRoute } from './notebooks';
@@ -67,18 +59,16 @@ import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
 import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
 import { attachTicketDetails, claimUnsentText, clearUnsentText, loadCompose } from './draft-storage';
-import type { EntryPage } from './discussion';
 import { ProjectSourceContext } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
-import { api, idempotency, type ApiError } from './api';
+import { api } from './api';
 import { limitationWords } from './limitation-words';
 import { Activity } from './activity';
 import { shorten } from './recent-requests';
-import { agentFromHash, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash, type Route } from './route';
+import { agentFromHash, replaceOldLinks, decodeRequestID, pageOf, scheduleFromHash, type Route } from './route';
 import { RunSheet, TasksAndSchedules } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
-import { newestThreadRead, patchThread, withSaved } from './thread-reads';
 import { useSession, projectsOf } from './use-session';
 import { useAddress } from './use-address';
 import { useNotices } from './use-notices';
@@ -87,6 +77,10 @@ import { useInbox } from './use-inbox';
 import { useRuns } from './use-runs';
 import { useSchedules } from './use-schedules';
 import { useTicketLists } from './use-ticket-lists';
+import { useOpenTicket, useFollowTicket } from './use-open-ticket';
+import { useLiveTickets } from './use-live-tickets';
+import { useTicketChanges } from './use-ticket-changes';
+import { useTicketActions } from './use-ticket-actions';
 import './style.css';
 
 const noFolders: string[] = [];
@@ -97,11 +91,9 @@ function App() {
   const auth = useSession(unmount);
   const { session, setSession, sessionFailed, checkSession, overtakeChecks, mounted, loginGeneration } = auth;
   const address = useAddress(auth);
-  const { route, hash, requestID, fullPage, replaceAddress, markShown, newRequest, setNewRequest } = address;
+  const { route, hash, requestID, fullPage, replaceAddress, newRequest, setNewRequest } = address;
   const notices = useNotices(route);
   const { notice, setNotice, setupNotice } = notices;
-  const [unavailable, setUnavailable] = useState('');
-  const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
   const roles = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.role ?? ''])), [session.agents]);
   const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
   const agentNames = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.label])), [session.agents]);
@@ -122,41 +114,30 @@ function App() {
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
   const [loginHint, setLoginHint] = useState(() => setupOutcome().signedIn ? '' : setupOutcome().message);
-  const [thread, setThread] = useState<Thread | null>(null);
+  const lists = useTicketLists(auth);
+  const { own, project, order: { threadReadOrder } } = lists;
+  const { teamThreads, boardScope, chooseScope, imported, setImported } = lists;
+  const { threads, setThreadReads, threadPagination, threadLoading, threadPageError, refreshThreads } = own;
+  const { projectThreads, projectHasMore, projectStatus, projectError, loadProjectThreads } = project;
+  const ticket = useOpenTicket(auth, address, lists, setNotice);
+  const { thread, threadJobs, threadGoal, setThreadGoal, threadReadOnly, unavailable, threadHeading, threadPending, inspectThread, detailChanged, selectThread, closePeek } = ticket;
   const sources = useSources(session, address, thread?.id);
   const { projectSource, settingsAttempt, retrySettings } = sources;
-  // threadReadOnly is true while the open request is someone else's: its detail carries no controls.
-  const [threadReadOnly, setThreadReadOnly] = useState(false);
-  const lists = useTicketLists(auth);
-  const { own, project, order: { threadReadOrder, savedFields } } = lists;
-  const { teamThreads, boardScope, chooseScope, historyOpen, historyFailed, readLists, imported, setImported } = lists;
-  const { threads, setThreadReads, threadPagination, threadLoading, threadPageError, refreshThreads } = own;
-  const { projectThreads, setProjectThreads, projectHasMore, projectStatus, projectError, projectPagination, projectOwed, loadProjectThreads } = project;
   const { people, loaded: peopleLoaded, peopleError } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
   const [firstRequestID, setFirstRequestID] = useState('');
-  const account = useRef(session.principal_id);
-  useLayoutEffect(() => { account.current = session.principal_id; }, [session.principal_id]);
-  const threadDetailForeground = useRef(0);
-  const threadDetailApplied = useRef(0);
-  const [threadJobs, setThreadJobs] = useState<Job[]>([]);
   const inbox = useInbox(session, address);
-  const { refreshInbox } = inbox;
-  const [threadPending, setThreadPending] = useState(false);
-  const threadMutationGeneration = useRef(0);
-  const activeThreadID = useRef('');
-  const threadHeading = useRef<HTMLHeadingElement>(null);
-  const boardScroll = useRef<number | null>(null);
-  const cardAction = useRef<{ id: string; action: CardAction } | null>(null);
-  const threadSelection = useRef<{ id: string; action?: CardAction } | null>(null);
-  const [threadFocus, setThreadFocus] = useState<typeof threadSelection.current>(null);
-  const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
-  const boardFollowupAttempt = useRef<{ thread: string; key: string } | null>(null);
   const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
   const runs = useRuns(auth, address, setNotice);
   const { jobs, detail, refreshJobs, inspect, closeDetail } = runs;
   const scheduleData = useSchedules(auth);
   const { schedules, scheduleRevision, refreshSchedules, scheduleStart, setScheduleStart, repeatOnSchedule } = scheduleData;
+  const live = useLiveTickets(auth, lists, ticket, inbox, runs, scheduleData);
+  const { readBoard, ticketChanged, refreshBoard } = live;
+  const changes = useTicketChanges(auth, lists, ticket, people, live);
+  const { assign, preview, previewAll, applyFields, checkFromBoard } = changes;
+  const actions = useTicketActions(auth, ticket, live);
+  const { readEntries, sendComment, sendInstruction, sendFollowup, completeThread, approveThread } = actions;
 
   useEffect(() => {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
@@ -174,47 +155,6 @@ function App() {
       if (loginGeneration.current === 0) setLoginError(signInOutcome().message);
     }).finally(() => setSessionLoaded(true));
   }, []);
-  const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
-  useEffect(() => {
-    if (!session.authenticated || session.must_change_password) return;
-    if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
-    void refreshThreads();
-    void refreshInbox();
-    window.addEventListener('focus', checkSession);
-    let ticks = 0;
-    const timer = window.setInterval(async () => {
-      // While the server sends ticket events, the timed read of the list is only a slow safety net.
-      const listDue = ++ticks % 6 === 0 || !threadsLive.current || historyFailed.current;
-      if (await checkSession() === 'changed') return;
-      if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
-      if (listDue) readLists();
-      void refreshInbox();
-      if (activeThreadID.current) void inspectThread(activeThreadID.current, undefined, true);
-    }, 5000);
-    return () => {
-      inbox.stop();
-      own.stop();
-      window.removeEventListener('focus', checkSession);
-      window.clearInterval(timer);
-    };
-    // inspectThread is a new function each render; depending on it would restart the session timers every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, checkSession, refreshInbox]);
-
-  // readBoard shows a change made here. Loaded history waits for its turn.
-  function readBoard() {
-    if (historyOpen()) return readBoardAgain();
-    void refreshThreads('quiet');
-    if (boardScope === 'project') void loadProjectThreads(false, true);
-  }
-
-  // refreshFromEvents reads what a ticket event says changed. It answers false while the lists cannot be read yet, so
-  // the event is not lost.
-  function refreshFromEvents(ids?: string[]) {
-    if (!readLists()) return false;
-    if (activeThreadID.current && (!ids || ids.includes(activeThreadID.current))) void inspectThread(activeThreadID.current, undefined, true);
-    return true;
-  }
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (loginPending || providerPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); setSignInNotice(''); const value = token; setToken('');
@@ -259,11 +199,11 @@ function App() {
     await leavePresence();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
-      activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++;
-      moving.current.clear(); setMoves(new Map());
-      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); runs.reset(); scheduleData.reset(); lists.reset(); inbox.reset(); setThread(null); setThreadJobs([]); notices.reset(); setFirstRequestID('');
-      threadSelection.current = null;
-      appendAttempt.current = null;
+      loginGeneration.current++;
+      clearUnsentText(); forgetDatedLines();
+      setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names });
+      for (const part of [runs, scheduleData, lists, ticket, changes, actions, inbox, notices]) part.reset();
+      setFirstRequestID('');
     }
   }
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
@@ -330,30 +270,6 @@ function App() {
     readBoard();
   }
   useEffect(() => {
-    if (projectStatus || !projectOwed.current) return;
-    projectOwed.current = false;
-    if (boardScope === 'project') readBoardAgain();
-    // Only the end of a read that showed its status pays the owed one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectStatus]);
-  // Drop closed projects before paint, even if the new ticket lists never arrive.
-  const openProjects = useRef({ csrf: session.csrf, projects: projectsOf(session) });
-  useLayoutEffect(() => {
-    const last = openProjects.current;
-    const projects = projectsOf(session);
-    openProjects.current = { csrf: session.csrf, projects };
-    if (session.role !== 'submitter' || last.csrf !== session.csrf || last.projects === projects) return;
-    const allowed = new Set(session.repositories);
-    const visible = (row: Thread) => !row.project || allowed.has(row.project);
-    lists.dropClosed(visible);
-    if (thread && !visible(thread)) {
-      setUnavailable(thread.id);
-      setThread(null);
-    }
-    // Only a change of the projects counts, not a new board or an opened request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
-  useEffect(() => {
     if (!newRequest) return;
     // Leaving before the board is there drops the saved request too, so it never fills in a later New request.
     if (!session.authenticated || pageOf(window.location.hash) !== 'workbench') {
@@ -368,382 +284,8 @@ function App() {
   }, [newRequest, route, hash, fullPage, session.authenticated]);
 
 
-  async function inspectThread(id: string, selection?: { id: string }, quiet = false): Promise<boolean> {
-    const generation = threadMutationGeneration.current;
-    const order = ++threadReadOrder.current;
-    if (!quiet) threadDetailForeground.current = order;
-    // A poll only supersedes a pending selection once it supplies usable detail.
-    const current = () => generation === threadMutationGeneration.current && activeThreadID.current === id && mounted.current
-      && order >= threadDetailForeground.current && order >= threadDetailApplied.current;
-    try {
-      const result = await api<{ thread: Thread; criteria?: Criterion[]; assets?: TicketAsset[]; jobs?: Job[]; read_only?: boolean; goal?: GoalRef | null }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
-      if (!current()) return false;
-      if (result.thread.id !== id) throw new Error('Ticket details did not match the requested ticket.');
-      threadDetailApplied.current = order;
-      // Older detail responses only carry some of the fallback fields on the last run.
-      const last = result.jobs?.at(-1);
-      const read = withSaved(savedFields.current, {
-        outcome: last?.status === 'failed' ? 'failed' : last?.status === 'canceled' ? 'stopped' : undefined,
-        stopping: last?.stopping, queued: last?.status === 'queued', ...result.thread, criteria: result.criteria ?? [], assets: result.assets ?? [],
-      }, order);
-      setUnavailable('');
-      setThread(read);
-      setThreadGoal(result.goal ?? null);
-      setThreadReadOnly(result.read_only === true);
-      setThreadJobs(result.jobs || []);
-      const incoming = { thread: read, order };
-      setThreadReads((rows) => rows.map((row) => row.thread.id === id ? newestThreadRead(row, incoming) : row));
-      const pending = threadSelection.current;
-      if (pending?.id === id) setThreadFocus(pending);
-      return true;
-    } catch (error) {
-      if (current() && [403, 404].includes((error as ApiError).status ?? 0)) {
-        setUnavailable(id);
-        setThread(null);
-        return false;
-      }
-      if (quiet) return false;
-      if (mounted.current && selection && threadSelection.current === selection && (current() || session.role === 'operator')) threadSelection.current = null;
-      if (current()) {
-        if (selection && thread?.id !== id) setUnavailable(id);
-        else setNotice((error as Error).message);
-      }
-    }
-    return false;
-  }
-  // True means the immediate reads succeeded. With older tickets loaded, only the open ticket
-  // is read immediately. The board refresh is scheduled separately and can still fail.
-  async function ticketChanged(id: string) {
-    const reads: Promise<boolean>[] = [];
-    if (activeThreadID.current === id) { threadMutationGeneration.current++; reads.push(inspectThread(id)); }
-    if (historyOpen()) readBoardAgain();
-    else {
-      reads.push(refreshThreads('quiet'));
-      if (boardScope === 'project') reads.push(loadProjectThreads(false));
-    }
-    return (await Promise.all(reads)).every(Boolean);
-  }
-  // Preview a move only over the version it started from. A reassignment, completion
-  // or new run wins even while the PUT is still in flight.
-  const moving = useRef(new Map<string, { before: Thread; fields: Partial<Thread> }>());
-  const [moves, setMoves] = useState(new Map(moving.current));
-  function unchanged(row: Thread, before: Thread) {
-    return row.id === before.id && row.owner === before.owner && row.updated_at === before.updated_at &&
-      requestStatus(row).key === requestStatus(before).key;
-  }
-  function preview(row: Thread) {
-    const move = moves.get(row.id);
-    return move && unchanged(row, move.before) ? patchThread(row, move.fields) : row;
-  }
-  async function work(before: Thread, working: boolean) {
-    const { id } = before;
-    if (moving.current.has(id)) return;
-    const generation = loginGeneration.current;
-    const fields: Partial<Thread> = working ? { state: 'working', ...(before.backlog ? { backlog: false } : {}), started_at: new Date().toISOString(), owner_mine: true,
-      owner: before.owner || session.principal_id, owner_name: before.owner_name || people.find(p => p.id === session.principal_id)?.name || session.account_name }
-      : { state: 'todo', started_at: undefined };
-    moving.current.set(id, { before, fields });
-    setMoves(new Map(moving.current));
-    try {
-      // Like /owner, the reply only contains the owner. Read the actual state and start time back.
-      const owner = await api<OwnerFields>('/v1/threads/' + encodeURIComponent(id) + '/working', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working, shown: shownAssignment(before), issue_version: working ? before.github_issue?.version : undefined }), signal: AbortSignal.timeout(15000),
-      }, session.csrf);
-      if (generation !== loginGeneration.current) return;
-      // Keep the confirmed move if a list refresh is busy or this ticket is on an older page.
-      const order = ++threadReadOrder.current;
-      const confirm = (row: Thread) => unchanged(row, before) ? patchThread(row, { ...fields, ...owner }) : row;
-      setThread(current => current && confirm(current));
-      setThreadReads(rows => rows.map(row => unchanged(row.thread, before) ? { thread: confirm(row.thread), order } : row));
-      setProjectThreads(rows => rows.map(confirm));
-      notify(working ? 'Moved to Working' : 'Moved to Todo');
-      await ticketChanged(id);
-    } catch (cause) {
-      if (generation !== loginGeneration.current) return;
-      const error = cause as ApiError;
-      const changed = error.status === 409 || error.status === 404;
-      notify(error.code === 'owned_by_other' ? 'Someone else owns this ticket.' : changed ? 'This ticket has changed.' : 'The card was not moved. Check your connection.', 'error');
-      // Without an answer the server may still have moved it, so its own state is read back in every case.
-      void ticketChanged(id);
-    } finally {
-      if (moving.current.get(id)?.before === before) {
-        moving.current.delete(id);
-        setMoves(new Map(moving.current));
-      }
-    }
-  }
-  // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
-  // the request out of Todo, so the list and the open request are read again.
-  function applyAssignee(id: string, fields: Partial<Thread>) {
-    // A status moves on by itself, so only a plain assignee holds over a read that started earlier.
-    (fields.status === undefined ? applySaved : applyFields)(id, fields);
-    if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
-    void ticketChanged(id);
-  }
-  const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, refresh: ticketChanged, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
-  function applyFields(id: string, fields: Partial<Thread>) {
-    // The answer to a write of someone who signed out since must not reach the next person's tickets.
-    if (account.current !== session.principal_id) return;
-    setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
-    setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));
-    setProjectThreads((rows) => rows.map((row) => row.id === id ? patchThread(row, fields) : row));
-  }
 
-  // applySaved shows a saved assignee, priority, label list or place, and keeps it over reads that started earlier.
-  function applySaved(id: string, fields: Partial<Thread>) {
-    if (account.current !== session.principal_id) return;
-    savedFields.current.set(id, [...savedFields.current.get(id) ?? [], { fields, order: ++threadReadOrder.current }]);
-    applyFields(id, fields);
-  }
-
-  // detailChanged reads the open ticket again. The server alone knows the order, the limit and what this person may
-  // still open. A read that started before the change cannot replace this one.
-  // It answers true when the new list is shown.
-  async function detailChanged(id: string, change?: CriterionChange) {
-    if (activeThreadID.current !== id) return false;
-    // Even if this read fails, a late poll must not replace the write.
-    threadDetailForeground.current = threadReadOrder.current + 1;
-    if (change) setThread(current => current?.id === id ? { ...current, criteria: applyCriterion(current.criteria ?? [], change) } : current);
-    return inspectThread(id, undefined, true);
-  }
-
-  function selectThread(id: string, action?: CardAction) {
-    cardAction.current = action ? { id, action } : null;
-    const target = '#request/' + encodeURIComponent(id);
-    if (window.location.hash === target) {
-      openThread(id);
-      return;
-    }
-    if (routeFromHash(window.location.hash) !== 'workbench') {
-      window.location.hash = target;
-      return;
-    }
-    // Replace rather than stack peeks. Only our own board entries are safe to go back to.
-    if (window.location.hash.startsWith('#request/')) history.replaceState(history.state, '', target);
-    else {
-      if (!window.location.hash) history.replaceState(null, '', '#workbench');
-      boardScroll.current = window.scrollY;
-      history.pushState({ fromBoard: true }, '', target);
-    }
-    markShown(target);
-  }
-  function closePeek() {
-    if (history.state?.fromBoard) history.back();
-    else window.location.replace('#workbench');
-  }
-  function openThread(id: string) {
-    setUnavailable('');
-    leaveToast(`thread:${id}`);
-    const selection = { id, action: cardAction.current?.id === id ? cardAction.current.action : undefined };
-    cardAction.current = null;
-    threadSelection.current = selection;
-    if (activeThreadID.current !== id) {
-      activeThreadID.current = id;
-      threadMutationGeneration.current++;
-      setThread(null);
-      setThreadJobs([]);
-      setThreadPending(false);
-    }
-    void inspectThread(id, selection);
-  }
-  useEffect(() => {
-    if (!session.authenticated || session.must_change_password) return;
-    const previous = activeThreadID.current;
-    if (requestID) {
-      if (fullPage) {
-        boardScroll.current = null;
-        window.scrollTo(0, 0);
-      }
-      if (previous !== requestID) openThread(requestID);
-      else threadHeading.current?.focus({ preventScroll: true });
-    } else if (previous) {
-      activeThreadID.current = '';
-      threadMutationGeneration.current++;
-      threadSelection.current = null;
-      setThreadFocus(null);
-      setThread(null);
-      setThreadJobs([]);
-      if (route === 'workbench' && boardScroll.current !== null) window.scrollTo(0, boardScroll.current);
-      boardScroll.current = null;
-    }
-    // openThread is a new function each render; only a route or session change should open or close a request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestID, fullPage, session.authenticated, session.must_change_password, route]);
-  const renderedThreadID = thread?.id;
-  useEffect(() => {
-    const heading = threadHeading.current;
-    if (!heading || !mounted.current || !threadFocus || threadFocus !== threadSelection.current || renderedThreadID !== threadFocus.id) return;
-    threadSelection.current = null;
-    heading.focus({ preventScroll: true });
-    heading.closest('.request-peek')?.scrollTo(0, 0);
-    if (threadFocus.action) focusCardAction(heading, threadFocus.action);
-    // Narrowing the board can move the selected lane to a second row.
-    if (window.matchMedia(dockedReview).matches) {
-      document.querySelector('.ticket.is-selected')?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [threadFocus, renderedThreadID, route]);
-  const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
-    api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  function sendComment(comment: CommentDraft | CommentWrite) {
-    if (!thread || activeThreadID.current !== thread.id || threadPending || !mounted.current) return false;
-    const id = thread.id;
-    const author = session.principal_id ?? '';
-    const retry = 'key' in comment ? comment : undefined;
-    if (retry && (retry.author !== author || retry.id !== id || !retry.reason || !ticketWrites.snapshot().includes(retry))) return false;
-    const row: CommentWrite = retry ? { ...retry, reason: undefined } : {
-      ...comment, id, author, key: idempotency(), sequence: nextSequence(),
-    };
-    storeComment(row);
-    void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
-      '/v1/threads/' + encodeURIComponent(id) + '/comments', {
-        signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
-        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined, issue_version: row.starting ? thread.github_issue?.version : undefined, start: thread.github_issue && !row.starting ? false : undefined }),
-      }, session.csrf), {
-      retry,
-      saved: result => {
-        removeStoredComment(row);
-        if (ticketWrites.snapshot().includes(row)) {
-          if (result.started_job_id) notify(answerPending(thread) ? 'Answer sent.' : 'Follow-up sent.');
-          else announce(row.steerJob ? 'Note saved.' : 'Comment added.');
-        }
-        void ticketChanged(id);
-        // Keep the returned entry visible until a timeline read catches up.
-        if (result.entry?.id) return { ...row, saved: { ...result.entry, client_id: row.key } };
-      },
-      failed: error => {
-        if (!ticketWrites.snapshot().includes(row)) return;
-        if ((error as ApiError).code === 'issue_changed' && activeThreadID.current === id) void inspectThread(id);
-        const reason = commentFailure(error as ApiError);
-        const failed = { ...row, reason };
-        storeComment(failed);
-        announce('Not sent. ' + reason + '. Try again or discard.', 'assertive');
-        return failed;
-      },
-    }).catch(() => { /* The comment itself shows the refusal. */ });
-    return true;
-  }
-  async function sendInstruction(text: string, key: string, steerJob: string) {
-    if (!thread || activeThreadID.current !== thread.id || threadPending) return false;
-    const id = thread.id;
-    setThreadPending(true);
-    try {
-      const outcome = await runAction({
-        label: (result) => {
-          if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
-          return result.started_job_id ? 'Follow-up sent.' : 'Instructions saved.';
-        },
-        run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop: true, issue_version: thread.github_issue?.version }),
-        }, session.csrf),
-      });
-      if (!outcome.ok) return false;
-      if (activeThreadID.current === id && mounted.current) {
-        threadMutationGeneration.current++;
-        await inspectThread(id);
-        readBoard();
-      }
-      return true;
-    } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
-  }
-  // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
-  const postFollowup = (id: string, body: string, key: string, version?: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, ...(version && { 'Factory-Issue-Version': version }) }, body }, session.csrf);
-  // checkFromBoard asks for a check of a finished request from its card's menu, without opening it. The card has no
-  // project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
-  async function checkFromBoard(id: string) {
-    const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
-    const specification = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification;
-    if (!specification?.repository) throw new Error('Open the ticket to check this work.');
-    const body = JSON.stringify({ repository: specification.repository, task: checkRequestTask });
-    if (boardFollowupAttempt.current?.thread !== id) boardFollowupAttempt.current = { thread: id, key: idempotency() };
-    try {
-      await postFollowup(id, body, boardFollowupAttempt.current!.key);
-    } catch (error) {
-      if ((error as ApiError).code === 'thread_closed') { readBoard(); throw new Error('This ticket is already completed.', { cause: error }); }
-      throw error;
-    }
-    boardFollowupAttempt.current = null;
-    if (!mounted.current) return;
-    void ticketChanged(id);
-  }
-  // Start again, Check and Stop and send are explicit Job actions, not comments.
-  async function sendFollowup(input: { repository: string; task?: string; agent?: string }, notice?: string, updateOf?: string): Promise<boolean> {
-    if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
-    const fingerprint = JSON.stringify({ ...input, update_of: updateOf });
-    if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
-    const latest = threadJobs.at(-1);
-    if (updateOf && !latest) return false;
-    const id = thread.id; const key = updateOf && latest ? 'update-' + latest.id : appendAttempt.current.key; setThreadPending(true);
-    try {
-      const outcome = await runAction({
-        label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
-        run: async () => {
-          try { return await postFollowup(id, fingerprint, key, thread.github_issue?.version); }
-          catch (error) {
-            if ((error as ApiError).code !== 'thread_closed') throw error;
-            if (activeThreadID.current === id && mounted.current) await inspectThread(id);
-            throw new Error('This ticket is already completed. Its current state has been refreshed.', { cause: error });
-          }
-        },
-      });
-      if (!outcome.ok) return false;
-
-      if (activeThreadID.current === id && mounted.current) {
-        threadMutationGeneration.current++;
-        appendAttempt.current = null;
-        await inspectThread(id);
-        readBoard();
-      }
-      return true;
-    } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
-  }
-  async function completeThread() {
-    if (!thread || requestStatus(thread).key === 'done' || threadPending) return; const id = thread.id; setThreadPending(true);
-    try {
-      const outcome = await runAction({
-        label: 'Ticket marked complete.',
-        run: async () => {
-          try { await api(`/v1/threads/${encodeURIComponent(id)}/complete`, { method: 'POST' }, session.csrf); }
-          catch (error) {
-            if ((error as ApiError).code !== 'thread_closed') throw error;
-            if (activeThreadID.current === id && mounted.current) await inspectThread(id);
-            throw new Error('This ticket is already completed. Its current state has been refreshed.', { cause: error });
-          }
-        },
-      });
-      if (outcome.ok && activeThreadID.current === id && mounted.current) { threadMutationGeneration.current++; await inspectThread(id); }
-    } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
-  }
-  // A folder approval is queued. The normal ticket refresh reads the Worker's outcome.
-  async function approveThread(wanted: () => boolean, result: Job, latestID: string): Promise<ApproveOutcome> {
-    if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
-    const id = thread.id; setThreadPending(true);
-    const documents = documentsResult(result);
-    try {
-      const outcome = await runAction({
-        inlineFailure: true, wanted,
-        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${result.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
-        run: async () => {
-          const branch = result.folder_result?.other_branch?.open;
-          const base = result.pull_request?.review?.base;
-          const version = thread.github_issue?.version;
-          const headers = latestID ? { ...(version && { 'Factory-Issue-Version': version }), 'If-Match': '"' + latestID + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
-          return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
-        },
-      });
-      if (!outcome.ok) {
-        const error = outcome.error as ApiError;
-        // Not awaited, so the row has the refusal before it names the new destination.
-        if ((error.code === 'base_changed' || error.code === 'issue_changed' || error.code === 'behind' || error.code === 'comparison_unavailable') && activeThreadID.current === id && mounted.current) void inspectThread(id);
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : result.folder_result?.can_approve ? 'Check the project before retrying. Factory did not respond.' : result.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
-      }
-      if (activeThreadID.current === id && mounted.current) {
-        threadMutationGeneration.current++;
-        await inspectThread(id);
-        readBoard();
-      }
-      return { ok: true };
-    } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
-  }
+  useFollowTicket(auth, address, ticket);
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
     const unsent = loadCompose();
@@ -794,13 +336,6 @@ function App() {
   // A submitter opens Notifications from the Inbox and has no Settings link, so the Inbox stays marked as the current page.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' || current === 'asset' ? 'everything' : current === 'digest' ? 'inbox'
     : current === 'harness' && session.role === 'submitter' ? 'inbox' : current;
-  async function refreshBoard() {
-    const reads = [refreshThreads()];
-    // With older pages loaded, Refresh starts again from the newest one.
-    if (boardScope === 'project') reads.push(loadProjectThreads(false, !projectPagination.current.depth));
-    if (thread && activeThreadID.current === thread.id) reads.push(inspectThread(thread.id));
-    return (await Promise.all(reads)).every(Boolean);
-  }
   // This week opens from Inbox or the command menu.
   const operator = session.role !== 'submitter';
   const pages: ShellPage[] = [
@@ -993,7 +528,7 @@ function App() {
       </>}
       onRefresh={refreshBoard}
       key={session.csrf}
-      threads={moves.size ? boardThreads.map(preview) : boardThreads}
+      threads={previewAll(boardThreads)}
       emptyState={(searching) => initialLoad ? <LoadingRows /> : !boardError && !firstRun && <>
         <EmptyRequests onNewRequest={openNewRequest} searching={searching} />
         {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}
