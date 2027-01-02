@@ -692,7 +692,7 @@ func TestPostgresWorkingInterrupted(t *testing.T) {
 }
 
 func TestWorkingNotes(t *testing.T) {
-	for _, name := range []string{"binary", "folder", "leftovers", "unchanged", "swap", "case", "empty", "large", "replace", "taken", "link", "git", "remove picture", "hard link", "unsupported", "uncertain", "limits", "broken copy", "stop", "restart", "bad version", "bad cursor"} {
+	for _, name := range []string{"binary", "folder", "leftovers", "unchanged", "swap", "case", "empty", "large", "replace", "taken", "link", "git", "remove picture", "hard link", "unsupported", "uncertain", "saved over", "over another", "limits", "broken copy", "stop", "restart", "bad version", "bad cursor"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -832,6 +832,11 @@ func TestWorkingNotes(t *testing.T) {
 				case "uncertain":
 					check(os.Remove(a))
 					check(os.WriteFile(p("new.md"), []byte("0"), 0600))
+				case "saved over":
+					check(os.WriteFile(p("temp"), []byte("edit"), 0600))
+					check(os.Rename(p("temp"), a))
+				case "over another":
+					check(os.Rename(b, a))
 				case "restart", "stop":
 					check(os.Remove(a))
 					check(os.Remove(b))
@@ -871,7 +876,9 @@ func TestWorkingNotes(t *testing.T) {
 				want = []string{"rename:0:pages/001.md", "rename:1:pages/000.md"}
 			case "case":
 				want = []string{"rename:0:pages/000A.md"}
-			case "empty", "git":
+			case "over another":
+				want = []string{"remove:0:", "rename:1:pages/000.md"}
+			case "empty", "git", "saved over":
 				want = []string{"edit:0:"}
 			case "uncertain":
 				want = []string{"create::pages/new.md", "remove:0:"}

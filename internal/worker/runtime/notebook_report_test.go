@@ -47,7 +47,7 @@ func TestPostgresNotebookReport(t *testing.T) {
 			{"readonly", "printf C > pages/a.md; mkdir locked; touch locked/x; chmod 500 locked", "AC", "B", false},
 			{"last", "test ! -e .git; rm pages/*.md; test -z \"$(ls -A pages)\"", "", "", false},
 			{"reference", `test ! -e .factory-followup; test "$(cat "$REF/after/pages/a.md")" = prior; mv pages/a.md "$REF/"`, "A", "B", false},
-			{"unclaimed", "rm pages/a.md; printf C > pages/a.md", "new", "B", false},
+			{"rewritten", "rm pages/a.md; printf C > pages/a.md", "AC", "B", false}, {"saved over", "printf C > tmp; mv tmp pages/a.md", "AC", "B", false},
 			{"false", "mv pages/a.md pages/c.md", "", "B", false},
 			{"double", "mv pages/a.md pages/c.md; printf C > pages/d.md", "", "B", false},
 			{"missing", "rm pages/*.md", "A", "B", true}, {"cut", "rm pages/*.md", "A", "B", true}, {"old", "rm pages/*.md", "A", "B", true},
@@ -310,7 +310,7 @@ func (a handInAgent) Run(_ context.Context, task harness.Task) (harness.Reply, e
 func TestPostgresWorkingNotesHandIn(t *testing.T) {
 	ctx := t.Context()
 	s := runtimePostgresStore(t)
-	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{DashboardOperatorID: "admin", MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,9 +341,9 @@ func TestPostgresWorkingNotesHandIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, _ := json.Marshal(now)
+	answer := now.Verification.Reply
 	for _, want := range []string{"[Dig the beds](#asset/", "[Soil](#asset/"} {
-		if !strings.Contains(string(answer), want) {
+		if !strings.Contains(answer, want) {
 			t.Errorf("no %s in %s", want, answer)
 		}
 	}
