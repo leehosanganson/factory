@@ -19,7 +19,8 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 		return err
 	}
 	var busy bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status IN ('queued','running'))`, id).Scan(&busy); err != nil || busy {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id LEFT JOIN factory_job_provider_attempts p ON p.job_id=j.id
+ WHERE m.thread_id=$1 AND (j.status IN ('queued','running') OR p.attempt_json::jsonb->>'uncertain'='true' AND NOT EXISTS(SELECT FROM factory_job_provider_outcomes WHERE job_id=j.id)))`, id).Scan(&busy); err != nil || busy {
 		return err
 	}
 	blocked, err := blockedTx(ctx, tx, id)
@@ -84,4 +85,38 @@ func (s *PostgresStore) finishTask(ctx context.Context, tx *sql.Tx, id, job stri
 		return err
 	}
 	return s.advanceTasks(ctx, tx, id, tasks)
+}
+
+// A late finish cannot satisfy a task reopened or changed since admission.
+func (s *PostgresStore) cancelChangedTask(ctx context.Context, tx *sql.Tx, id string, c TaskChange, tasks []TicketTask) error {
+	var job, task string
+	var revision int64
+	err := tx.QueryRowContext(ctx, `SELECT r.job_id,r.task_id,r.revision FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id JOIN factory_ticket_tasks k ON k.id=r.task_id WHERE k.thread_id=$1 AND j.status IN ('queued','running')`, id).Scan(&job, &task, &revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	i := taskIndex(tasks, task)
+	if i < 0 {
+		return ErrInvalidTransition
+	}
+	if c.Do != TaskStop && tasks[i].Revision == revision && len(openWaits(tasks, tasks[i])) == 0 {
+		return nil
+	}
+	if s.recoveryNeededWithQuery(ctx, tx, job) {
+		if c.Do == TaskStop {
+			return nil
+		}
+		return ErrInvalidTransition
+	}
+	if err := s.cancelTx(ctx, tx, job); err != nil {
+		return err
+	}
+	if tasks[i].Revision == revision {
+		tasks[i].Revision++
+		_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET revision=revision+1 WHERE id=$1`, task)
+	}
+	return err
 }

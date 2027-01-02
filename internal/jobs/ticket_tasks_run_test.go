@@ -80,3 +80,73 @@ func TestPostgresTaskRunConcurrent(t *testing.T) {
 		t.Fatalf("queued %d jobs", len(snap.Jobs))
 	}
 }
+
+func TestPostgresTaskRunRetry(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("dependent", "builder", nil)
+	b.agentTask("independent", "builder", b.ids())
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	c := b.claim("worker", "builder", "one")
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusFailed, VerificationEvidence{}))
+	c = b.claim("worker", "builder", "two")
+	if !strings.Contains(c.Job.Request.Task, "independent") {
+		t.Fatal(c.Job.Request.Task)
+	}
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "done"}))
+	b.want("first ready", "dependent waiting: first", "independent done")
+	retry := TaskChange{Do: "retry", ID: b.task("first").ID, Revision: 1, Key: "repeat"}
+	b.try("alice", retry, nil)
+	if !b.try("alice", retry, nil).Replayed {
+		t.Fatal("retry repeated")
+	}
+	c = b.claim("worker", "builder", "three")
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "fixed"}))
+	c = b.claim("worker", "builder", "four")
+	b.do(TaskReopen, "first", TaskChange{}, nil)
+	if b.task("first").Result != "fixed" {
+		t.Fatal("lost result")
+	}
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusCanceled, VerificationEvidence{}))
+	b.want("first ready", "dependent waiting: first", "independent done")
+}
+func TestPostgresTaskRunStop(t *testing.T) {
+	for _, order := range []string{"before", "after"} {
+		t.Run(order, func(t *testing.T) {
+			s, b := taskRunBook(t)
+			b.agentTask("first", "builder", nil)
+			b.agentTask("next", "builder", nil)
+			b.try("alice", TaskChange{Do: "start"}, nil)
+			c := b.claim("worker", "builder", "one")
+			if order == "after" {
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}))
+			}
+			b.try("alice", TaskChange{Do: "stop"}, nil)
+			if order == "before" {
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusCanceled, VerificationEvidence{}))
+			}
+			snap, err := s.GetThread(b.id)
+			must(t, err)
+			if snap.Jobs[len(snap.Jobs)-1].Status != StatusCanceled {
+				t.Fatal("still active")
+			}
+			b.try("alice", TaskChange{Do: "start"}, nil)
+			b.claim("worker", "builder", "again")
+		})
+	}
+}
+func TestPostgresTaskRunQuestion(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("next", "builder", b.ids())
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	c := b.claim("worker", "builder", "one")
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "What?", AwaitingAnswer: &AwaitingAnswer{Question: "What?"}}))
+	d := b.claim("worker", "builder", "two")
+	must(t, s.FinishRemoteAttempt(d.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}))
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if snap.Thread.Status != ThreadStatusNeedsAnswer {
+		t.Fatalf("lost question: %s", snap.Thread.Status)
+	}
+}

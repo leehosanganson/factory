@@ -123,6 +123,15 @@ func changeTask(actor, hash string, change TaskChange, result *TaskList) func(co
 		case !errors.Is(err, sql.ErrNoRows):
 			return errTasks
 		}
+		if change.Do == TaskRetry || change.Do == TaskRemove {
+			var linked bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_ticket_task_runs r JOIN factory_jobs j ON j.id=r.job_id WHERE task_id=$1 AND ($2 OR revision=$3 AND j.status IN ('failed','succeeded','canceled')))`, change.ID, change.Do == TaskRemove, change.Revision).Scan(&linked); err != nil {
+				return errTasks
+			}
+			if linked == (change.Do == TaskRemove) {
+				return ErrInvalidTransition
+			}
+		}
 		if change.BadPerson {
 			return ErrTaskPerson
 		}
@@ -178,7 +187,7 @@ func changeTaskIn(actor string, change TaskChange, run func(actor string, change
 }
 
 func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
-	if change.Do == TaskStart || change.TaskAgent != nil && *change.TaskAgent != "" {
+	if change.Do == TaskStart || change.Do == TaskStop || change.Do == TaskRetry || change.TaskAgent != nil && *change.TaskAgent != "" {
 		return TaskList{}, ErrAgentTasks
 	}
 	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
@@ -208,6 +217,14 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_started_by=$2,tasks_stopped=false WHERE id=$1`, id, actor); err != nil {
 				return err
 			}
+		}
+		if change.Do == TaskStop {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_stopped=true WHERE id=$1`, id); err != nil {
+				return err
+			}
+		}
+		if err := s.cancelChangedTask(ctx, tx, id, change, list.Tasks); err != nil {
+			return err
 		}
 		return s.advanceTasks(ctx, tx, id, list.Tasks)
 	})

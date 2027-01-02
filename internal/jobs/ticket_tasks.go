@@ -64,6 +64,8 @@ type TaskStanding struct {
 }
 
 const (
+	TaskStop     = "stop"
+	TaskRetry    = "retry"
 	TaskStart    = "start"
 	TaskAdd      = "add"
 	TaskEdit     = "edit"
@@ -127,7 +129,7 @@ func (c *TaskChange) normalize() (hash string, err error) {
 		return "", ErrInvalidInput
 	}
 	fields := c.TaskAgent != nil || c.Text != nil || c.Person != nil || c.WaitsFor != nil || c.Above != "" || c.Below != ""
-	listAction := c.Do == TaskAdd || c.Do == TaskStart
+	listAction := c.Do == TaskAdd || c.Do == TaskStart || c.Do == TaskStop
 	if listAction != (c.ID == "") || listAction != (c.Revision == 0) || c.Revision < 0 || c.Result != nil && c.Do != TaskComplete {
 		return "", ErrInvalidInput
 	}
@@ -140,7 +142,7 @@ func (c *TaskChange) normalize() (hash string, err error) {
 		if !fields {
 			return "", ErrInvalidInput
 		}
-	case TaskStart, TaskRemove, TaskComplete, TaskSkip, TaskReopen:
+	case TaskStart, TaskStop, TaskRetry, TaskRemove, TaskComplete, TaskSkip, TaskReopen:
 		if fields {
 			return "", ErrInvalidInput
 		}
@@ -279,7 +281,7 @@ func setWaits(tasks []TicketTask, task *TicketTask, ids []string) error {
 
 // apply works on a private copy while the store holds the ticket lock, and returns the new list and the changed task.
 func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, string, error) {
-	if c.Do == TaskStart {
+	if c.Do == TaskStart || c.Do == TaskStop {
 		return tasks, "", nil
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -324,6 +326,12 @@ func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, stri
 		task.State, task.FinishedBy, task.FinishedByKind, task.FinishedAt, task.Result = state, by.ID, by.Kind, now, ""
 	}
 	switch c.Do {
+	case TaskRetry:
+		if task.State != TaskOpen || task.Agent != "" && len(openWaits(tasks, task)) > 0 || task.Agent == "" {
+			return nil, "", ErrTaskWaiting
+		}
+		tasks[i].Revision++
+		return tasks, c.ID, nil
 	case TaskRemove:
 		tasks = slices.Delete(tasks, i, i+1)
 		for j := range tasks {
@@ -463,7 +471,7 @@ func (m *LocalManager) TicketTasks(_ context.Context, id string) ([]TicketTask, 
 
 // ChangeTicketTaskAs answers a stale revision with ErrTaskConflict and the list as it is now.
 func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
-	if change.Do == TaskStart || change.TaskAgent != nil && *change.TaskAgent != "" {
+	if change.Do == TaskStart || change.Do == TaskStop || change.Do == TaskRetry || change.TaskAgent != nil && *change.TaskAgent != "" {
 		return TaskList{}, ErrAgentTasks
 	}
 	actor, err := normalizePrincipalID(actor)
