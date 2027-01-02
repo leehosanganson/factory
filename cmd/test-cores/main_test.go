@@ -145,7 +145,7 @@ func TestALateGroupNamesTheTestThatHangs(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
 		"go.mod":        "module small\n\ngo 1.26\n",
-		"small_test.go": "package small\n\nimport \"testing\"\n\nfunc TestHangs(*testing.T) { select {} }\n",
+		"small_test.go": "package small\n\nimport (\"os\"; \"os/exec\"; \"testing\")\n\nfunc TestHangs(*testing.T) { left := exec.Command(\"sleep\", \"30\"); left.Stdout = os.Stdout; _ = left.Start(); select {} }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -158,11 +158,14 @@ func TestALateGroupNamesTheTestThatHangs(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	began := time.Now()
-	out, err := runGroup(program, []string{"-test.timeout=10m0s"}, []string{"TestHangs"}, began.Add(-10*time.Minute), slots{filepath.Join(dir, "slot")}, "", dir)
-	if err == nil || !strings.Contains(string(out), "TestHangs (") {
+	out, err := runGroup(program, []string{"-test.timeout=10m0s"}, []string{"TestHangs"}, began.Add(-11*time.Minute), slots{filepath.Join(dir, "slot")}, "", dir)
+	if err == nil || !strings.Contains(string(out), "timed out after 1s") || !strings.Contains(string(out), "TestHangs (") || time.Since(began) > 20*time.Second {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := timeLeft("0s", began); got != "0s" {
-		t.Fatalf("a command without a limit got %s", got)
+	// Without a limit there is none, and no group gets more than the limit.
+	for _, limit := range []string{"0s", "500ms", "10m0s"} {
+		if got := timeLeft(limit, time.Now()); got != limit {
+			t.Errorf("a limit of %s became %s", limit, got)
+		}
 	}
 }

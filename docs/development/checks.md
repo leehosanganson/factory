@@ -40,13 +40,13 @@ With nothing to run, it prints `No tests were run` and the reason. The selector 
 
 ## On GitHub
 
-**Quick answer** comes first, about two minutes after a push: format, vet, the web app's rules and build, and at most one minute of `make test-changed`. Review can start then; only **CI result** allows the merge.
+For a code change, **Quick answer** comes first, about two minutes after a push: format, vet, the web app's rules and build, and at most one minute of `make test-changed`. Review can start; only **CI result** allows the merge.
 
 A pull request, also a draft, runs the tests its files can affect and publishes nothing:
 
 | Changed files | Checks |
 | --- | --- |
-| Ordinary `.md` files only | The checks that always run: format, authors, known vulnerabilities, documentation, **CI result**. Documents that tests read or the app embeds run more |
+| Ordinary `.md` files only | The checks that always run: pull request format, authors, known vulnerabilities, documentation, **CI result**. Documents that tests read or the app embeds run more |
 | A page in `workers/` | Build. A changed `worker.json` runs the server checks too |
 | Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL, sandbox, journeys, end-to-end, and the browser tests that read real answers |
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, journeys, end-to-end |
@@ -58,10 +58,10 @@ A pull request, also a draft, runs the tests its files can affect and publishes 
 
 ```sh
 node e2e/changed-tests.mjs origin/main
-FACTORY_E2E_SLOWDOWN=4 pnpm run test:e2e:main --repeat-each=5 --retries=0 <the printed tests>
+FACTORY_E2E_SLOWDOWN=4 pnpm run test:e2e:main --repeat-each=5 --retries=0 --max-failures=1 <the printed tests>
 ```
 
-If the first command prints nothing, stop: the second would run every test. When a check fails twice for the same reason, repair the cause before other work.
+If the first command prints nothing, stop: the second would run every test. When a check fails twice for one reason, repair that cause first.
 
 ## Awkward samples
 

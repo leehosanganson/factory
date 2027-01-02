@@ -250,18 +250,20 @@ func runGroup(program string, args, tests []string, started time.Time, slots slo
 	cmd.Env = testEnv(database)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = 5 * time.Second // A program that a test left behind can keep the output open.
 	err := cmd.Run()
 	return out.Bytes(), err
 }
 
-// timeLeft is what remains of the time limit of the whole package. go test ends this program one minute after that limit
-// and shows nothing of the tests. So a group that started late must stop by itself, and then it names the test that hangs.
+// timeLeft is how long a group may take. go test ends this program one minute after the limit of the package and shows
+// nothing of the tests. So a group that started late must stop within half of that minute, and then it names the test
+// that hangs.
 func timeLeft(limit string, started time.Time) string {
 	whole, err := time.ParseDuration(limit)
 	if err != nil || whole <= 0 {
 		return limit // Zero means no limit.
 	}
-	return max(whole-time.Since(started), time.Second).String()
+	return min(whole, max(whole+30*time.Second-time.Since(started), time.Second)).String()
 }
 
 // saveCoverage makes one coverage file out of those of all processes.
