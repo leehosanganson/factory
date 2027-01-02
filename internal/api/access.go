@@ -14,8 +14,9 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// This file is the one place that decides what a person may open. A handler reads tickets through a viewer
-// and changes them through the narrow writers below; access_guard_test.go refuses other ways in.
+// This file and the access_*.go files named in access_guard_test.go are the one place that decides what a person
+// may open. A handler reads through a viewer and changes tickets through the narrow writers in access_tickets.go.
+// The guard test refuses other ways in.
 
 // viewer is one person, and what they may open as of one read of the project access.
 type viewer struct {
