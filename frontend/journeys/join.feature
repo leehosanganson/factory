@@ -10,16 +10,18 @@ Feature: Another computer
     When I press "Add a computer"
     Then I read "Waiting for the computer…"
     When 15 minutes pass without a connection
-    Then I read "Code too old"
+    Then the code is too old
     When I press "Get new code"
     And I press "Copy command"
     And I press "Copy code"
     And I use the new code on "mac-mini"
+    Then I read "Waiting for mac-mini to start…"
+    When I start Factory on "mac-mini"
     Then mac-mini connects with Claude Code ready and Pi needing a login
-    When I press "Create a ticket"
+    When I press "New ticket" in the window
     Then I see the new ticket form
     When I try to add a computer on a localhost server
-    Then I read "Other computers can’t reach localhost."
+    Then I learn that other computers cannot reach it
 
   Scenario: Remove one of two joined computers
     When I open Compute in Settings

@@ -11,10 +11,9 @@ When('I open Compute in Settings', async ({ page }) => {
   await page.goto(new URL('/ui#settings/compute', page.url()).href);
   await expect(page.getByRole('button', { name: 'Add a computer' })).toBeVisible();
 });
-When('15 minutes pass without a connection', async ({ page, factory }) => {
-  factory.expireWorkerCode();
-  await expect(page.getByRole('main').getByText('Code too old')).toBeVisible();
-});
+When('15 minutes pass without a connection', ({ factory }) => factory.expireWorkerCode());
+// The screen reader hears the same words from a hidden line in the window.
+Then('the code is too old', ({ page }) => expect(page.getByRole('listitem').getByText('Code too old')).toBeVisible());
 When('I use the new code on {string}', async ({ page, factory }, name: string) => {
   await expect(page.getByRole('button', { name: 'Copied' }).last()).toBeVisible();
   const command = await page.getByLabel('Command', { exact: true }).innerText();
@@ -22,11 +21,12 @@ When('I use the new code on {string}', async ({ page, factory }, name: string) =
   const code = await page.evaluate(() => navigator.clipboard.readText());
   expect(code === await page.getByLabel('Code', { exact: true }).innerText()).toBe(true);
   await factory.joinComputer(name, code);
-  await factory.reportAgents(name);
 });
+When('I start Factory on {string}', ({ factory }, name: string) => factory.reportAgents(name));
+When('I press {string} in the window', ({ page }, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true }).click());
 Then('mac-mini connects with Claude Code ready and Pi needing a login', async ({ page }) => {
-  const joined = page.getByRole('region', { name: 'Connected computer' });
-  await expect(joined.getByText('mac-mini')).toBeVisible();
+  const joined = page.getByRole('dialog', { name: 'Add a computer' });
+  await expect(joined.getByText('mac-mini is connected.')).toBeVisible();
   await expect(joined.getByRole('listitem')).toHaveText([/Claude Code.*Ready/, /Pi.*Needs a login/]);
   await expect(page.getByLabel('Code', { exact: true })).toHaveCount(0);
 });
@@ -37,12 +37,14 @@ When('I try to add a computer on a localhost server', async ({ page, factory }) 
   await page.goto(factory.url + '/ui#settings/compute');
   await page.getByRole('button', { name: 'Add a computer' }).click();
 });
+Then('I learn that other computers cannot reach it', ({ page }) => expect(page.getByRole('paragraph').getByText('Other computers can’t reach localhost.')).toBeVisible());
 
 When('I connect {string} and {string} with separate codes', async ({ page, factory }, first: string, second: string) => {
   for (const name of [first, second]) {
     await page.getByRole('button', { name: 'Add a computer' }).click();
     await factory.joinComputer(name, await page.getByLabel('Code', { exact: true }).innerText());
-    await expect(page.getByRole('region', { name: 'Connected computer' }).getByText(name)).toBeVisible();
+    await expect(page.getByRole('dialog').getByText(`Waiting for ${name} to start…`)).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
   }
   await factory.restartController();
   await page.reload();

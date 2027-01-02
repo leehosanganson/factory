@@ -183,7 +183,6 @@ export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: 
   const missing = join.joined?.computers.filter(c => !reported?.some(row => row.id === c.id)) ?? [];
   const rows = reported?.concat(missing.map(c => ({ ...c, name: c.name === c.id ? undefined : c.name,
     paused: false, sandboxed: false, needs_update: false, running: 0, harnesses: [], agents: [] })));
-  const connected = rows?.find(row => row.id === join.connected);
   const item = rows?.find(row => row.id === id);
   const error = failed && 'Could not load compute. Check your connection.';
   useAnnounce(error, 'assertive');
@@ -195,17 +194,22 @@ export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: 
       setRows(current => current?.map(row => row.id === id ? next : row));
       refresh();
     }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : join.joined && <QuietEmpty>Compute not found</QuietEmpty> : <section>
-      {join.content}
-      {join.connected && <section className="join-computer" aria-label="Connected computer">
-        <a className="agent-row" href={computeHref(join.connected)}><Icon name="monitor"/><strong>{connected?.name || join.connected}</strong>{connected?.online && <span>Online</span>}</a>
-        {connected?.harnesses.length ? <div className="agent-tools"><HarnessRows item={connected} joining/></div>
-          : <span className="muted">{connected?.online ? 'Install Claude Code, Codex, OpenCode or Pi.' : 'Waiting for the Worker…'}</span>}
-        <button onClick={onNewRequest}>Create a ticket</button>
-      </section>}
-      <ul className="agent-rows compute-list" aria-label="Compute">{rows.filter(row => row.id !== join.connected).map(row => <li key={row.id}>
+      {join.sheet(computeGuide, id => {
+        const row = rows.find(row => row.id === id);
+        const name = row?.name || id;
+        return row?.online ? <>
+          <p><strong>{name}</strong> is connected.</p>
+          {row.harnesses.length ? <HarnessRows item={row} joining/> : <p>Install Claude Code, Codex, OpenCode or Pi on it.</p>}
+          <div className="join-actions"><button className="secondary" onClick={join.close}>Done</button><button onClick={() => { join.close(); onNewRequest(); }}>New ticket</button></div>
+        </> : <>
+          <p><strong>{name}</strong> joined. Now start it there, with the line that the command printed.</p>
+          <div className="join-wait"><span>Waiting for {name} to start…</span></div>
+        </>;
+      })}
+      <ul className="agent-rows compute-list" aria-label="Compute">{rows.map(row => <li key={row.id}>
         <a className="agent-row compute-row" href={computeHref(row.id)}><Icon name="monitor"/><strong>{row.name || row.id}<small className="agent-role">{row.agents.map(agent => agent.label).join(', ')}</small></strong><State item={row}/><Icon name="next"/></a>
       </li>)}</ul>
-      {!rows.length && !join.content && !join.connected && <QuietEmpty>No compute connected</QuietEmpty>}
+      {!rows.length && <QuietEmpty>No compute connected</QuietEmpty>}
     </section>}
   </Page>;
 }

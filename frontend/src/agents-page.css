@@ -98,18 +98,6 @@
 
 .compute-row > svg:last-child { justify-self: center; margin: 0; }
 .compute-row .compute-state { justify-self: end; }
-.workbench .join-computer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding-block: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
-.join-computer > button { justify-self: start; }
-.join-computer .agent-tools { padding-left: var(--space-8); }
-.join-computer .agent-tools .agent-row > span { max-width: 60%; }
-.join-computer > a.agent-row { text-decoration: none; }
-.join-computer > a.agent-row > span { color: var(--ok); }
-.join-computer .agent-row > .join-expired { color: var(--warn); }
-.join-lines { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--hover); border-radius: var(--radius); }
-.join-lines > div { display: flex; align-items: center; gap: var(--space-2); }
-.join-lines > div + div { border-top: 1px solid var(--line); margin-top: var(--space-2); padding-top: var(--space-2); }
-.join-lines code { flex: 1; overflow-wrap: anywhere; font-family: var(--font-mono); user-select: all; }
-.join-wait { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); font: var(--type-small); }
 .compute-mark { display: grid; place-items: center; width: 48px; height: 48px; background: var(--sunk); border-radius: var(--radius); }
 .compute-mark svg { width: 22px; height: 22px; }
 .compute-rename, .model-key form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; margin-bottom: var(--space-4); }
@@ -161,3 +149,18 @@
   .agent-page .agent-row > strong { max-width: 46%; }
   .workbench button.model-choice, .agent-heading a:not(.icon-action), .agent-row span a { min-height: 44px; }
 }
+.join-sheet { width: min(520px, calc(100vw - 32px)); }
+.join-sheet[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.join-sheet > .sheet-handle { margin-bottom: calc(-1 * var(--space-4)); }
+.join-sheet h2 { margin: 0; }
+.join-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.join-steps { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.join-steps > li { position: relative; padding-left: var(--space-8); counter-increment: step; }
+.join-steps > li::before { content: counter(step); position: absolute; left: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--hover); font: var(--type-small); line-height: 20px; text-align: center; }
+.join-steps a { color: var(--accent); }
+.join-line { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--hover); border-radius: var(--radius); }
+.join-line code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); user-select: all; }
+.join-old { display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-2); }
+.join-old strong { color: var(--warn); }
+.join-wait { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); font: var(--type-small); }
+.join-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

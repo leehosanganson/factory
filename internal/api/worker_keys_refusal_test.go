@@ -185,7 +185,7 @@ func TestAServerWithoutPostgreSQLTakesNoComputers(t *testing.T) {
 	wantAnswer(t, "join", tryJoin(h, "K7QM-2XPD-9HTV", testWorkerKey("a"), "desk"), http.StatusNotFound, "not_found")
 	wantAnswer(t, "a key", remoteRequest(h, "/v1/worker/probe", "", testWorkerKey("a")), http.StatusUnauthorized, "unauthenticated")
 	wantAnswer(t, "the shared secret", remoteRequest(h, "/v1/worker/probe", "", remoteTestSecret), http.StatusNoContent, "")
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"computers":[]}` {
+	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"computers":[],"local_only":false}` {
 		t.Errorf("list: %d %s", w.Code, w.Body)
 	}
 }

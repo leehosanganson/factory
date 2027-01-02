@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
 import { IconButton } from './icons';
+import { Sheet } from './layer';
 import { ListError, LoadingRows } from './page';
 
 export const joinedPath = '/v1/joined-computers';
 type Joined = { can_join: boolean; local_only: boolean; computers: { id: string; name: string; online: boolean; last_seen_at?: string }[] };
 type Code = { id: string; command: string; code: string };
 type Status = { status: 'waiting' | 'expired' } | { status: 'used'; worker_id: string };
-type Panel = 'local' | 'creating' | 'expired' | { waiting: Code } | { connected: string };
+type Panel = 'local' | 'creating' | { expired: Code } | { waiting: Code } | { connected: string };
 
 export function useJoinComputer(csrf: string) {
   const [joined, setJoined] = useState<Joined>();
@@ -17,13 +18,11 @@ export function useJoinComputer(csrf: string) {
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState('');
   const pending = useRef<AbortController | null>(null);
-  const section = useRef<HTMLElement>(null);
-  const add = useRef<HTMLButtonElement>(null);
-  const opened = useRef(false);
   const waiting = typeof panel === 'object' && 'waiting' in panel ? panel.waiting : undefined;
+  const expired = typeof panel === 'object' && 'expired' in panel ? panel.expired : undefined;
   const connected = typeof panel === 'object' && 'connected' in panel ? panel.connected : undefined;
-  useAnnounce(connected && `${connected} connected`);
-  useAnnounce(panel === 'expired' && 'Code too old');
+  useAnnounce(connected && `${connected} joined`);
+  useAnnounce(!!expired && 'Code too old');
   useAnnounce(panel === 'local' && 'Other computers can’t reach localhost.');
   useAnnounce(error || (failed && 'Could not load joined computers.'), 'assertive');
 
@@ -40,11 +39,6 @@ export function useJoinComputer(csrf: string) {
   }, [attempt]);
 
   useEffect(() => () => pending.current?.abort(), []);
-  // The button that was pressed is gone by now, and the keyboard's place with it.
-  useEffect(() => {
-    if (document.activeElement === document.body && (panel || opened.current)) (panel ? section : add).current?.focus({ preventScroll: true });
-    opened.current = !!panel;
-  }, [panel]);
   function cancel() {
     pending.current?.abort();
     setPanel(undefined);
@@ -80,11 +74,11 @@ export function useJoinComputer(csrf: string) {
         if (result.status === 'used') {
           setPanel({ connected: result.worker_id });
           setAttempt(n => n + 1);
-        } else if (result.status === 'expired') setPanel('expired');
+        } else if (result.status === 'expired') setPanel({ expired: waiting! });
         else timer = window.setTimeout(check, 2000);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        if ((cause as ApiError).status === 404) setPanel('expired');
+        if ((cause as ApiError).status === 404) setPanel({ expired: waiting! });
         else setError('Could not check the code.');
       }
     }
@@ -98,19 +92,28 @@ export function useJoinComputer(csrf: string) {
     return () => { stop(); document.removeEventListener('visibilitychange', visibility); };
   }, [waiting, error]);
 
-  const tools = panel && !connected ? <IconButton icon="close" label="Cancel" onClick={cancel}/>
-    : joined?.can_join && <button ref={add} className="page-create" onClick={() => void create()}>Add a computer</button>;
-  const content = panel && !connected && <section ref={section} tabIndex={-1} className="join-computer" aria-label="Add a computer">
-    {panel === 'local' ? <><strong>Other computers can’t reach localhost.</strong><span>Set <code>FACTORY_UI_HOSTNAME</code> to a name they can reach.</span></>
-      : panel === 'expired' ? <div className="agent-row"><strong className="join-expired">Code too old</strong><button className="secondary" onClick={() => void create()}>Get new code</button></div>
+  const tools = joined?.can_join && <button className="page-create" aria-haspopup="dialog" onClick={() => void create()}>Add a computer</button>;
+  const code = waiting || expired;
+  // The caller draws the computer that joined: its agents come from the list of the page.
+  const sheet = (guide: string, arrived: (id: string) => ReactNode) => panel && <Sheet open className="request-composer join-sheet" labelledBy="join-title" onClose={cancel}>
+    <div className="join-heading"><h2 id="join-title">Add a computer</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
+    {connected ? arrived(connected)
+      : panel === 'local' ? <p><strong>Other computers can’t reach localhost.</strong> Set <code>FACTORY_UI_HOSTNAME</code> to a name they can reach.</p>
       : error ? <ListError message={error} retry={() => waiting ? setError('') : void create()}/>
-      : waiting ? <>
-        <div className="join-lines"><CopyLine label="Command" value={waiting.command}/><CopyLine label="Code" value={waiting.code}/></div>
-        <div className="join-wait"><span>Waiting for the computer…</span><span className="muted">Valid for 15 minutes</span></div>
+      : code ? <>
+        <p>Do this on the computer where agents should work.</p>
+        <ol className="join-steps">
+          <li><a href={guide} target="_blank" rel="noopener noreferrer">Install Factory</a></li>
+          <li><span>Run this command to connect it</span><CopyLine label="Command" value={code.command}/></li>
+          <li><span>Enter this code when it asks</span>{expired
+            ? <div className="join-old"><strong>Code too old</strong><button className="secondary" onClick={() => void create()}>Get new code</button></div>
+            : <CopyLine label="Code" value={code.code}/>}</li>
+        </ol>
+        {waiting && <div className="join-wait"><span>Waiting for the computer…</span><span className="muted">Valid for 15 minutes</span></div>}
       </> : <LoadingRows/>}
-  </section>;
+  </Sheet>;
   const failure = failed && <ListError message="Could not load joined computers." retry={() => setAttempt(n => n + 1)}/>;
-  return { joined, tools, content, connected, failure };
+  return { joined, tools, sheet, close: cancel, failure };
 }
 
 function CopyLine({ label, value }: { label: string; value: string }) {
@@ -127,6 +130,6 @@ function CopyLine({ label, value }: { label: string; value: string }) {
       setError('Could not copy. Select the text instead.');
     }
   }
-  return <><div><code aria-label={label}>{value}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy ' + label.toLowerCase()} onClick={() => void copy()} onBlur={() => setCopied(false)}/></div>
+  return <><div className="join-line"><code aria-label={label}>{value}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy ' + label.toLowerCase()} onClick={() => void copy()} onBlur={() => setCopied(false)}/></div>
     {error && <span data-message="error" className="error">{error}</span>}</>;
 }
