@@ -37,7 +37,7 @@ Keep these slices fixed across iterations unless the evaluation-boundary rule ab
 | WF | Shared workflow execution | `internal/workflow/`, including its local CLI and REST-worker call boundaries |
 | API | REST API | `internal/api/`, including authentication, routing, endpoint behavior, projections and relevant API tests |
 | JOB | Job domain and persistence | `internal/jobs/`, including in-memory, SQLite and PostgreSQL implementations and shared store-contract tests |
-| WORKER | Worker execution and provider effects | `internal/worker/`, `internal/provider/`, and their job/workspace/workflow integration points |
+| WORKER | Worker execution and provider effects | `internal/worker/`, especially `internal/worker/runtime/`, `internal/provider/`, and their job/workspace/workflow integration points |
 | RUNTIME | Server composition and lifecycle | `internal/server/`, especially `internal/server/runtime/` |
 | WS | Workspace lifecycle | `internal/workspace/` and its worker/runtime callers |
 | INTAKE | Issue intake and polling | `internal/issue/`, `internal/issue/poller/`, and canonical job admission integration |
