@@ -30,6 +30,18 @@ func TestEveryTestRunsOnExactlyOneComputer(t *testing.T) {
 	}
 }
 
+// A computer with one name more in its list still has the same tests of the others.
+func TestShareDependsOnTheNameAlone(t *testing.T) {
+	tests := []string{"TestA", "TestB", "TestC", "TestD", "TestE"}
+	for number := 1; number <= 2; number++ {
+		want := share(tests, number, 2)
+		got := slices.DeleteFunc(share(append([]string{"TestDebug"}, tests...), number, 2), func(name string) bool { return name == "TestDebug" })
+		if !slices.Equal(got, want) {
+			t.Fatalf("part %d runs %v, want %v", number, got, want)
+		}
+	}
+}
+
 // TestSameAnswerAsGoTest runs a small package with and without the helper: the same tests run once, a failed or a
 // stopped test fails the package, and the coverage is the same.
 func TestSameAnswerAsGoTest(t *testing.T) {
@@ -119,7 +131,7 @@ func TestJoinedCoverageRefusesIncompleteFiles(t *testing.T) {
 	if want := "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1 1\n"; err != nil || string(got) != want {
 		t.Fatalf("%v %q", err, got)
 	}
-	for _, bad := range []string{"", "mode: set", "mode: count\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1 0\n", "mode: set\na/b.go:1.2,3.4 2 1\n", "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1", "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1\n", whole + "a/c.go:1.1,2.2 1 0\n"} {
+	for _, bad := range []string{"", "mode: set", "mode: count\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1 0\n", "mode: set\na/b.go:1.2,3.4 2 1\n", "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1,6.2 1", "mode: set\na/b.go:1.2,3.4 2 1\na/b.go:5.1\n", whole + "a/b.go:5.1,6.2 1 0\n", "mode: set\na/b.go:1.2,3.4 2 7\na/b.go:5.1,6.2 1 0\n", whole + "a/c.go:1.1,2.2 1 0\n"} {
 		if got, err := joinCoverage([][]byte{[]byte(whole), []byte(bad)}); err == nil {
 			t.Fatalf("%q was joined: %q", bad, got)
 		}

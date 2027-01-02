@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"net/url"
@@ -141,13 +142,27 @@ func runWhole(program string, args []string, slots slots, out io.Writer) error {
 }
 
 // testEnv is the surroundings of one test process. Tests put their files in GOTMPDIR when it is set. That is the disk,
-// where go test builds, and TMPDIR can be memory.
+// where go test builds, and TMPDIR can be memory. Tests also run programs from there, and some computers forbid that in
+// memory: then GOTMPDIR stays.
 func testEnv(database string) []string {
-	env := append(os.Environ(), "GOTMPDIR=")
+	env := os.Environ()
+	if programsRunIn(os.TempDir()) {
+		env = append(env, "GOTMPDIR=")
+	}
 	if database != "" {
 		env = append(env, postgresURL+"="+database)
 	}
 	return env
+}
+
+func programsRunIn(dir string) bool {
+	dir, err := os.MkdirTemp(dir, "test-cores-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := filepath.Join(dir, "program")
+	return os.WriteFile(program, []byte("#!/bin/sh\n"), 0o700) == nil && exec.Command(program).Run() == nil
 }
 
 func parsePart(part string) (number, parts int, err error) {
@@ -192,11 +207,14 @@ func listTests(program string, args []string) (tests []string, whole bool, err e
 	return tests, false, nil
 }
 
-// share gives one of several computers its tests: every test belongs to exactly one of them.
+// share gives one of several computers its tests: every test belongs to exactly one of them. The name decides, not the
+// place in the list, so that computers with different lists cannot both leave out the same test.
 func share(tests []string, number, parts int) []string {
 	var mine []string
-	for i, name := range tests {
-		if i%parts == number-1 {
+	for _, name := range tests {
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte(name))
+		if int(hash.Sum32()%uint32(parts)) == number-1 {
 			mine = append(mine, name)
 		}
 	}
@@ -287,6 +305,9 @@ func joinCoverage(profiles [][]byte) ([]byte, error) {
 			}
 			if _, known := visits[part[1]]; i > 0 && !known {
 				return nil, errors.New("the coverage files are about different code")
+			}
+			if seen[part[1]] || mode == "mode: set" && count > 1 {
+				return nil, fmt.Errorf("a coverage file has the wrong line %q", line)
 			}
 			visits[part[1]] += count
 			seen[part[1]] = true
