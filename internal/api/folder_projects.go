@@ -897,7 +897,9 @@ func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
 	if !h.limitFolderReport(w, r, &request) {
 		return
 	}
-	writeJSON(w, http.StatusOK, h.folders.sync(request))
+	answer := h.folders.sync(request)
+	h.moveFolders()
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // folderView is what the Settings card shows.
@@ -921,8 +923,25 @@ type folderProjectView struct {
 	Title     string `json:"title,omitempty"`
 }
 
-// folderStatus builds the view. A name another project or a notebook of the database already uses is
-// shown as needing a rename, whatever the Worker reported. Factory does not touch such a folder.
+// leftBehind tells whether a folder is what stayed on the Worker after its notebook moved to the database. Another project
+// that only has the same name is not. A folder that Factory cannot use does not say what it is.
+func (f *folderRegistry) leftBehind(project FolderProject, home restjobs.NotebookHome) bool {
+	if !home.Moved || project.State == string(projectsfolder.StateReady) && project.Kind != projectsfolder.NotebookKind {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, report := range f.workers {
+		if home.Worker != "" && id != home.Worker && slices.Contains(report.reported, project.Name) {
+			return false
+		}
+	}
+	return true
+}
+
+// folderStatus builds the view. The folder of a notebook that moved to the database is left out. A name another project or a
+// notebook of the database already uses is shown as needing a rename, whatever the Worker reported. Factory does not touch
+// such a folder.
 func (h *Handler) folderStatus() folderView {
 	view := folderView{Projects: []folderProjectView{}}
 	if h.folders != nil {
@@ -945,11 +964,21 @@ func (h *Handler) folderStatus() folderView {
 	}
 	view.Available = true
 	taken := h.folderTaken()
-	kept, _ := h.databaseNotebooks(context.Background())
+	homes, _ := notebookHomes(context.Background(), h.notes)
+	kept := map[string]restjobs.NotebookHome{}
+	for _, home := range homes {
+		if !home.Copying {
+			kept[home.Notebook] = home
+		}
+	}
 	for _, project := range projects {
 		state, reason := project.State, project.Reason
-		if namesFolder(kept, project.Name) || state == string(projectsfolder.StateReady) && taken(project.Name) {
-			state, reason = string(projectsfolder.StateRename), "Another project already uses this name. Rename this folder."
+		home, inDatabase := kept[project.Name]
+		if inDatabase && f.leftBehind(project, home) {
+			continue
+		}
+		if inDatabase || state == string(projectsfolder.StateReady) && taken(project.Name) {
+			state, reason = string(projectsfolder.StateRename), moveTaken
 		}
 		view.Projects = append(view.Projects, folderProjectView{Name: project.Name, Versioned: project.Versioned, State: state, Reason: reason, Kind: project.Kind, Title: project.Title})
 	}

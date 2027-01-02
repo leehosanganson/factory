@@ -37,9 +37,6 @@ func (s *PostgresStore) ReserveProposalPicture(ctx context.Context, a AttemptHan
 		if file.checkRoom(names) != nil {
 			return ErrNoteResult
 		}
-		if err := preventImportUndo(ctx, tx, notebook); err != nil {
-			return err
-		}
 		key = newNoteID()
 		result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_proposal_pictures(object_key,job_id,generation,upload,name,size_bytes,sha256,changed_us)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, key, a.JobID, a.Generation, upload, file.Name, file.Size, file.SHA256, time.Now().UnixMicro())

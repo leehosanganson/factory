@@ -12,17 +12,39 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// The commit alone does not identify the computer or its uncommitted files.
-// ImportOrigin waits for a move or an undo that is still being saved, so a caller whose
-// answer was lost learns what really happened.
-func (s *PostgresStore) ImportOrigin(ctx context.Context, notebook string) (string, bool, error) {
-	var origin string
-	var undo bool
-	err := s.db.QueryRowContext(ctx, `SELECT worker_head,import_undoable FROM factory_notebook_homes WHERE notebook=$1 AND home='database' FOR SHARE`, notebook).Scan(&origin, &undo)
-	if err == sql.ErrNoRows {
-		return "", false, nil
+// LockNotebookMoves lets one server at a time move notebooks or clean up after a move, so none takes the copy of another
+// server for one that was left behind. The transaction only holds the lock: PostgreSQL frees it also when the server dies.
+func (s *PostgresStore) LockNotebookMoves(ctx context.Context) (func(), bool, error) {
+	if err := s.checkLiveOpen(); err != nil {
+		return nil, false, err
 	}
-	return origin, undo, err
+	// Once taken, the lock outlives ctx: a move that ran out of time still cleans up after itself.
+	held, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	tx, err := s.db.BeginTx(held, nil)
+	if err != nil {
+		cancel()
+		return nil, false, err
+	}
+	var mine bool
+	err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('factory_notebook_moves:'||current_schema(), 0))`).Scan(&mine)
+	release := func() { _ = tx.Rollback(); cancel() }
+	if err != nil || !mine || !stop() {
+		release()
+		return nil, false, errors.Join(err, ctx.Err())
+	}
+	return release, true, nil
+}
+
+// ImportOrigin names the folder a notebook of the database came from. It waits for a switch that is still being saved, so
+// a caller whose answer was lost learns what really happened.
+func (s *PostgresStore) ImportOrigin(ctx context.Context, notebook string) (string, error) {
+	var home, origin string
+	err := s.db.QueryRowContext(ctx, `SELECT home,worker_head FROM factory_notebook_homes WHERE notebook=$1 FOR SHARE`, notebook).Scan(&home, &origin)
+	if err == sql.ErrNoRows || err == nil && home != "database" {
+		return "", nil
+	}
+	return origin, err
 }
 
 func (s *PostgresStore) SwitchNotebookImport(ctx context.Context, notebook string, list projectsfolder.MoveList, keys map[int]string) error {
@@ -43,10 +65,10 @@ func (s *PostgresStore) SwitchNotebookImport(ctx context.Context, notebook strin
 		if list.Fingerprint != "" {
 			origin += ":" + list.Fingerprint
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_notebook_homes SET home='database',state='ready',worker_head=$2,import_undoable=true,changed_us=(extract(epoch FROM clock_timestamp())*1000000)::bigint WHERE notebook=$1`, notebook, origin); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_notebook_homes SET home='database',state='ready',worker_head=$2,changed_us=(extract(epoch FROM clock_timestamp())*1000000)::bigint WHERE notebook=$1`, notebook, origin); err != nil {
 			return err
 		}
-		return moveJournals(ctx, tx, notebook, false)
+		return moveJournals(ctx, tx, notebook)
 	})
 }
 
@@ -167,10 +189,10 @@ func compareImport(ctx context.Context, tx *sql.Tx, notebook string, items []pro
 
 // Moving all journals in the switch transaction leaves no crash window between
 // choosing a home and making even unopened pages available under their new keys.
-func moveJournals(ctx context.Context, tx *sql.Tx, notebook string, undo bool) error {
+func moveJournals(ctx context.Context, tx *sql.Tx, notebook string) error {
 	rows, err := tx.QueryContext(ctx, `SELECT path,'notes/'||id FROM factory_notes n WHERE notebook=$1 AND (
- EXISTS(SELECT FROM factory_live_pages WHERE notebook=$1 AND page IN (n.path,'notes/'||n.id)) OR
- EXISTS(SELECT FROM factory_live_page_comments WHERE notebook=$1 AND page IN (n.path,'notes/'||n.id)))`, notebook)
+ EXISTS(SELECT FROM factory_live_pages WHERE notebook=$1 AND page=n.path) OR
+ EXISTS(SELECT FROM factory_live_page_comments WHERE notebook=$1 AND page=n.path))`, notebook)
 	if err != nil {
 		return err
 	}
@@ -187,62 +209,36 @@ func moveJournals(ctx context.Context, tx *sql.Tx, notebook string, undo bool) e
 		return err
 	}
 	for _, pair := range pairs {
-		from, to := pair[0], pair[1]
-		if undo {
-			from, to = to, from
-		}
-		if err := moveLivePage(ctx, tx, notebook, from, to); err != nil {
+		if err := moveLivePage(ctx, tx, notebook, pair[0], pair[1]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// Called under the home row's update lock, in the same transaction as the change.
-func preventImportUndo(ctx context.Context, tx *sql.Tx, notebook string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE factory_notebook_homes SET import_undoable=false WHERE notebook=$1 AND import_undoable`, notebook)
-	return err
-}
-
+// UnfinishedNotebookImports lists the copies that stopped halfway and those whose files are still to be deleted. Only
+// under LockNotebookMoves is none of them another server's copy at work. An older server could still take back a notebook it
+// moved; from here on none can.
 func (s *PostgresStore) UnfinishedNotebookImports(ctx context.Context) ([]string, error) {
 	if err := s.checkLiveOpen(); err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE factory_notebook_homes SET import_undoable=false WHERE import_undoable`); err != nil {
 		return nil, err
 	}
 	return queryNames(ctx, s.db, `SELECT notebook FROM factory_notebook_homes WHERE home='worker' ORDER BY notebook`)
 }
 
+// AbortNotebookImport throws an unfinished copy away. The notebook in the folder can then be changed again.
 func (s *PostgresStore) AbortNotebookImport(ctx context.Context, notebook string) ([]string, error) {
-	return s.returnNotebook(ctx, notebook, "abort")
-}
-
-// The caller first checks the Worker head and fingerprint against the original inventory.
-func (s *PostgresStore) UndoNotebookImport(ctx context.Context, notebook string) ([]string, error) {
-	for attempt := 0; ; attempt++ {
-		keys, err := s.returnNotebook(ctx, notebook, "undo")
-		var state interface{ SQLState() string }
-		if attempt >= 2 || !errors.As(err, &state) || state.SQLState() != "40P01" {
-			return keys, err
-		}
-	}
-}
-
-func (s *PostgresStore) returnNotebook(ctx context.Context, notebook, step string) ([]string, error) {
 	var keys []string
-	err := s.importTx(ctx, notebook, step, func(tx *sql.Tx) error {
-		if step == "undo" {
-			if err := checkImportJobs(ctx, tx, notebook); err != nil {
-				return err
-			}
-			if err := moveJournals(ctx, tx, notebook, true); err != nil {
-				return err
-			}
-		}
+	err := s.importTx(ctx, notebook, "abort", func(tx *sql.Tx) error {
 		for _, q := range []string{
 			`DELETE FROM factory_note_snapshots WHERE notebook=$1`,
 			`DELETE FROM factory_note_version_files WHERE note_id IN (SELECT id FROM factory_notes WHERE notebook=$1)`,
 			`DELETE FROM factory_note_versions WHERE note_id IN (SELECT id FROM factory_notes WHERE notebook=$1)`,
 			`DELETE FROM factory_notes WHERE notebook=$1`,
-			`UPDATE factory_notebook_homes SET home='worker',state='ready',worker_head='',import_undoable=false WHERE notebook=$1`,
+			`UPDATE factory_notebook_homes SET state='ready' WHERE notebook=$1`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, notebook); err != nil {
 				return err

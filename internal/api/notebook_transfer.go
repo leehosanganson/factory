@@ -3,26 +3,26 @@ package restapi
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/filestore"
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 const (
-	moveUpdate      = "Update Factory's helper to move these notes."
-	moveStorage     = "Factory has no place for pictures and files yet."
-	moveFileError   = "Factory could not store and check the files. Check file storage and try again."
-	moveUndoRefused = "Factory cannot undo this move. Keep using the notes in the database."
-	moveLate        = "The notes moved. Check the folder for later changes before you put it away."
-	moveStopped     = "Factory could not finish moving these notes. Try again."
+	moveUpdate    = "Update Factory's helper to move these notes."
+	moveStorage   = "Factory has no place for pictures and files yet."
+	moveFileError = "Factory could not store and check the files. Check file storage."
+	moveLate      = "The notes moved. Check the folder for later changes before you put it away."
+	moveStopped   = "Factory could not finish moving these notes. It tries again by itself."
+	moveUnsaved   = "Factory could not save the last words of an open note yet."
+	moveTyping    = "Somebody is writing in this notebook."
+	moveRunning   = "An agent is working in this notebook. It moves when the agent is done."
 )
 
 type transferStatus struct {
@@ -44,7 +44,8 @@ func (n *notebookRegistry) setTransfer(name string, status transferStatus) {
 	n.transfers[name] = status
 }
 
-func (h *Handler) notebookTransfer(w http.ResponseWriter, r *http.Request, name string, undo bool) {
+// showMove answers whether a notebook is in a folder or in the database, and why it still waits in the folder.
+func (h *Handler) showMove(w http.ResponseWriter, r *http.Request, name string) {
 	if !projectsfolder.ValidName(name) || r.URL.RawQuery != "" || r.URL.ForceQuery || h.folders == nil {
 		writeNotFound(w)
 		return
@@ -54,78 +55,36 @@ func (h *Handler) notebookTransfer(w http.ResponseWriter, r *http.Request, name 
 	n.mu.Lock()
 	status, known := n.transfers[name]
 	n.mu.Unlock()
-	var homes []restjobs.NotebookHome
-	var err error
-	if h.notes != nil {
-		homes, err = readHomes(r.Context(), h.notes, name)
-	}
+	homes, err := notebookHomes(r.Context(), h.notes, name)
 	if err != nil {
-		writePageAnswer(w, nil, locationFailure(r.Context(), err))
+		writePageAnswer(w, nil, err)
 		return
 	}
 	projects, _ := h.folders.known(nil)
-	i := slices.IndexFunc(projects, func(p FolderProject) bool {
-		return p.Name == name && (p.Kind == projectsfolder.NotebookKind || p.State != "ready")
-	})
-	if len(homes) == 0 && i < 0 && !known {
+	if len(homes) == 0 && !known && !slices.ContainsFunc(projects, func(p FolderProject) bool {
+		return p.Name == name && (p.Kind == projectsfolder.NotebookKind || p.State != string(projectsfolder.StateReady))
+	}) {
 		writeNotFound(w)
 		return
 	}
-	database := len(homes) > 0 && !homes[0].Copying
-	if r.Method == http.MethodGet {
-		if status.State != "checking" && status.State != "undoing" && status.State != "copying" {
-			status.State = "folder"
-			if database {
-				status.State = "database"
-			} else if len(homes) > 0 {
-				status.State = "copying"
-			}
+	switch {
+	case len(homes) > 0 && !homes[0].Copying:
+		// Another server may have moved it after this one saw it wait.
+		if status.State != "database" {
+			status = transferStatus{State: "database"}
 		}
-		writeJSON(w, 200, status)
-		return
+	case status.State == "checking" || status.State == "copying":
+	case len(homes) > 0:
+		status.State = "copying"
+	default:
+		status.State = "folder"
 	}
-	if h.notes == nil {
-		writeError(w, 409, "not_available", "Moving notes requires PostgreSQL.")
-		return
-	}
-	if !n.move.TryLock() {
-		errNotebookMoving.respond(w)
-		return
-	}
-	// A move that just ended may have changed the home since the first look.
-	if homes, err = readHomes(r.Context(), h.notes, name); err != nil {
-		n.move.Unlock()
-		writePageAnswer(w, nil, locationFailure(r.Context(), err))
-		return
-	}
-	database = len(homes) > 0 && !homes[0].Copying
-	if database != undo || len(homes) > 0 && !database {
-		n.move.Unlock()
-		writeError(w, 409, "not_available", notebookNotAvailableMessage)
-		return
-	}
-	title := name
-	if i >= 0 && projectsfolder.ValidNotebookTitle(projects[i].Title) {
-		title = projects[i].Title
-	}
-	status = transferStatus{State: "checking"}
-	if undo {
-		status.State = "undoing"
-	}
-	n.setTransfer(name, status)
-	go func() {
-		defer n.move.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		result := h.transfer(ctx, name, title, undo)
-		n.setTransfer(name, result)
-	}()
-	writeJSON(w, 202, status)
+	writeJSON(w, 200, status)
 }
 
 func transferError(err error) string {
 	switch err.Error() {
-	case projectsfolder.MoveUnfinished, "An agent is working in this notebook. Move it when the agent is done.", "Review the waiting changes first.":
+	case projectsfolder.MoveUnfinished, moveRunning, "Review the waiting changes first.":
 		return err.Error()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -150,15 +109,9 @@ func moveBlock(list projectsfolder.MoveList) string {
 	return ""
 }
 
-func (owner moveHolder) proof(list projectsfolder.MoveList) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(owner.worker+"\x00"+list.Fingerprint)))
-}
-
-func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (status transferStatus) {
+// transfer copies a notebook from its folder, compares the copy and switches to it. The folder stays as it is.
+func (h *Handler) transfer(ctx context.Context, name, title string) (status transferStatus) {
 	status.State = "folder"
-	if undo {
-		status.State = "database"
-	}
 	fail := func(reason string) transferStatus {
 		if reason == "not_found" {
 			reason = moveFailed
@@ -175,7 +128,7 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 	if reason != "" {
 		return fail(reason)
 	}
-	if h.config.FileStore == nil && !undo {
+	if h.config.FileStore == nil {
 		return fail(moveStorage)
 	}
 	first, reason := owner.list(ctx, h, name, projectsfolder.MoveRequest{})
@@ -187,56 +140,14 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 		status.Reviews = moveReviewLinks(ctx, h.manager, name, first.Waiting)
 		return fail(reason)
 	}
-	if undo {
-		origin, allowed, err := h.notes.ImportOrigin(ctx, name)
-		if err != nil || !allowed || origin != first.Head+":"+owner.proof(first) {
-			return fail(moveUndoRefused)
-		}
-		if reason := h.pendingUpload(name); reason != "" {
-			return fail(reason)
-		}
-		h.live.delegations.createMu.Lock()
-		f.reports.Lock()
-		f.mu.Lock()
-		reason = f.checkHolderLocked(name, owner)
-		f.mu.Unlock()
-		var keys []string
-		if reason == "" {
-			keys, err = h.notes.UndoNotebookImport(ctx, name)
-		}
-		f.reports.Unlock()
-		h.live.delegations.createMu.Unlock()
-		if reason != "" {
-			return fail(reason)
-		}
-		if errors.Is(err, restjobs.ErrNotebookImport) {
-			return fail(moveUndoRefused)
-		}
-		if err != nil {
-			// A lost COMMIT reply may hide an undo that took place.
-			h.retryTransfers()
-			readCtx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
-			defer cancel()
-			origin, _, readErr := h.notes.ImportOrigin(readCtx, name)
-			if readErr == nil && origin != "" {
-				return fail(transferError(err))
-			}
-			if readErr != nil {
-				return transferStatus{State: "unknown", Message: moveStopped}
-			}
-			h.retirePages(name, true)
-			return transferStatus{State: "folder"}
-		}
-		h.retirePages(name, true)
-		if !h.cleanTransfer(ctx, name, keys) {
-			h.retryTransfers()
-		}
-		return transferStatus{State: "folder"}
-	}
 	for _, page := range h.live.openPages(name) {
 		if _, err := h.checkpointLive(ctx, page, false); err != nil {
-			return fail(moveStopped)
+			return fail(moveUnsaved)
 		}
+	}
+	// Reading the folder can take minutes, and somebody may have started to write since.
+	if h.live.typing(name) {
+		return fail(moveTyping)
 	}
 	if reason := h.pendingUpload(name); reason != "" {
 		return fail(reason)
@@ -245,7 +156,7 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 	err := h.notes.BeginNotebookImport(ctx, name, title, first)
 	h.live.delegations.createMu.Unlock()
 	if err != nil {
-		// Also when the name is taken: an undo that ended late can have left its files behind.
+		// Also when the name is taken: an earlier copy can have left files that are still to be deleted.
 		h.retryTransfers()
 		return fail(transferError(err))
 	}
@@ -265,8 +176,9 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 		return fail(reason)
 	}
 	list := copyTo.list
-	proof := owner.proof(list)
-	list.Fingerprint = proof
+	files := list.Fingerprint
+	// The commit alone names neither the files that are not committed nor the computer.
+	list.Fingerprint += ":" + owner.worker
 	// Serialize new reports with the switch, not folder lookups or the Worker queue.
 	f.reports.Lock()
 	f.mu.Lock()
@@ -284,22 +196,24 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 		// A lost COMMIT reply is not evidence of rollback. Abort only a Worker home.
 		readCtx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
 		defer cancel()
-		origin, _, readErr := h.notes.ImportOrigin(readCtx, name)
+		origin, readErr := h.notes.ImportOrigin(readCtx, name)
 		if readErr != nil {
 			h.retryTransfers()
 			return transferStatus{State: "unknown", Message: moveStopped}
 		}
-		if origin != list.Head+":"+proof {
+		if origin != list.Head+":"+list.Fingerprint {
 			h.abortTransfer(name)
 			return fail(transferError(err))
 		}
 	}
-	h.retirePages(name, false)
+	h.retirePages(name)
 	status.State = "database"
 	status.Skipped = len(report.Skipped) + report.SkippedOmitted
+	log.Printf("notebook: %q moved from its folder into the database: %d notes, %d versions, %d files, %d older versions skipped", name, report.Notes, report.Versions, report.Pictures+report.Uploads, status.Skipped)
 	last, reason := owner.list(ctx, h, name, projectsfolder.MoveRequest{})
-	if reason != "" || moveBlock(last) != "" || last.Head != list.Head || owner.proof(last) != proof {
+	if reason != "" || moveBlock(last) != "" || last.Head != list.Head || last.Fingerprint != files {
 		status.Message = moveLate
+		log.Printf("notebook: %q: %q", name, moveLate)
 	}
 	return status
 }
@@ -315,9 +229,9 @@ func (h *Handler) pendingUpload(name string) string {
 	return ""
 }
 
-func (h *Handler) retirePages(name string, undo bool) {
+func (h *Handler) retirePages(name string) {
 	for _, page := range h.live.openPages(name) {
-		if strings.HasPrefix(page.page, liveNotePrefix) == undo {
+		if !strings.HasPrefix(page.page, liveNotePrefix) {
 			h.live.forget(page)
 		}
 	}
@@ -411,6 +325,9 @@ func (h *Handler) retryTransfers() {
 		n.retry = time.AfterFunc(time.Minute, func() { n.mu.Lock(); n.retry = nil; n.mu.Unlock(); h.recoverTransfers() })
 	}
 }
+
+// recoverTransfers cleans up after copies that stopped halfway. While another server moves a notebook it waits: that copy
+// is at work, not left behind.
 func (h *Handler) recoverTransfers() {
 	if !h.notebooks.move.TryLock() {
 		h.retryTransfers()
@@ -420,7 +337,17 @@ func (h *Handler) recoverTransfers() {
 	ctx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
 	defer cancel()
 	names, err := h.notes.UnfinishedNotebookImports(ctx)
-	if err != nil {
+	if err == nil && len(names) == 0 {
+		return
+	}
+	release, free, err := h.notes.LockNotebookMoves(ctx)
+	if err != nil || !free {
+		h.retryTransfers()
+		return
+	}
+	defer release()
+	// A move of another server may have ended since the first look.
+	if names, err = h.notes.UnfinishedNotebookImports(ctx); err != nil {
 		h.retryTransfers()
 		return
 	}

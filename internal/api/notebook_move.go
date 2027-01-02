@@ -20,8 +20,8 @@ const (
 	moveSlow       = "Reading these notes took too long."
 	moveAway       = "The computer with these notes is not connected."
 	moveDuplicate  = "Two computers have a folder with this name. Disconnect one first."
-	moveChanged    = "The notes changed during the move. Nothing was moved. Try again."
-	moveIncomplete = "The check stopped before it could finish. Try again."
+	moveChanged    = "The notes changed during the move, so they stay in the folder for now."
+	moveIncomplete = "The check stopped before it could finish."
 	moveFailed     = "Factory cannot read these files."
 )
 
@@ -143,7 +143,7 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 	if h.notes == nil {
 		m.block("Moving notes requires PostgreSQL.")
 	}
-	jobs, err := h.manager.UnfinishedJobs(ctx)
+	runs, err := h.moveRuns(ctx, name)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			m.block(moveSlow)
@@ -153,16 +153,8 @@ func (h *Handler) checkNotebookMove(w http.ResponseWriter, r *http.Request, name
 		writeJSON(w, http.StatusOK, m)
 		return
 	}
-	for _, job := range jobs {
-		if job.Request.Repository != name {
-			continue
-		}
-		if job.Request.Combine != nil {
-			m.block(projectsfolder.MoveUnfinished)
-		}
-		if job.Status == restjobs.StatusRunning {
-			m.block("An agent is working in this notebook. Move it when the agent is done.")
-		}
+	for _, reason := range runs {
+		m.block(reason)
 	}
 	holder, reason := h.folders.moveHolder(name)
 	if reason != "" {

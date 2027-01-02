@@ -42,7 +42,7 @@ func checkImportJobs(ctx context.Context, tx *sql.Tx, notebook string) error {
 		return errors.New(projectsfolder.MoveUnfinished)
 	}
 	if running {
-		return errors.New("An agent is working in this notebook. Move it when the agent is done.")
+		return errors.New("An agent is working in this notebook. It moves when the agent is done.")
 	}
 	if combine {
 		return errors.New(projectsfolder.MoveUnfinished)
@@ -93,19 +93,14 @@ func (s *PostgresStore) importTx(ctx context.Context, notebook, step string, cha
 		}
 	}
 	var home, state string
-	var undoable bool
-	err = tx.QueryRowContext(ctx, `SELECT home,state,import_undoable FROM factory_notebook_homes WHERE notebook=$1 FOR UPDATE`, notebook).Scan(&home, &state, &undoable)
+	err = tx.QueryRowContext(ctx, `SELECT home,state FROM factory_notebook_homes WHERE notebook=$1 FOR UPDATE`, notebook).Scan(&home, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotebookImport
 	}
 	if err != nil {
 		return err
 	}
-	if step == "undo" {
-		if home != "database" || !undoable {
-			return ErrNotebookImport
-		}
-	} else if home != "worker" || step != "abort" && state != step {
+	if home != "worker" || step != "abort" && state != step {
 		return ErrNotebookImport
 	}
 	if err := change(tx); err != nil {

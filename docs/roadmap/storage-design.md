@@ -1,6 +1,6 @@
 # Storage design: nothing important lives only on a Worker
 
-Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, and PostgreSQL note tables/proposals exist; migration of folder notebooks to the DB, cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
+Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, PostgreSQL note tables/proposals, and the move of folder notebooks to the DB exist; cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
 
 Companion to [target architecture](architecture.md). Shipped file-store settings are in [server configuration](../reference/server-storage.md#files).
 
@@ -26,17 +26,17 @@ Agreed, not built: new code projects need a code host; notes, files and tickets 
 - **Backup order (data-loss rule):** back up the database first, then the file store within 7 days so every DB reference exists in the file copy.
 - **Access & limits:** only the Controller accesses the file store. Browsers and Workers request files through it, and it checks who may see each asset. The bucket stays private; Workers hold no key for it. Invalid config fails startup closed; unreachable S3 at startup logs a warning while notes/tickets keep running and files return unavailable. Limits: 8 MB job download, 10 MB picture, 20 MB source upload.
 - **Database notes:** immutable note ID across renames/moves; every save adds a version with its text, time, author and, for an agent, the run. A restore adds a version and removes nothing. The live-edit journal is written separately from the version. **Download all** exports plain `.md` files (with embedded type) and pictures without a Worker. Workers receive Markdown copies with versions; an agent on a code ticket receives a notebook only if everyone who can open the ticket can open the notebook. Agent edits return as per-note proposals (create, edit, rename, remove) with conflict merge and single-transaction Keep All; omitted notes are not deletions.
-- **Notebook migration gate (unbuilt):** migrate one notebook at a time with no pending review; block new writes and job claims, drain active writes/jobs, and reserve names before folder creation. Flush or recover every accepted edit that has not reached the folder, on every server; refusing a delayed save is not enough. Compare the count and checksum of pages, versions, pictures and uploads before switching. Leave the old folder untouched.
+- **Notebook migration:** built, and only in one direction. The server [moves each folder notebook](../guides/move-notebook.md) by itself, one at a time, compares the copy with the folder before it switches, and leaves the folder untouched.
 - **Code & unfinished work today:** when a run ends with an error, the Worker uploads a work copy, and only after any attempt to publish. The copy leaves out `.env` and other files that are never published, includes `change.bundle` only when a commit exists, and is kept for `work_copy_days` (default 7) after the ticket closes. A copy over 8 MB is not saved. The hourly cleanup removes a finished ticket's folder only when all its work was sent.
 - **Code & unfinished work, target:** at the end of every run, also a failed or stopped one, save the changed and new files with their base commit **before** publishing, so a failed push loses nothing. The ticket names the files left out. Any Worker can then continue the ticket. Never push unfinished work to a code host: that leaks drafts and can start automation. The first version leaves out the agent's session, which may hold private text. Copies during a run come later.
 
 ## Remaining order of work
 
 1. **Restart-resilient runs:** buffered late results and safe auto-close of expired runs without replay.
-2. **DB notebooks:** new notebooks start in the DB with PostgreSQL. Still to do: move folder notebooks one at a time, with a migration tool.
+2. **DB notebooks:** done with PostgreSQL: new notebooks start there, and folder notebooks move by themselves.
 3. **Cross-project note links:** one shared row, never a copy; UI shows newly exposed users before confirmation; unlinking revokes access immediately.
 4. **Cross-Worker ticket continuation** from saved file-store work copies.
-5. **Retire folder notebooks** once SQLite servers also support DB notebooks.
+5. **Remove folder notebooks from the code** once SQLite servers also support DB notebooks.
 
 ## Rejected options
 

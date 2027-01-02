@@ -1,31 +1,50 @@
-# Move a notebook to PostgreSQL
+# Notebooks move to PostgreSQL
 
-Move one folder's notes without changing the project name or who can open it. Factory keeps the old folder. After the move, changes in that folder no longer reach Factory.
+A server with PostgreSQL and a working [file store](../reference/server-storage.md#files) moves every notebook that still lives in a Worker's folder into the database. It starts by itself, about a minute after the server starts, and moves one notebook at a time. The name, the people who can open it, the history and the comments stay. There is no way back.
 
-## Before you start
+With SQLite or memory storage nothing moves.
 
-1. Use one Controller with PostgreSQL and a working [file store](../reference/server-storage.md#files). Keep only that Controller connected to the database during the move and recovery.
-2. [Update the Worker](worker-upgrade.md) and leave it running. Only one computer may report this folder. Stop other editors from changing the folder.
-3. Back up the whole folder, including `.git` and `sources/`. Finish uploads and agent work, and review waiting results. Queued tickets and schedules can wait.
-4. Use an admin session or an operator token. In the [HTTP API](../openapi/rest-api-v1.json), replace `{name}` with the folder name. Send `GET /v1/folder/notebooks/{name}/move-check`. Proceed only if `complete` is true and `blockers` is empty.
+## Before you update the server
 
-Check `skipped` for unreadable older versions and `other` for files left behind. History follows each path separately, including removed names. Old Git version links, changed-line counts and the review and undo of old folder results do not transfer.
+1. Back up each notebook's folder on the Worker, with `.git` and `sources/`, and [the database](../README.md#operate).
+2. [Update the Worker](worker-upgrade.md). Let only one computer have the folder.
+3. Keep or discard waiting results. Save or remove files that Git does not hold.
 
-## Move and check
+## See that it is done
 
-1. Send `POST /v1/folder/notebooks/{name}/move` without a body. A `202` means accepted, not finished. Closing the browser does not cancel the move.
-2. Read `GET /v1/folder/notebooks/{name}/move` until `state` leaves `checking` or `copying`. People can read during the copy. Wait before saving changes. Keep open editors open until they reconnect.
-3. With `database`, check `message` before putting away the folder. `skipped` counts older versions that stayed there. If Factory could not confirm the final copy, compare the folder with the database notes and bring over later changes by hand. Check recent text, history, pictures and uploads. Do not rename the original folder if you might undo.
+The server log has one line for each notebook that moved, and one for each new reason why a notebook waits:
 
-## Undo
+```text
+notebook: "garden" moved from its folder into the database: 12 notes, 80 versions, 9 files, 0 older versions skipped
+notebook: "diary" stays in its folder for now: "Review the waiting changes first."
+```
 
-Send `POST /v1/folder/notebooks/{name}/move/undo` without a body. Read the same status until `undoing` ends. `folder` means the original folder is in use again. Undo requires the original computer, the same commit and files, no running work and no new saves, typing, uploads or proposals in the database. If refused, keep using the database and repair there. Use **Download all** for a copy of current notes.
+An admin or an operator token can also ask the [HTTP API](../openapi/rest-api-v1.json). Replace `{name}` with the folder name.
 
-## Recover
-
-| Result | Action |
+| Request | Answer |
 | --- | --- |
-| `409` | Check the current home. Wait for any other check or move to finish. |
-| `folder` after a move | Read `message`, `changed`, `unreadable` and `reviews`. Fix the cause and start again. |
-| Controller stopped or status unavailable | Restore connectivity, restart one Controller and check the state again. A completed switch stays in effect. The last warning does not survive restart, so compare the old folder. |
-| File storage down | Restore storage. Factory retries deletion of incomplete copies. It never resumes a partial copy. |
+| `GET /v1/folder/notebooks/{name}/move` | `state`: `folder`, `checking`, `copying`, `database`, or `unknown` while the database does not answer. `message` says why it waits; `reviews`, `changed` and `unreadable` name what to look at |
+| `GET /v1/folder/notebooks/{name}/move-check` | Reads the whole folder and changes nothing: `blockers`, `skipped` older versions, and `other` files that stay behind |
+
+## If a notebook waits
+
+It works as before until it moves. Factory tries again after a minute, then after longer pauses of up to an hour. It tries sooner after you keep or discard a result, or restart the Worker.
+
+| It waits for | What to do |
+| --- | --- |
+| Somebody who writes, an upload, or work of an agent | Nothing. An open page where nobody writes does not hold it up |
+| Waiting results or changed files | Keep or discard the results. Save or remove the files |
+| The computer, or two computers with the same folder | Start the Worker, or take the folder away from one of them |
+| The file store | [Set it up](../reference/server-storage.md#files) or repair it |
+| A folder that Factory cannot use, or a name that another project has | Follow the reason in the message |
+
+A copy that stops halfway is thrown away, and the notebook stays in its folder. People can read during a copy, but a save waits.
+
+## What stays in the folder
+
+Factory never changes or deletes the old folder, and no longer reads it. It is not in **Settings** > **Code** > **Projects folder** any more, and nothing that changes there reaches Factory. These stay only there:
+
+- older versions that Factory could not read (`skipped`) and files that are not notes, pictures or sources (`other`)
+- old Git version links, counts of changed lines, and the review of old results
+
+If the log says `Check the folder for later changes`, compare recent notes with the folder and bring over by hand what is missing. Keep the folder until you have checked the notes, then put it away.
