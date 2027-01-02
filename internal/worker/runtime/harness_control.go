@@ -30,6 +30,7 @@ type harnessAgentRun struct {
 	revision, validation uint64
 	result, reason       string
 	models               []restapi.HarnessModel
+	listing              bool // a model list runs now
 	settings             restapi.HarnessSettings
 	// key is the saved API key for settings.Provider, when that provider is one this agent uses.
 	key                                    string
@@ -295,20 +296,27 @@ func parseHarnessModels(output string) []restapi.HarnessModel {
 	return models
 }
 
-// refreshRunModels reads one agent's choices from its own CLI or catalog.
-func (c *remoteWorkerClient) refreshRunModels(ctx context.Context, name string) {
+// startModelList reads one agent's choices from its own CLI or catalog in the background, because a slow program must not
+// hold back the reports of the other agents. It reports false when an earlier list of this agent still runs.
+func (c *remoteWorkerClient) startModelList(ctx context.Context, name string) bool {
 	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
 	run := c.harnessRuns[name]
 	if run == nil || run.harness != "" || !run.native.programAvailable() {
-		c.harnessMu.Unlock()
-		return // No model is chosen for an agent an admin made, so none is listed.
+		return true // No model is chosen for an agent an admin made, so none is listed.
 	}
+	if run.listing {
+		return false
+	}
+	run.listing = true
 	native := run.native
-	c.harnessMu.Unlock()
-	models := native.models(ctx)
-	c.harnessMu.Lock()
-	run.models = models
-	c.harnessMu.Unlock()
+	c.modelLists.Go(func() {
+		models := native.models(ctx)
+		c.harnessMu.Lock()
+		defer c.harnessMu.Unlock()
+		run.models, run.listing = models, false
+	})
+	return true
 }
 
 // logHarnessFailure logs the bounded reason and, when the check could not run
@@ -374,7 +382,7 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	run.result, run.reason = "idle", ""
 	ready := c.runCredentialsReadyLocked(run)
 	c.harnessMu.Unlock()
-	c.refreshRunModels(ctx, name)
+	c.startModelList(ctx, name)
 	result, reason := "failed", harness.ReasonUnknown
 	var cause error
 	// An unknown provider is named first: a key is never kept for one, so a
@@ -426,6 +434,7 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 		return
 	}
 	c.startCapabilityChecks(ctx)
+	defer c.modelLists.Wait()
 	listed := map[string]bool{}
 	for ctx.Err() == nil {
 		// A program that was missing and is there now can offer other models.
@@ -434,10 +443,7 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 			run := c.harnessRuns[name]
 			available := run != nil && run.native.programAvailable()
 			c.harnessMu.Unlock()
-			if available && !listed[name] {
-				c.refreshRunModels(ctx, name)
-			}
-			listed[name] = available
+			listed[name] = available && (listed[name] || c.startModelList(ctx, name))
 		}
 		if c.syncAgents(ctx) == nil {
 			for _, name := range c.runNames() {

@@ -28,6 +28,11 @@ import (
 	"github.com/leehosanganson/factory/internal/webresearch"
 )
 
+// claim asks once, with what the Worker offers now.
+func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
+	return c.claimJob(ctx, id, c.newClaimOffer())
+}
+
 func TestSelectRemoteHarnessIsStableAndCapabilityAware(t *testing.T) {
 	config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{
 		"zeta":  {Executable: "z", Repositories: []string{"widget"}},

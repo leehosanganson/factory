@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -153,7 +155,7 @@ func TestAgentProgramInstalledLaterListsItsModels(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	var seen []string
+	done := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var report harnessAgentsReport
 		if err := json.NewDecoder(r.Body).Decode(&report); err != nil || len(report.Agents) != 1 {
@@ -164,17 +166,21 @@ func TestAgentProgramInstalledLaterListsItsModels(t *testing.T) {
 		for _, model := range report.Agents[0].Models {
 			state += " " + model.Model
 		}
-		switch seen = append(seen, state); len(seen) {
-		case 1:
-			install("first")
-		case 2:
-			if err := os.Remove(exe); err != nil {
-				t.Error(err)
+		// A list ends in its own time, so a state can come more than once.
+		if state == []string{"program_missing", " first", "program_missing first", " second"}[done] {
+			switch done++; done {
+			case 1:
+				install("first")
+			case 2:
+				if err := os.Remove(exe); err != nil {
+					t.Error(err)
+				}
+			case 3:
+				install("second")
+			case 4:
+				done = 3
+				cancel()
 			}
-		case 3:
-			install("second")
-		case 4:
-			cancel()
 		}
 		// No check is due, so only the program's return can list the models.
 		_, _ = w.Write([]byte(`{"agents":{"pi":{}}}`))
@@ -182,8 +188,96 @@ func TestAgentProgramInstalledLaterListsItsModels(t *testing.T) {
 	defer server.Close()
 	c := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi", executable: exe}})}
 	c.runHarnessControl(ctx)
-	if want := []string{"program_missing", " first", "program_missing first", " second"}; !slices.Equal(seen, want) {
-		t.Fatalf("reports %q, want %q", seen, want)
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatalf("stopped after %d of 4 states", done)
+	}
+}
+
+// The Controller gives no work to a Worker that is silent for 15 seconds, so a slow model list must not delay a report.
+func TestAgentProgramSlowModelListDelaysNoReport(t *testing.T) {
+	dir := t.TempDir()
+	exe, calls := filepath.Join(dir, "pi"), filepath.Join(dir, "calls")
+	install := func(script string) {
+		mustWrite(t, exe+".new", "#!/bin/sh\n"+script, 0o700)
+		if err := os.Rename(exe+".new", exe); err != nil {
+			t.Error(err)
+		}
+	}
+	install("echo slow >> '" + calls + "'\nsleep 5\necho 'provider  model'\necho 'local  first'\necho end >> '" + calls + "'\n")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report harnessAgentsReport
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil || len(report.Agents) != 2 {
+			t.Error("invalid report")
+			return
+		}
+		state := report.Agents[1].Reason
+		for _, model := range report.Agents[1].Models {
+			state += " " + model.Model
+		}
+		switch seen = append(seen, state); {
+		case len(seen) == 1:
+			for data := []byte(nil); len(data) == 0 && ctx.Err() == nil; data, _ = os.ReadFile(calls) {
+				time.Sleep(10 * time.Millisecond) // The list must run before its program goes.
+			}
+			if err := os.Remove(exe); err != nil {
+				t.Error(err)
+			}
+		case len(seen) == 2:
+			install("echo second >> '" + calls + "'\necho 'provider  model'\necho 'local  second'\n")
+		case state == " second":
+			cancel()
+		}
+		_, _ = w.Write([]byte(`{"agents":{"claude":{},"pi":{}}}`))
+	}))
+	defer server.Close()
+	c := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude", executable: "/bin/sh"}, "pi": {adapter: "pi", executable: exe}})}
+	c.runHarnessControl(ctx)
+	if len(seen) < 4 || !slices.Equal(seen[:3], []string{"", "program_missing", ""}) || seen[len(seen)-1] != " second" {
+		t.Errorf("reports %q, want three while the first list runs and the new models last", seen)
+	}
+	if data, _ := os.ReadFile(calls); string(data) != "slow\nend\nsecond\n" {
+		t.Errorf("lists %q, want one after the other", data)
+	}
+}
+
+// The Controller may have assigned a job before its answer was lost. It gives that job again only to the same offer.
+func TestAgentProgramAwayAfterALostClaimAnswerRepeatsTheOffer(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "claude")
+	mustWrite(t, exe, "#!/bin/sh\n", 0o700)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var claims []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch claims = append(claims, body); len(claims) {
+		case 1:
+			if err := os.Remove(exe); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		case 3:
+			cancel()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	c := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture", workerID: "worker", bootID: "boot", requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude", executable: exe}})}
+	c.harnessRuns["claude"].key = "fixture"
+	if err := runRemoteWorkerSlot(ctx, ctx, restserver.RemoteWorkerConfig{}, c); err != nil || len(claims) != 3 {
+		t.Fatalf("%d claims: %v", len(claims), err)
+	}
+	if first := claims[0]; first["execution_ready"] != true || first["live_notes"] != true || first["reply_jobs"] != true || !reflect.DeepEqual(first, claims[1]) {
+		t.Errorf("first %v, then %v", first, claims[1])
+	}
+	if next := claims[2]; next["claim_id"] == claims[0]["claim_id"] || next["execution_ready"] != false || next["live_notes"] != nil || len(next["ready_agents"].([]any)) != 0 {
+		t.Errorf("a new claim did not look again: %v", next)
 	}
 }
 

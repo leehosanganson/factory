@@ -1342,8 +1342,28 @@ func (h *Handler) recordOfferedLocked(workerID string, choice *agentHarness, ada
 		choice.workerLeft = false
 		h.startCheckLocked(choice)
 	}
+	lost := missing && !c.programMissing
 	c.programMissing = missing
+	if lost {
+		h.settleWithoutLocked(workerID, choice)
+	}
 	c.models, c.keyProviders, c.needsModel = r.Models, r.APIKeyProviders, r.NeedsModel
+}
+
+// settleWithoutLocked fails a choice when this Worker lost the program and every other one that can run it has failed. They
+// may report only the choice in use by now, so their stored results decide.
+func (h *Handler) settleWithoutLocked(workerID string, choice *agentHarness) {
+	if s := choice.settings.Status; s != "pending" && s != "passed" || choice.othersStand(workerID, false) {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(choice.checks)) {
+		if c := choice.check(id); c.status == "failed" && !c.programMissing {
+			choice.workerLeft = true
+			choice.recheck.failures = max(choice.recheck.failures, c.recheck.failures)
+			h.failAgentLocked(choice, c.reason, h.now())
+			return
+		}
+	}
 }
 
 // forgetWorker drops what a Worker that is gone, or no longer offers the agent, said about it.

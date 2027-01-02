@@ -85,6 +85,16 @@ func (w *testWorker) report() {
 	}
 }
 
+// reportMissing says that the program of Claude Code is gone, and does no check.
+func (w *testWorker) reportMissing() {
+	w.f.t.Helper()
+	r := w.reports["claude"]
+	body := fmt.Sprintf(`{"worker_id":%q,"boot_id":%q,"agents":[{"name":"claude","adapter":"claude","revision":%d,"validation":%d,"result":"idle","reason":"program_missing"}]}`, w.id, w.boot, r.Revision, r.Validation)
+	if got := remoteRequest(w.f.h, "/v1/worker/harness", body, remoteTestSecret); got.Code != 200 {
+		w.f.t.Fatalf("report: %d %s", got.Code, got.Body)
+	}
+}
+
 // offered lists the agents whose jobs a claim of this Worker could get, although it names every agent ready.
 func (w *testWorker) offered() []string {
 	w.f.h.harness.mu.Lock()
@@ -209,13 +219,7 @@ func TestAgentProgramMissingDoesNotHideAFailureElsewhere(t *testing.T) {
 			f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
 			b := f.join("worker-b", "boot-b", map[string]string{"claude": "credentials_unavailable"})
 			settings := func() HarnessSettings { return f.h.harness.agents["claude"].settings }
-			missing := func() {
-				t.Helper()
-				body := fmt.Sprintf(`{"worker_id":"worker-a","boot_id":"boot-a","agents":[{"name":"claude","adapter":"claude","revision":%d,"validation":%d,"result":"idle","reason":"program_missing"}]}`, a.reports["claude"].Revision, a.reports["claude"].Validation)
-				if w := remoteRequest(f.h, "/v1/worker/harness", body, remoteTestSecret); w.Code != 200 {
-					t.Fatalf("report: %d %s", w.Code, w.Body)
-				}
-			}
+			missing := a.reportMissing
 			missing()
 			switch {
 			case !tc.confirmed:
@@ -246,6 +250,40 @@ func TestAgentProgramMissingDoesNotHideAFailureElsewhere(t *testing.T) {
 			if tc.confirmed {
 				a.wantOffered("claude")
 			}
+		})
+	}
+}
+
+// worker-b is shown the choice in use again after the new one failed there, so it says no more about the new one.
+func TestAgentProgramGoneSettlesANewChoice(t *testing.T) {
+	for _, before := range []string{"pending", "passed"} {
+		t.Run(before, func(t *testing.T) {
+			f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+			b := f.join("worker-b", "boot-b", map[string]string{"claude": "passed"})
+			b.models = map[string]string{"new": "model_unavailable"}
+			rounds(3, b)
+			f.operator(`{"action":"save","agent":"claude","revision":1,"provider":"fake","model":"new"}`)
+			f.operator(`{"action":"validate","agent":"claude","revision":2}`)
+			rounds(3, b)
+			if before == "passed" {
+				rounds(3, a)
+			}
+			agent := f.h.harness.agents["claude"]
+			if s := agent.settings; s.Model != "new" || s.Status != before || b.reports["claude"].Revision != 1 {
+				t.Fatalf("before: %+v, worker-b at %d", s, b.reports["claude"].Revision)
+			}
+			a.reportMissing()
+			if s := agent.settings; s.Status != "failed" || s.FailureReason != "model_unavailable" {
+				t.Fatalf("no Worker can pass the new choice: %+v", s)
+			}
+			a.wantOffered()
+			b.wantOffered("claude")
+			checks := a.checks
+			rounds(4, a, b)
+			if s := agent.settings; s.Status != "passed" || s.Confirmed || a.checks == checks {
+				t.Fatalf("the program is back: %+v, %d checks", s, a.checks-checks)
+			}
+			a.wantOffered("claude")
 		})
 	}
 }

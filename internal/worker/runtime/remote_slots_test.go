@@ -140,6 +140,10 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			_, _ = fmt.Fprintf(w, `{"job":{"id":%q,"thread_id":%q,"thread_position":1,"request":{"repository":"widget","task":%q}},"attempt":{"job_id":%q,"generation":1,"owner_token":%q,"worker_id":%q,"boot_id":%q}}`, id, threadID, fmt.Sprintf("job-%d", n), id, fmt.Sprintf("%064d", n), workerID, bootID)
 			return
 		}
+		if r.URL.Path == "/v1/worker/harness" {
+			w.WriteHeader(http.StatusNotFound) // This Controller has no agent settings.
+			return
+		}
 		var n int
 		var action string
 		if _, err := fmt.Sscanf(r.URL.Path, "/v1/worker/attempts/00000000-0000-4000-8000-%d/%s", &n, &action); err != nil || n < 1 || n > jobs {
