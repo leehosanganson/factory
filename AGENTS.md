@@ -11,7 +11,7 @@ Read only what your task needs.
 | You want to know | Read |
 | --- | --- |
 | What Factory is for, for whom, and what it will not do | [Product brief](docs/roadmap/product-brief.md) |
-| What works today | [Implemented features](docs/features/README.md), then the page of that feature |
+| What works today | [Documentation index](docs/README.md), then the page of your subject |
 | What is planned; not proof that it exists | [Roadmap](docs/roadmap/roadmap.md) |
 | How each screen behaves | [Web app](docs/features/rest-web-ui.md) |
 | How people use Factory, step by step | [User journeys](frontend/journeys), as plain-language `.feature` files that run as tests |
@@ -36,10 +36,10 @@ When something does not work:
 | The Worker stops with `host sandbox is not ready` | [Turn on the host sandbox](docs/guides/add-a-computer.md#turn-on-the-host-sandbox) |
 | Work stopped halfway | [Restart and interrupted work](docs/features/rest-server-operations.md#restart-and-interrupted-work) |
 | A project's check failed | [What a check printed](docs/features/rest-worker.md#what-a-check-printed) |
-| Data must come back from a copy | The restore part of the guide for [Compose](docs/guides/compose-backup-restore.md#restore), [Kubernetes](docs/features/kubernetes.md#restore) or [NixOS](docs/guides/nixos-server.md#restore) |
+| Data must come back from a copy | The restore part of the guide for [Docker Compose](docs/features/docker-compose.md#restore), [a checkout stack](docs/guides/compose-backup-restore.md#restore), [Kubernetes](docs/features/kubernetes.md#restore) or [NixOS](docs/guides/nixos-server.md#restore) |
 | Something looks like a bug in Factory | [Open issues](https://github.com/leehosanganson/factory/issues) |
 
-Never print or copy passwords, keys or tokens while you look for a cause. If a page and the code disagree, the code is right: correct the page in the same change.
+Never print or copy passwords, keys or tokens while you look for a cause. If a page and the code disagree, the code is right: correct the page in the same change. Replace or shorten; do not append. Follow the [writing rules](CONTRIBUTING.md#writing-documentation).
 
 ## Working in this repository
 
@@ -83,10 +83,10 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 - `e2e/` — tests of the whole system in Docker.
 - `workers/` — descriptions of the Workers that Factory offers, which `internal/workerfolder` compares with the files and images.
 - `.agents/skills/` — agent procedures and workflow guidance.
-- `docs/features/` — descriptions of what works today.
+- `docs/README.md` — the index of all pages. `docs/guides/` holds steps, `docs/features/` what works today, `docs/reference/` exact values, `docs/development/` how to work on the code.
 - `docs/ux/` — the style direction.
 - GitHub Issues — categorized usability findings and actionable follow-up tracking.
 - `docs/roadmap/` — future direction and design notes; aspirational items are not claims of current behavior.
 - `.github/workflows/` — CI and release automation.
 
-The project has a local REST job server and CLI. The server operator selects memory (the default), SQLite, or PostgreSQL persistence in strict server JSON; configured SQLite/PostgreSQL fails closed when unavailable. PostgreSQL can be shared by a workers-disabled API control plane and separately launched `factory worker` processes; all-in-one server workers remain the default, and there is no fleet coordinator. After listener readiness, the runtime logs the selected persistence backend; it does not expose database paths, DSN credentials, provider secrets, or API secrets. After restart, queued durable-store jobs resume; interrupted running jobs require operator investigation and are not replayed. When GitHub is configured, PR publication is required for job success. Explicit authenticated reconciliation is limited to eligible failed SQLite/PostgreSQL jobs with a persisted provider attempt and retained workspace; it only confirms provider state read-only and does not run the harness or write to the provider. Backup and portable recovery-bundle CLI commands remain SQLite-only. These are current server behaviors, distinct from the target contract's provider requirements. Do not describe a fleet coordinator, issue scheduler, generic arbitrary `run`, or chained jobs as implemented. Current behavior is documented in [features](docs/features/README.md); intended product direction is in the [roadmap](docs/roadmap/roadmap.md) and [REST job contract](docs/roadmap/rest-api-contract.md).
+The project has a local REST job server and CLI. The server operator selects memory (the default), SQLite, or PostgreSQL persistence in strict server JSON; configured SQLite/PostgreSQL fails closed when unavailable. PostgreSQL can be shared by a workers-disabled API control plane and separately launched `factory worker` processes; all-in-one server workers remain the default, and there is no fleet coordinator. After listener readiness, the runtime logs the selected persistence backend; it does not expose database paths, DSN credentials, provider secrets, or API secrets. After restart, queued durable-store jobs resume; interrupted running jobs require operator investigation and are not replayed. When GitHub is configured, PR publication is required for job success. Explicit authenticated reconciliation is limited to eligible failed SQLite/PostgreSQL jobs with a persisted provider attempt and retained workspace; it only confirms provider state read-only and does not run the harness or write to the provider. Backup and portable recovery-bundle CLI commands remain SQLite-only. These are current server behaviors, distinct from the target contract's provider requirements. Do not describe a fleet coordinator, issue scheduler, generic arbitrary `run`, or chained jobs as implemented. Current behavior is in the [documentation](docs/README.md); intended product direction is in the [roadmap](docs/roadmap/roadmap.md) and [REST job contract](docs/roadmap/rest-api-contract.md).

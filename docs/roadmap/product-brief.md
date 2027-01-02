@@ -1,6 +1,6 @@
 # Product brief: what makes Factory special
 
-This brief is product direction, not a description of shipped behavior. Current behavior is in the [feature documentation](../features/README.md). It guides design choices and review rounds; when a feature idea does not make the promise below stronger, it waits.
+This brief is product direction, not a description of shipped behavior. Current behavior is in the [feature documentation](../README.md). It guides design choices and review rounds; when a feature idea does not make the promise below stronger, it waits.
 
 ## The promise
 

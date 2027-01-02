@@ -2,7 +2,7 @@
 
 ## Status
 
-Self-hosting comes first. This is a proposal for hosting independent customers on a managed service and offering a managed model provider, not a release plan. See [implemented features](../features/README.md) for installations and integrations available now.
+Self-hosting comes first. This is a proposal for hosting independent customers on a managed service and offering a managed model provider, not a release plan. See [implemented features](../README.md) for installations and integrations available now.
 
 ## Direction from the user
 
@@ -117,4 +117,4 @@ Each phase needs its own design review before it starts. A phase that fails its 
 - [Fleet coordination](fleet-manager-design.md) — later fleet direction, not a current feature.
 - [Worker identity and credential contract](worker-identity-credential-contract.md) — proposed Worker identity.
 - [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md) — the PostgreSQL deployment limits.
-- [Implemented features](../features/README.md) — what the current service does.
+- [Implemented features](../README.md) — what the current service does.

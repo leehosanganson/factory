@@ -25,7 +25,7 @@ To use programs installed on this computer, see [Run agents on the Docker server
 
 ## Behind your reverse proxy
 
-Set these in `.env`. Factory then serves plain HTTP on port 8443, and your proxy adds HTTPS.
+Set these in `.env`. Factory then serves plain HTTP on port 8443.
 
 | Your proxy | `FACTORY_PROXY_ADDRESS` | `FACTORY_UI_BIND` | Forward to |
 | --- | --- | --- | --- |
@@ -53,13 +53,13 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
 Both belong to user 1000, or to `FACTORY_UID` and `FACTORY_GID`. Do not use 0: Factory would run as root.
 
-Factory makes each secret on the first start and never replaces it. To bring your own, set its `_FILE` setting before that start. Afterwards, change the admin password in Factory.
+Factory makes each secret on the first start and never replaces it. To bring your own, set its `_FILE` setting before that start; make the model key secret with `openssl rand -hex 32`. Later, change the admin password in Factory.
 
 The server removes private work copies 7 days after a ticket closes. To change that, set `work_copy_days` (1–365) in `data/controller/server.json` and restart the `controller` service.
 
 ## Update
 
-`dev` is the newest build that passed every check; `nightly` moves daily. To stay on one build, set `FACTORY_VERSION` to a dated tag such as `nightly-20261226`.
+`dev` is the newest checked build; `nightly` moves daily. To stay on one build, set `FACTORY_VERSION` to a dated tag such as `nightly-20261226`.
 
 1. Wait for running jobs: a restart stops them.
 2. [Back up](#back-up).
