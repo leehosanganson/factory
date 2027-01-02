@@ -643,7 +643,7 @@ test-code-map:
 	run() { $(MAKE) --no-print-directory CODE_MAP_FLAKE="$$root" IMPACT_BASE=HEAD "$$@"; }; \
 	printf 'package example\n\nfunc target() {\n}\n\nfunc first() { target() }\n\nfunc outer() { first() }\n' > example.go; \
 	run code-users NAME=target | grep -F 'first()'; \
-	git add .; git -c user.name=test -c user.email=test@example.com commit -qm start; \
+	git add .; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --no-verify -qm start; \
 	printf 'package example\n\nfunc second() { target() }\n' > second.go; \
 	run code-users NAME=target | grep -F 'second()'; \
 	rm second.go; \
@@ -654,9 +654,9 @@ test-code-map:
 	run code-impact > impact; cat impact; \
 	grep -Fx 'target()  example.go:3' impact; grep -Fx '  first()  example.go:7' impact; grep -Fx '  one step further: . 1' impact; \
 	if grep -E '^(first|outer)\(\)' impact; then echo 'An unchanged function is listed' >&2; exit 1; fi; \
-	git add .; git -c user.name=test -c user.email=test@example.com commit -qm go; \
+	git add .; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --no-verify -qm go; \
 	printf 'export function Page() {\n  const row = () => 1;\n  const a = 1;\n  return row();\n}\n' > 'my page.tsx'; \
-	git add .; git -c user.name=test -c user.email=test@example.com commit -qm page; \
+	git add .; git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit --no-verify -qm page; \
 	printf 'export function Page() {\n  const row = () => 1;\n  const a = 1;\n  return row() + a;\n}\n' > 'my page.tsx'; \
 	run code-impact > impact; cat impact; grep -F 'Page()  my page.tsx:1' impact
 
