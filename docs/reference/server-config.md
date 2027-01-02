@@ -37,7 +37,7 @@ The file is strict JSON of at most 1 MiB. Unknown or duplicate fields, `null` an
 | `execution.mode` | `local` | `kubernetes` is refused. |
 | `work_copy_days` | 7 | 1 to 365. Days after a ticket is completed until the server deletes its copy of the code changes. `FACTORY_WORK_COPY_DAYS` overrides it. |
 | `workers_enabled` | `true` | `false` serves the API without running agents here. |
-| `worker_id` | `factory-<pid>` | At most 128 letters, digits, `.`, `_`, `:` or `-`. |
+| `worker_id` | `factory-<pid>` | 1 to 128 letters, digits, `.`, `_`, `:` or `-`. Starts with a letter or digit. |
 | `auto_checks` | `true` | `false` turns off the checks that Factory detects in a project. |
 | `verification_checks` | none | Command arrays run after the agent. At most 16 commands, 32 elements each, 16 KiB in total each. Without them, the check choice saved for the project applies. |
 | `parallel_subtasks.enabled` | `false` | Lets one job run parts side by side. |
@@ -58,7 +58,7 @@ Other blocks have their own pages:
 
 An alias has 1 to 64 letters, digits, `_` or `-`, and starts with a letter or digit. The path must be the canonical root of a Git working tree. A linked worktree works. A subdirectory, a bare repository or a path through a symbolic link is refused.
 
-Factory checks every repository before it opens the port. Callers choose an alias and never a path.
+A server that runs agents itself checks every repository before it opens the port. With `workers_enabled: false` it does not. Callers choose an alias and never a path.
 
 ## Principals
 

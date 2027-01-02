@@ -55,7 +55,3 @@ The answer has no tasks, names, paths or secrets.
 | Request headers | 1 MiB |
 
 Allow at least 20 seconds before you kill the process. A job that still runs then is [interrupted](../guides/interrupted-work.md).
-
-## Trust
-
-The server speaks HTTP without TLS and listens on loopback by default. Put it behind a proxy with TLS, and limit who can reach it, before you open it to a network. Agents run with the authority of their account: a container or worktree is not a sandbox.

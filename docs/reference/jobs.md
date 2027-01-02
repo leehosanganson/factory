@@ -59,7 +59,7 @@ The output has no task text or paths. New fields can appear within version 1.
 
 ## Clean up
 
-Factory deletes no job and no worktree by itself. **Look at the worktree first: it can hold the only copy of the work.**
+Factory keeps the job records. It removes the worktree of an implementation only after it published the result. **Look at any other worktree before you delete it: it can hold the only copy of the work.**
 
 ```sh
 git -C <worktree> status

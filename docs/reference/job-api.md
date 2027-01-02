@@ -12,7 +12,7 @@ Permissions, limits and answers of the job routes. A job is one run of an agent.
 | `/v1/jobs/{id}/provider-recovery`, `/reconcile` | Operator's token |
 | `/v1/jobs/{id}/disposition/{status}` | Operator's token, or an admin in the web app |
 
-A submitter reaches their own jobs, every run on tickets they created, and the runs they started on tickets they own now. Others are 404. An operator reaches all.
+A submitter reaches their own jobs, every run on tickets they created, and the runs they started on tickets they own now. They must still be able to open the job's project and, for a ticket, the projects of all its runs. Others are 404. An operator reaches all. In the web app, the job routes show an admin no request, reply or list of changed files, and a title only for their own jobs.
 
 ## Submit
 
@@ -25,7 +25,7 @@ A submitter reaches their own jobs, every run on tickets they created, and the r
 | 503 `registry_full` | Memory storage only: it is full and has no finished job to drop. |
 | 503 `server_shutting_down` | The server is stopping. |
 
-With memory storage a restart forgets the key, and a repeat then starts a second job.
+Memory storage forgets a key when it drops the finished job to make room, and when it restarts. **Repeating the request then starts a second job.**
 
 ## List
 
@@ -57,7 +57,7 @@ To go on after a break, send the last ID in `Last-Event-ID`. An ID that is no lo
 | Streams | 16 for each server, then 503 `stream_capacity` |
 | Length | 25 s, then connect again |
 | Heartbeat | 15 s |
-| Events kept | 200 for each job |
+| Events kept for each job | `limits.max_events_per_job`, 1 to 200, 200 by default |
 
 ## Cancel
 

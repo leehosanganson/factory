@@ -28,17 +28,17 @@ The creator is the person who made the ticket. The owner is the person responsib
 | Action | Who |
 | --- | --- |
 | See its title, fields and discussion in the web app | Anyone who may open its project and the projects of all its runs |
-| Read the full first task | Creator, owner, operator |
+| Read the full first task | Creator, owner. An operator only with an API token, not in the web app |
 | List and read tickets with an API token | Creator, owner, operator |
 | Write in its discussion | Anyone who may open its project |
 | Change priority, labels, place, dates, owner, criteria, assets or agent; complete; merge | Creator, owner, operator |
 | Ask for more work with `POST /v1/threads/{id}/jobs` | Creator and owner only. An operator must be one of them. |
-| Read and cancel its runs | The creator: every run. The owner: only runs they started, and the outcome of others. Operator: all |
+| Read and cancel its runs | The creator: every run. The owner: only runs they started, and the outcome of others. Operator: all, but in the web app only the outcome of others' runs |
 | Start working on it yourself | The owner, or anyone who can assign it when it has no owner |
 
-When the owner changes, the former owner loses these rights, also for runs they started. Anyone else gets 404, so the answer does not show that the ticket exists. An admin can [limit who opens a project](../guides/server-install.md#limiting-who-can-open-a-project).
+The creator and the owner must also still be able to open the project, and the projects of all its runs. When the owner changes, the former owner loses these rights, also for runs they started. Anyone else gets 404, so the answer does not show that the ticket exists. An admin can [limit who opens a project](../guides/server-install.md#limiting-who-can-open-a-project).
 
-An agent connected with its own key can create, comment, assign, change and complete tickets. It cannot merge, start working as a person, ask for more work on a ticket or choose a build-and-check step. It sees a ticket imported from GitHub only as "GitHub issue" without its text. [Connect an agent](../guides/connected-agents.md) has the full list.
+An agent connected with its own key can create, comment, assign, change and complete tickets. It cannot merge, start working as a person, ask for more work on a ticket or choose a build-and-check step. For a ticket imported from GitHub it sees "GitHub issue" instead of the issue's current text and criteria, but it can read earlier job requests that it has access to. [Connect an agent](../guides/connected-agents.md) has the full list.
 
 ## Create
 

@@ -21,7 +21,7 @@ The server does not start when the configured database is unavailable. It never 
 
 - SQLite: a second server on the same file does not start. Do not remove the lock files while a server runs, and do not put the database on a network file system.
 - PostgreSQL: all processes need the same `limits.workers`. The server needs a session connection, so do not use transaction pooling.
-- Both keep all jobs, tickets and events. Nothing is deleted by count or age: watch the disk.
+- Both keep all jobs and tickets, whatever their number or age: watch the disk. Each job keeps only its latest `limits.max_events_per_job` events.
 
 Queued jobs start again after a restart. [Interrupted work](../guides/interrupted-work.md) covers the ones that were running.
 

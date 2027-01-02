@@ -48,14 +48,7 @@ Factory never merges, releases or deploys here.
 
 ## Manage the job
 
-| Command | Does |
-| --- | --- |
-| `factory job list` | Lists jobs. |
-| `factory job attach <id>` | Follows a job again. |
-| `factory job logs <id>` | Prints its log. |
-| `factory job stop <id>` | Asks it to stop. It may run on for a while. |
-
-Work with `--gate` is listed by `factory run list` instead.
+[Detached jobs](../reference/jobs.md#commands) has the commands to follow, read and stop it. Work with `--gate` is listed by `factory run list` instead.
 
 ## If it fails
 

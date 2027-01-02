@@ -31,7 +31,16 @@ Agents get all rights of the account that runs the server. Use a separate accoun
 
    Do not run this again on a server in use: it replaces the keys.
 
-3. Write `~/factory-server/server.json` from the [example](../reference/server-config.md#example). Use absolute paths. Keep only the `factory-operator` principal, and set `repositories.widget` to the output of `git -C <checkout> rev-parse --show-toplevel`.
+3. Write `~/factory-server/server.json` from the [example](../reference/server-config.md#example). Keep only the `factory-operator` principal and change these values. Write the full path instead of `~`:
+
+   | Setting | Value |
+   | --- | --- |
+   | `api_key_file` | `~/factory-server/secrets/api-key` |
+   | `token_file` of `factory-operator` | `~/factory-server/secrets/operator-verifier.json` |
+   | `persistence.path` | `~/factory-server/jobs.db` |
+   | `repositories.widget` | Output of `git -C <checkout> rev-parse --show-toplevel` |
+   | `harness.executable` | Output of `command -v pi` |
+
 4. Check it, then start the server:
 
    ```sh

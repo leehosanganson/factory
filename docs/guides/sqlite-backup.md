@@ -69,4 +69,4 @@ Workspaces from a bundle are not connected to the Git repository. You can read t
 
 ## Try it
 
-Restore to another computer or folder before you need it. Use a copy of the JSON with other paths and another port, and no `provider`, so that the test server cannot publish queued work.
+Test a restore before you need it, on an isolated computer. **A restored server starts queued jobs at once.** In a copy of the JSON, set `workers_enabled` to `false`, remove `provider`, and use other paths and another port. Use disposable repositories and credentials, never the production ones.
