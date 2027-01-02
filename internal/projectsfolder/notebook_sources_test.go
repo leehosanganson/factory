@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -223,8 +224,9 @@ func TestListSourcesCapsWhatItLooksAt(t *testing.T) {
 	if !list.Truncated || len(list.Sources)+len(list.Skipped) != MaxListedSources {
 		t.Fatalf("listed %d sources and %d skipped, truncated=%v; want %d in all and truncated", len(list.Sources), len(list.Skipped), list.Truncated, MaxListedSources)
 	}
-	if len(list.Sources) != 1 || list.Skipped[0].File != "script-000.sh" {
-		t.Fatalf("list = %d sources, first skipped %q; want the entries in name order", len(list.Sources), list.Skipped[0].File)
+	// The folder gives its entries in any order, so which ones are left out is not fixed.
+	if !slices.IsSortedFunc(list.Skipped, func(a, b SkippedPage) int { return strings.Compare(a.File, b.File) }) {
+		t.Fatalf("skipped = %v; want name order", list.Skipped)
 	}
 }
 

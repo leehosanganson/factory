@@ -63,7 +63,7 @@ Then('{string} cannot sign in any more', async ({ users, factory }, name: string
   const { page, login } = users.get(name)!;
   await page.goto(factory.url);
   await signIn(page, login);
-  await expect(page.getByText(refused)).toBeVisible();
+  await expect(page.getByText(refused, { exact: true })).toBeVisible();
 });
 
 When('I name the agent {string}', async ({ page, factory }, name: string) => {
@@ -94,7 +94,7 @@ When('I sign in with the password {string}', ({ page }, password: string) => sig
 Then('I am in again', ({ page }) => expect(page.getByRole('button', { name: 'Your account', exact: true })).toBeVisible());
 Then('I cannot sign in with my old password', async ({ page }) => {
   await signIn(page, owner);
-  await expect(page.getByText(refused)).toBeVisible();
+  await expect(page.getByText(refused, { exact: true })).toBeVisible();
 });
 
 async function openAccount(page: Page) {
