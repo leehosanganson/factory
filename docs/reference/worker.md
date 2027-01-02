@@ -70,6 +70,17 @@ A run that fails, is stopped by a person or reaches its time limit keeps its unf
 
 The [API](../openapi/rest-api-v1.json) lists all values.
 
+## Values that a Worker removes
+
+A Worker puts `[redacted]` in place of these values in everything it sends: replies, questions, hand-ins, notes, changed lines and what checks print. It does not send a returned file with such a value, leaves a changed file that has or had one out of a download, whose README names it, and [holds a push](publishing.md#secret-check-before-sending) that adds one.
+
+| Value | From |
+| --- | --- |
+| Keys for its work | Its Worker secret and provider token; the model key and GitHub token that came with the job |
+| Its own sign-ins | The key and token variables that it gives to agents, and the sign-in files of Claude Code, Codex, Pi, OpenCode and Gemini CLI, in any isolation. Read again during a run, so renewed tokens count too, and the old ones for 25 hours, at most 4,096: the oldest go first. Kept in memory only |
+
+**Not removed**: sign-in values under 16 characters, Pi keys that are a command or the name of a variable, the macOS keychain, keys in other files, pictures, and base64 or split values.
+
 ## Model use
 
 | Optional `usage` | Native ticket runs: Claude Code, Pi and Codex |

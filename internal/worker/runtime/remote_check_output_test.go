@@ -120,6 +120,12 @@ func TestSandboxedCheckOutputIsCleanedAgainAndStaysOutOfThePullRequest(t *testin
 	if strings.Contains(logged.String(), "marker-in-output") {
 		t.Fatalf("Factory's log carries check output: %s", logged)
 	}
+	// One long line loses its start, here inside the secret.
+	finished, _, _, err, _ = runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, context.Background(),
+		printing(sandbox.CheckFailed, sandbox.CheckOutput{Output: "t-secret and the rest", OutputTruncated: true, DurationMS: 5}))
+	if check := finished.Evidence.Checks[0]; err != nil || check.Output != " and the rest" {
+		t.Fatalf("cut check = %+v, %v", check, err)
+	}
 	// A pass keeps less, whatever the helper sent.
 	finished, _, _, err, _ = runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, context.Background(),
 		printing(sandbox.CheckPassed, sandbox.CheckOutput{Output: strings.Repeat("line\n", 50) + "end", DurationMS: 5}))
