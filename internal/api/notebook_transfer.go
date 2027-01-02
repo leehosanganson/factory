@@ -31,6 +31,8 @@ type transferStatus struct {
 	Reviews    []string `json:"reviews,omitempty"`
 	Changed    []string `json:"changed,omitempty"`
 	Unreadable []string `json:"unreadable,omitempty"`
+	// Older versions that stayed in the folder; move-check names them.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 func (n *notebookRegistry) setTransfer(name string, status transferStatus) {
@@ -85,6 +87,13 @@ func (h *Handler) notebookTransfer(w http.ResponseWriter, r *http.Request, name 
 		errNotebookMoving.respond(w)
 		return
 	}
+	// A move that just ended may have changed the home since the first look.
+	if homes, err = readHomes(r.Context(), h.notes, name); err != nil {
+		n.move.Unlock()
+		writePageAnswer(w, nil, locationFailure(r.Context(), err))
+		return
+	}
+	database = len(homes) > 0 && !homes[0].Copying
 	if database != undo || len(homes) > 0 && !database {
 		n.move.Unlock()
 		writeError(w, 409, "not_available", notebookNotAvailableMessage)
@@ -199,7 +208,19 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 			return fail(moveUndoRefused)
 		}
 		if err != nil {
-			return fail(transferError(err))
+			// A lost COMMIT reply may hide an undo that took place.
+			readCtx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
+			defer cancel()
+			origin, _, readErr := h.notes.ImportOrigin(readCtx, name)
+			if readErr == nil && origin != "" {
+				return fail(transferError(err))
+			}
+			h.retryTransfers()
+			if readErr != nil {
+				return transferStatus{State: "unknown", Message: moveStopped}
+			}
+			h.retirePages(name, true)
+			return transferStatus{State: "folder"}
 		}
 		h.retirePages(name, true)
 		if !h.cleanTransfer(ctx, name, keys) {
@@ -271,6 +292,7 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 	}
 	h.retirePages(name, false)
 	status.State = "database"
+	status.Skipped = len(report.Skipped) + report.SkippedOmitted
 	last, reason := owner.list(ctx, h, name, projectsfolder.MoveRequest{})
 	if reason != "" || moveBlock(last) != "" || last.Head != list.Head || owner.proof(last) != proof {
 		status.Message = moveLate

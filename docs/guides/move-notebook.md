@@ -15,7 +15,7 @@ Check `skipped` for unreadable older versions and `other` for files left behind.
 
 1. Send `POST /v1/folder/notebooks/{name}/move` without a body. A `202` means accepted, not finished. Closing the browser does not cancel the move.
 2. Read `GET /v1/folder/notebooks/{name}/move` until `state` leaves `checking` or `copying`. People can read during the copy. Wait before saving changes. Keep open editors open until they reconnect.
-3. With `database`, check `message` before putting away the folder. If Factory could not confirm the final copy, compare the folder with the database notes and bring over later changes by hand. Check recent text, history, pictures and uploads. Do not rename the original folder if you might undo.
+3. With `database`, check `message` before putting away the folder. `skipped` counts older versions that stayed there. If Factory could not confirm the final copy, compare the folder with the database notes and bring over later changes by hand. Check recent text, history, pictures and uploads. Do not rename the original folder if you might undo.
 
 ## Undo
 

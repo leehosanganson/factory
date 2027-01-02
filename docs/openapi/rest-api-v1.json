@@ -5640,7 +5640,8 @@
           "message": {"type": "string", "description": "Reason for refusal or warning about the old folder"},
           "reviews": {"type": "array", "items": {"type": "string"}},
           "changed": {"type": "array", "items": {"type": "string"}},
-          "unreadable": {"type": "array", "items": {"type": "string"}}
+          "unreadable": {"type": "array", "items": {"type": "string"}},
+          "skipped": {"type": "integer", "description": "Older versions that Factory could not read and left in the folder"}
         }
       },
       "DashboardSession": {

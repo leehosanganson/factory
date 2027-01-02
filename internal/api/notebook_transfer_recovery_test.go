@@ -33,6 +33,62 @@ func TestPostgresNotebookTransferLostSwitch(t *testing.T) {
 	x.saved("pages/new.md", "after")
 }
 
+type lostUndo struct{ restjobs.NoteStore }
+
+func (s lostUndo) UndoNotebookImport(ctx context.Context, name string) ([]string, error) {
+	if _, err := s.NoteStore.UndoNotebookImport(ctx, name); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("connection lost")
+}
+
+func TestPostgresNotebookTransferLostUndo(t *testing.T) {
+	x := newTransfer(t)
+	x.write("sources/menu.txt", "lunch")
+	x.handler.notes = lostUndo{x.store}
+	x.run("", "database", "")
+	x.run("/undo", "folder", "")
+	x.handler.notebooks.mu.Lock()
+	retry := x.handler.notebooks.retry
+	x.handler.notebooks.mu.Unlock()
+	if retry == nil {
+		t.Fatal("nothing will clean up after the undo")
+	}
+	retry.Stop()
+	x.handler.recoverTransfers()
+	x.run("", "database", "")
+}
+
+type refusedUndo struct{ restjobs.NoteStore }
+
+func (refusedUndo) UndoNotebookImport(context.Context, string) ([]string, error) {
+	return nil, errors.New("connection refused")
+}
+
+func TestPostgresNotebookTransferFailedUndo(t *testing.T) {
+	x := newTransfer(t)
+	x.handler.notes = refusedUndo{x.store}
+	x.run("", "database", "")
+	x.run("/undo", "database", moveStopped)
+	x.handler.notes = x.store
+	x.run("/undo", "folder", "")
+}
+
+func TestPostgresNotebookTransferSkippedVersions(t *testing.T) {
+	x := newTransfer(t)
+	x.alter = func(page *projectsfolder.MoveList) {
+		if page.Head != "" && len(page.Items) > 0 {
+			page.Skipped = append(page.Skipped, page.Head+":pages/old.md")
+		}
+	}
+	x.want(202, "", "POST", transferPath, "")
+	x.handler.notebooks.move.Lock()
+	x.handler.notebooks.move.Unlock()
+	if body := x.want(200, "", "GET", transferPath, ""); !strings.Contains(body, `"state":"database"`) || !strings.Contains(body, `"skipped":1`) {
+		t.Fatal(body)
+	}
+}
+
 type moveFiles struct {
 	filestore.Store
 	reads   int
