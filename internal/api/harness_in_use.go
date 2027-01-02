@@ -136,7 +136,7 @@ func (a *agentHarness) choose(next HarnessSettings, keyChanged string) {
 	// The new choice starts without any result, and leaves those of the one in use alone.
 	checks := make(map[string]*workerCheck, len(a.checks))
 	for id, c := range a.checks {
-		checks[id] = &workerCheck{models: c.models, keyProviders: c.keyProviders, needsModel: c.needsModel}
+		checks[id] = &workerCheck{programMissing: c.programMissing, models: c.models, keyProviders: c.keyProviders, needsModel: c.needsModel}
 	}
 	*a = agentHarness{adapter: a.adapter, created: a.created, moved: a.moved, present: a.present, models: a.models, keyProviders: a.keyProviders, settings: next, checks: checks, inUse: standing}
 }

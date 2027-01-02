@@ -220,6 +220,9 @@ type remoteWorkerClaim struct {
 	Attempt remoteWorkerAttempt `json:"attempt"`
 	// liveNotesAdapter is set on this Worker when the claimed agent can resume, so steer notes can reach it.
 	liveNotesAdapter bool
+	// liveNotesOffered is set on this Worker when its claim asked for live notes. The agent's program can be away for a
+	// moment during an update, so a run that was already claimed must not ask again.
+	liveNotesOffered bool
 }
 type remoteWorkerProjectReply struct {
 	// ThreadID names the ticket whose earlier work the agent may see. It is empty when there is none to show.
@@ -635,6 +638,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		}
 		return nil, nil
 	}
+	claim.liveNotesOffered = sendLive && !c.liveNotesRejected.Load()
 	return c.validateClaim(&claim)
 }
 

@@ -187,17 +187,20 @@ func (v *agentVersions) read(ctx context.Context, program agentProgram, all bool
 		return
 	}
 	version := ""
-	output, err := v.ask(ctx, before.start)
-	if ctx.Err() != nil {
-		return
-	}
-	if err == nil {
-		version = workers.AgentVersion(program.name, output)
-	}
-	v.warnings.check(program.name, version)
-	// A wrapper can switch agents without changing file. A trial version without its suffix names another release.
-	if !before.isAgent() || strings.Contains(output, version+"-") || strings.Contains(output, version+"+") {
-		version = ""
+	// A wrapper can download or start anything, and it can switch agents without changing its file.
+	if before.isAgent() {
+		output, err := v.ask(ctx, before.start)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			version = workers.AgentVersion(program.name, output)
+		}
+		v.warnings.check(program.name, version)
+		// A trial version without its suffix names another release.
+		if strings.Contains(output, version+"-") || strings.Contains(output, version+"+") {
+			version = ""
+		}
 	}
 	// When the file changed meanwhile, the next claim sees that and has it read again.
 	v.mu.Lock()

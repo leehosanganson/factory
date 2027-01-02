@@ -14,7 +14,7 @@ func TestKeyForNativeGoesOnlyToAProviderTheAdapterUses(t *testing.T) {
 
 func TestClaimReadyAgentsSendsAnEmptyListForANativeWorkerWithNoReadyAgent(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
-	native := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "a2a-pi"}})}
+	native := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "a2a-pi", executable: "/bin/sh"}})}
 	ready := native.claimReadyAgents()
 	if ready == nil || len(*ready) != 0 {
 		t.Fatalf("native Worker with no ready agent sent %v; want a non-nil empty list", ready)

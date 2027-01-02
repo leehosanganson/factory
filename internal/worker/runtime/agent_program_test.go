@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -11,7 +12,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -125,6 +128,65 @@ func TestAgentProgramWarnings(t *testing.T) {
 	}
 }
 
+// A wrapper can download things, so nothing starts it only to read a version.
+func TestAgentProgramWrapperIsNotStarted(t *testing.T) {
+	f := newFactsFixture(t)
+	buf := agentProgramLog(t)
+	started := filepath.Join(f.home, "started")
+	if err := os.Remove(filepath.Join(f.bin, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	f.program(t, "claude", ": > '"+started+"'; echo '0.1.0 (Claude Code)'")
+	c := factsClient(t, f)
+	if _, err := os.Stat(started); !os.IsNotExist(err) || strings.Contains(buf.String(), "warning") || !slices.Contains(c.readyAgents(), "claude") {
+		t.Fatalf("wrapper started: %v, log %q, ready %v", err == nil, buf, c.readyAgents())
+	}
+}
+
+func TestAgentProgramInstalledLaterListsItsModels(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "pi")
+	install := func(model string) {
+		mustWrite(t, exe+".new", "#!/bin/sh\necho 'provider  model'\necho 'local  "+model+"'\n", 0o700)
+		if err := os.Rename(exe+".new", exe); err != nil {
+			t.Error(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report harnessAgentsReport
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil || len(report.Agents) != 1 {
+			t.Error("invalid report")
+			return
+		}
+		state := report.Agents[0].Reason
+		for _, model := range report.Agents[0].Models {
+			state += " " + model.Model
+		}
+		switch seen = append(seen, state); len(seen) {
+		case 1:
+			install("first")
+		case 2:
+			if err := os.Remove(exe); err != nil {
+				t.Error(err)
+			}
+		case 3:
+			install("second")
+		case 4:
+			cancel()
+		}
+		// No check is due, so only the program's return can list the models.
+		_, _ = w.Write([]byte(`{"agents":{"pi":{}}}`))
+	}))
+	defer server.Close()
+	c := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi", executable: exe}})}
+	c.runHarnessControl(ctx)
+	if want := []string{"program_missing", " first", "program_missing first", " second"}; !slices.Equal(seen, want) {
+		t.Fatalf("reports %q, want %q", seen, want)
+	}
+}
+
 func TestAgentProgramLegacy(t *testing.T) {
 	f := newFactsFixture(t)
 	c := factsClient(t, f)
@@ -175,5 +237,63 @@ func TestPostgresAgentProgramQueue(t *testing.T) {
 		if want == "codex" {
 			f.agent(t, "claude", "exit 0")
 		}
+	}
+}
+
+// An update can take the program away for a moment after the claim. The notes of that run must still reach its agent.
+func TestAgentProgramAwayAfterTheClaimKeepsLiveNotes(t *testing.T) {
+	withFastLiveNotes(t)
+	for _, resumes := range []bool{true, false} {
+		t.Run(map[bool]string{true: "resumes", false: "cannot resume"}[resumes], func(t *testing.T) {
+			exe := filepath.Join(t.TempDir(), "claude")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			f := newLiveFake()
+			attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker", BootID: "boot"}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/worker/claims" {
+					f.ServeHTTP(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(remoteWorkerClaim{Job: remoteWorkerJob{ID: sandboxTestJob}, Attempt: attempt})
+			}))
+			defer server.Close()
+			c := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude", executable: exe}})}
+			claim, err := c.claim(t.Context(), "claim")
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim.liveNotesAdapter = resumes
+			if err := os.Remove(exe); err != nil {
+				t.Fatal(err)
+			}
+			live := liveNotesFor(c, *claim, true)
+			if !resumes {
+				if _, closes := f.recorded(); live != nil || closes != 1 {
+					t.Fatalf("live notes %v, closed %d times", live != nil, closes)
+				}
+				return
+			}
+			if live == nil {
+				t.Fatal("the run takes no live notes")
+			}
+			runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+				if n == 0 {
+					f.queue <- note(1, "use the cache")
+					<-ctx.Done()
+					return harness.Reply{}, context.Cause(ctx)
+				}
+				started(task)
+				return harness.Reply{Text: "done"}, nil
+			}}
+			if _, err := runLiveTurns(t.Context(), runner, harness.Task{Prompt: "original task"}, live); err != nil {
+				t.Fatal(err)
+			}
+			if turns := runner.turns(); len(turns) != 2 || !strings.Contains(turns[1].Prompt, "use the cache") {
+				t.Fatalf("turns %+v", turns)
+			}
+		})
 	}
 }

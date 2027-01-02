@@ -426,10 +426,19 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
 		return
 	}
 	c.startCapabilityChecks(ctx)
-	for _, name := range c.runNames() {
-		c.refreshRunModels(ctx, name)
-	}
+	listed := map[string]bool{}
 	for ctx.Err() == nil {
+		// A program that was missing and is there now can offer other models.
+		for _, name := range c.runNames() {
+			c.harnessMu.Lock()
+			run := c.harnessRuns[name]
+			available := run != nil && run.native.programAvailable()
+			c.harnessMu.Unlock()
+			if available && !listed[name] {
+				c.refreshRunModels(ctx, name)
+			}
+			listed[name] = available
+		}
 		if c.syncAgents(ctx) == nil {
 			for _, name := range c.runNames() {
 				c.harnessMu.Lock()

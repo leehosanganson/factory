@@ -91,9 +91,9 @@ type agentHarness struct {
 	useOncePassed     bool
 	validationStarted time.Time
 	recheck           recheckPlan
-	// workerLeft says that the agent failed because the Workers that stood went away, not by their own check. The
-	// confirmation then waits for the next Worker that joins, also after the last automatic check: a laptop can sleep
-	// longer than those last.
+	// workerLeft says that the agent failed because the Workers that stood went away or miss its program, not by their
+	// own check. The confirmation then waits for the next Worker that joins or has the program again, also after the last
+	// automatic check: a laptop can sleep longer than those last.
 	workerLeft bool
 	// checks holds what each connected Worker that offers this agent says about it, by worker ID.
 	checks map[string]*workerCheck
@@ -128,10 +128,11 @@ func (a *agentHarness) check(workerID string) *workerCheck {
 	return c
 }
 
-// othersStand reports whether a Worker other than this one passed the current check or still has to finish it.
-func (a *agentHarness) othersStand(workerID string) bool {
+// othersStand reports whether a Worker other than this one passed the current check or still has to finish it. With
+// programMissing it asks that of the Workers that cannot, until their program is back.
+func (a *agentHarness) othersStand(workerID string, programMissing bool) bool {
 	for id := range a.checks {
-		if id != workerID && a.check(id).status != "failed" {
+		if c := a.check(id); id != workerID && c.programMissing == programMissing && c.status != "failed" {
 			return true
 		}
 	}
@@ -1333,8 +1334,14 @@ func (h *Handler) recordOfferedLocked(workerID string, choice *agentHarness, ada
 			}
 		}
 	}
-	c := choice.checks[workerID]
-	c.programMissing = r.Reason == harness.ReasonProgramMissing
+	c := choice.check(workerID)
+	missing := r.Reason == harness.ReasonProgramMissing
+	if c.programMissing && !missing && choice.settings.Status == "failed" && c.status != "failed" {
+		// The others failed while this Worker had no say.
+		choice.workerLeft = false
+		h.startCheckLocked(choice)
+	}
+	c.programMissing = missing
 	c.models, c.keyProviders, c.needsModel = r.Models, r.APIKeyProviders, r.NeedsModel
 }
 
@@ -1357,7 +1364,7 @@ func appendMissing[T comparable](list, more []T) []T {
 // aloneOn reports whether this Worker's word is the choice's own, because no other Worker stands.
 func (a *agentHarness) aloneOn(workerID string) bool {
 	s := a.settings.Status
-	return s != "passed" && s != "pending" || !a.othersStand(workerID)
+	return s != "passed" && s != "pending" || !a.othersStand(workerID, false)
 }
 
 // applyWorkerRestartLocked has a choice checked again on a Worker whose process is new.
@@ -1390,13 +1397,14 @@ func (h *Handler) applyWorkerResultLocked(workerID string, agent *agentHarness, 
 		}
 		return
 	case "failed":
+		if alone && s.Status != "failed" && (c.status == "failed" || agent.othersStand(workerID, true)) {
+			agent.workerLeft = true
+		}
 		if c.status != "failed" {
 			c.status, c.reason = "failed", r.Reason
 			if !alone {
 				c.recheck.failed(r.Reason, now)
 			}
-		} else if alone && s.Status != "failed" {
-			agent.workerLeft = true
 		}
 		if alone {
 			// The checks it already repeated on its own count, so that they do not start over.

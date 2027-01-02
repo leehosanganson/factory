@@ -200,6 +200,56 @@ func TestAgentProgramMissingStopsMentionUntilRestored(t *testing.T) {
 	}
 }
 
+// A computer without the program cannot answer, so the failure of the only other one is the agent's. Its own check
+// follows when the program is there again.
+func TestAgentProgramMissingDoesNotHideAFailureElsewhere(t *testing.T) {
+	type round struct{ aPassed, confirmed bool }
+	for name, tc := range map[string]round{"confirmed, never checked": {false, true}, "confirmed, passed before": {true, true}, "new choice": {false, false}} {
+		t.Run(name, func(t *testing.T) {
+			f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+			b := f.join("worker-b", "boot-b", map[string]string{"claude": "credentials_unavailable"})
+			settings := func() HarnessSettings { return f.h.harness.agents["claude"].settings }
+			missing := func() {
+				t.Helper()
+				body := fmt.Sprintf(`{"worker_id":"worker-a","boot_id":"boot-a","agents":[{"name":"claude","adapter":"claude","revision":%d,"validation":%d,"result":"idle","reason":"program_missing"}]}`, a.reports["claude"].Revision, a.reports["claude"].Validation)
+				if w := remoteRequest(f.h, "/v1/worker/harness", body, remoteTestSecret); w.Code != 200 {
+					t.Fatalf("report: %d %s", w.Code, w.Body)
+				}
+			}
+			missing()
+			switch {
+			case !tc.confirmed:
+				b.report()
+				f.operator(`{"action":"save","agent":"claude","revision":1,"provider":"fake","model":"new"}`)
+				f.operator(`{"action":"validate","agent":"claude","revision":2}`)
+			case !tc.aPassed:
+				// A changed key asks every Worker again and keeps the confirmation.
+				f.h.startRevalidationLocked(f.h.harness.agents["claude"])
+			}
+			rounds(2, b)
+			if s := settings(); s.Status != "failed" || s.FailureReason != "credentials_unavailable" {
+				t.Fatalf("worker-b failed and worker-a cannot answer: %+v", s)
+			}
+			missing()
+			rounds(1, b)
+			if s := settings(); s.Status != "failed" || a.checks != 0 {
+				t.Fatalf("still missing: %+v", s)
+			}
+			if problem := f.h.harnessProblemLocked("worker-a", "claude", harnessSetup{}); problem == "checking" {
+				t.Error("the computer without the program says that it checks")
+			}
+			rounds(3, a, b)
+			if s := settings(); s.Status != "passed" || s.Confirmed != tc.confirmed || a.checks == 0 {
+				t.Fatalf("the program is back: %+v, %d checks", s, a.checks)
+			}
+			b.wantOffered()
+			if tc.confirmed {
+				a.wantOffered("claude")
+			}
+		})
+	}
+}
+
 func TestMentionNeedsOneReadyReplyWorker(t *testing.T) {
 	for _, tc := range []struct {
 		name, passed, failed string
