@@ -1,9 +1,10 @@
 # Assets
 
-Tickets, notebook pages, pictures, schedules and project code share one sequence of IDs starting at `A-1`. Memory storage restarts numbering after a restart.
+Tickets, notebook pages, pictures, schedules and project code share one sequence of IDs starting at `A-1`. Goals, events and notebooks have no ID. Memory storage restarts numbering after a restart.
 
 ## Asset IDs
 
+- A page's ID belongs to its file name. **A new page with a deleted page's file name takes over its ID and the links to it.**
 - Search by ID without regard to case or open `#asset/A-142`. A missing and a hidden asset look alike. Schedule pages require the operator. Use Ctrl+K beyond the loaded lists.
 - Type `@` in notes or ticket comments for same-project links. Factory saves the title and ID. The ID determines the target; the saved words remain visible even without access.
 - **Linked from** counts each visible source once, excluding self-links and code spans or blocks. Quotes, manual mentions and readable discussion count. Notebook file and title links also work within the notebook.
@@ -31,6 +32,7 @@ Tickets, notebook pages, pictures, schedules and project code share one sequence
 
 | This week | Rule |
 | --- | --- |
+| Delivery | Only on this page and as copied text. Factory does not send the digest |
 | Window | Monday midnight to Monday midnight, browser zone. Current week by default, no future weeks. Group by owner off |
 | Finished | Completed or approved in that week, not merely delivered. Pull request links do not establish merge status |
 | Visibility | Visible summaries may include others' titles. Project and pull request details for submitter or owner; notebook hand-offs for sender |

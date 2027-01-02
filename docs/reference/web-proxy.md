@@ -47,9 +47,9 @@ A holder is the submitter or current owner. An operator can inspect jobs separat
 
 | Reader | Information and actions |
 | --- | --- |
-| Project members | Discussion, including successful replies, review links, documents, check summaries and visible proof. **Documents and replies can contain secrets.** Members can comment but cannot redirect or stop others' work by membership alone |
-| Holder | Original request, follow-ups and answers. The submitter can read and stop the ticket's runs; another owner can read full details and stop runs they started, not every run. Access to one's own mention reply can survive reassignment with discussion access |
-| Operator | Can inspect and stop runs outside their own tickets. Review and download controls have [separate rules](../features/review.md). Recovery status in job detail is for web operators only |
+| Project members | Title and discussion, including questions, answers, follow-up requests and successful replies. Review links, documents, check summaries, proof, and **changed files with up to 4 KiB of changed lines each**. Notes given to the run, only from notebooks they can open. **All of these can contain secrets.** Members can comment but cannot redirect or stop others' work by membership alone |
+| Holder | Also the original request. Agent, progress and failed replies only for runs they can read in full. The submitter can read and stop the ticket's runs; another owner can read full details and stop runs they started, not every run. Access to one's own mention reply can survive reassignment with discussion access |
+| Operator | Opens tickets of every project. Can inspect and stop runs outside their own tickets. Job routes then show no request, reply or changed files; the discussion still shows successful replies. Review and download controls have [separate rules](../features/review.md). Recovery status in job detail is for web operators only |
 | User work | Up to 20 tickets and 5 finished items. Only within the viewer's access |
 | Success criteria | Submitter, owner or operator, including after completion. 30 lines, 500 characters each. Editing text clears the check. An agent can report completed lines on success; not when stopped or asking a question |
 
@@ -63,7 +63,7 @@ A holder is the submitter or current owner. An operator can inspect jobs separat
 | File preview | `path` of a listed text change, relative to the project. 1 MiB (`413` above), non-text `415`. Plain text by default. `view=page` requests sandboxed HTML in a frame, not a live website. No cache |
 | Ticket proof | Successful replies or failed replies readable in full, excluding unanswered questions. A saved URL does not bypass ticket access |
 | Returned files | Project access required. Comments keep separate versions. Changed links to the latest on this ticket; removing a mention leaves the asset intact |
-| `/ui/api/picture?url=…` | Session required, no project check. Public GitHub attachments, user images and raw HTTPS links without query. No credentials or private addresses, including redirects. No SVG. 10 MiB, 4 concurrent reads, 8 seconds including queue, 5 minutes private cache |
+| `/ui/api/picture?url=…` | Session required, no project check. Public GitHub attachments, user images and raw HTTPS links without query. No credentials or private addresses, including redirects: pictures in private repositories do not show. No SVG. 10 MiB, 4 concurrent reads, 8 seconds including queue, 5 minutes private cache |
 
 ## Control-plane container
 

@@ -20,6 +20,7 @@ The operator manages agents Factory runs. For an agent you run yourself, use [pe
 | Operator action | Rule |
 | --- | --- |
 | [Add a computer](../guides/add-a-computer.md) | Trust the machine first. Join code works once for 15 minutes; closing the window does not revoke it. Enter it at the prompt, not on the command line |
+| Pause or resume a computer | Current work finishes. Queued work that only a paused computer can take waits until an admin resumes it |
 | Remove computer | Revokes a joined computer's key even for active runs. Added agents remain. Not available for shared-secret connections |
 | Forget compute | Clears settings for offline machines with no join key or agents. Remove agents first |
 

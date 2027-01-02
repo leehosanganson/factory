@@ -9,7 +9,7 @@
 | Backlog | Unplanned. Move to Todo or start work directly |
 | Todo | No run. Add to Todo keeps a person but drops selected agents |
 | Working | Human work, queued, running or waiting for delivery or checks |
-| Needs you | Question, interrupted run or delivery decision. See [who acts next](people.md#who-acts-next) |
+| Needs you | For the submitter and owner: question, interrupted run or delivery decision. See [who acts next](people.md#who-acts-next). Others see a question as Working |
 | Ready to review | Finished, not approved. Not proof of passing checks |
 | Run failed | Open failure for the holder. Others' failures appear under Done |
 | Stopped | Cancellation may still be in progress |
@@ -33,6 +33,7 @@
 
 ## Drafts
 
+- **Drafts and unsent text live in one browser tab. Closing the tab loses them.**
 - New ticket timeout: 30 seconds. Order, priority and label changes time out after 15 seconds. Check the server state before repeating a change.
 - Saved drafts create no ticket. Retry the same draft after a lost reply to reuse its keys. Discard never cancels accepted work.
 - Blocked storage: drafts last only on this page. Reload loses quick Todo entries, unaccepted live edits and unfinished hand-off text. Signing out clears drafts and pending moves. After sign-out elsewhere, return as the same person in this tab; switching users clears drafts.

@@ -16,6 +16,7 @@
 | Decision | Effect |
 | --- | --- |
 | GitHub Approve | Requires available merge credentials and a live eligible review. A running job or question blocks approval. Check which run supplied the change: a failed, stopped or empty follow-up can leave an earlier pull request eligible |
+| Reviewer asked for changes | `409 changes_requested`: approval is refused until the host review changes. Send back or settle it on the host |
 | Source moved | Review the new commit on the host. Checks refer to the recorded commit. Without a recorded commit, merge on the host and close separately |
 | Destination moved | Verify the new destination before approving again. Factory checks the displayed base before calling GitHub; GitHub cannot make that comparison atomic with the merge. The source commit is guarded in the merge call |
 | Host unavailable | A saved review or publication link is not current approval or proof of branch protection. If the merge succeeded but recording failed, refresh with the connection active |

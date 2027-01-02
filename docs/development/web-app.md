@@ -24,6 +24,18 @@ make frontend-dev
 | `FACTORY_UI_TLS_CERT`, `FACTORY_UI_TLS_KEY` | `../.local/ui-dev/cert.pem` and `../.local/ui-dev/key.pem` relative to `frontend`. Missing files or busy port stop startup |
 | `FACTORY_SIGN_IN_TEST_ORIGIN` | Controller tests only. Replaces Google and GitHub endpoints with HTTP at localhost or 127.0.0.1 and a port |
 
+## Shared screen behavior
+
+Use these for every new screen. The [UI design skill](../../.agents/skills/ui-design/SKILL.md) covers announcements and layout.
+
+| Part | Rule |
+| --- | --- |
+| Sheet, dialog, menu, confirmation | Open through [`layer.tsx`](../../frontend/src/layer.tsx). It traps Tab, closes only the top layer on Escape, returns focus and turns off letter shortcuts |
+| Change a person makes | Run through `runAction` in [`actions.tsx`](../../frontend/src/actions.tsx). It leaves one message for 10 seconds, paused on hover or focus |
+| Undo | Offer it only when the change can be taken back. It stays on the card for 10 minutes, until the next action, reload or sign-out. `Z` undoes the latest change |
+| Named take-back, such as Stop | On the card only, not in the message |
+| Typed text | Keep it when a request fails or a layer closes |
+
 ## Browser test tiers
 
 Run from the root. Success means exit status zero.

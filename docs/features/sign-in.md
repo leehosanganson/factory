@@ -9,6 +9,7 @@ Use HTTPS. A [web session](../reference/web-proxy.md) does not replace API or Wo
 | [Setup directory](../reference/web-accounts.md) | Username or case-insensitive email. Change your password under Account with the current password. Bootstrap files do not change or reset it |
 | [Member](people.md) with starting password | Must replace it first (`403 password_change_required`). For 10 minutes after using it, the same session on the same Controller can omit it once. After restart enter it again |
 | Strict password file | Username only. Replace the verifier and restart |
+| API token | Submitter or operator token, only without a setup-directory account and without a password file. Otherwise refused in the browser |
 | [Linked sign-in](../guides/team-sign-in.md) without password | Ask the operator for a starting password before managing links or two-step sign-in |
 
 ## Two-step sign-in

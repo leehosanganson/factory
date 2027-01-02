@@ -57,6 +57,7 @@ Older versions reject unfamiliar fields. Restore a compatible private backup; ac
 | --- | --- |
 | All password checks, including invite acceptance; token login | 30/minute, 2 concurrent. Token login has only this guard |
 | IPv4 address or IPv6 /64 | 5 failures, separate counter for invalid invites |
+| Shared address | Only the proxy named in `FACTORY_WEB_FRONT_HOST` may state the client address. Behind any other proxy, load balancer or Docker Desktop everyone counts as one client, and **5 failures by one person lock out all** |
 | Username (email shares it) | 20 failures across clients |
 | Lockout | `429 Retry-After`: 1 minute, doubles to 15. Counts expire 15 minutes after last failure. Successful login clears counts; password change does not |
 | Known browser | Signed Secure HttpOnly Strict cookie for most recent username, 90 days. Skips only username lockout. Distributed failures can still exclude new browsers indefinitely |

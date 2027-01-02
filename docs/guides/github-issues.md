@@ -23,7 +23,7 @@ Check [project access and the shared GitHub token](../reference/project-connecti
 
 **Anyone allowed to apply the label can submit the issue text to an agent.** Restrict label access first.
 
-1. As operator, use Settings → Issue intake on PostgreSQL. Choose the connected project and label (default `factory`). Ensure the token can read issues and remove labels.
+1. As operator, use Settings → Issue intake on PostgreSQL. Choose the connected project and label (default `factory`, no comma). Each project has one label: enabling another turns the first off. Ensure the token can read issues and remove labels.
 2. Check [intake ownership](../reference/intake-owner.md) before enabling. The Controller registers the repository and label as a poller.
 3. Check the next poll and the ticket. A new labeled open issue becomes work for the enabling operator. After creation Factory removes the label, without closing or commenting on the issue.
 

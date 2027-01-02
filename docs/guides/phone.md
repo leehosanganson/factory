@@ -14,7 +14,8 @@ Use a [shared Factory address](../features/compose-local-control-plane.md#share-
 
 | Delivery | Rules |
 | --- | --- |
-| Browser push | Operators and submitters, 10 browsers per person (oldest replaced), 500 subscriptions total. Requires setup directory and model key; subscriptions and push signing key encrypted |
+| Browser push | Operators and submitters, 10 browsers per person (oldest replaced), 500 subscriptions total. Requires setup directory and model key; subscriptions and push signing key encrypted. Skip a message after 3 failures |
+| Push network | The server must reach `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` or `*.notify.windows.com` over HTTPS, depending on the browser. Other push addresses are refused |
 | External service | Operator only. One encrypted link per Controller, for the saving operator's Inbox. Replacing it changes the destination for everyone. Requires setup directory and model key |
 | Coverage | New results, failures, cancellations, questions, assignments and comments, not operator recovery or old notices from before subscribing. External alerts catch up after restart from the latest 100 notices |
 
