@@ -76,6 +76,8 @@ export function startFolder({ main, folders, stored }: Project, folderOf: (alias
   return recent.find(alias => there.includes(alias)) ?? (there.includes(main) ? main : there[0]);
 }
 
+export type ProjectDirectory = ReturnType<typeof useProjects>;
+
 // Only session aliases and the projects of the server's answer become destinations. Keep just the open folder during a Worker outage.
 export function useProjects(names: string[], folders: string[], session: string, active: string, assets: boolean) {
   const version = useTabReturn(active);
