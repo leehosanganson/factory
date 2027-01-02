@@ -18,7 +18,7 @@ Run these commands in the Factory checkout with Docker and `make`.
 | Saved | Not saved |
 | --- | --- |
 | Tickets, comments, history, goals, schedules | The coding agent's login, including one in `.env`. For Pi: the whole `pi` folder, with its model settings |
-| Pages, folder projects and their Git history | Factory's code, your changes to it, and files such as `docker-compose.override.yaml` |
+| Notes in the database, folder projects and their Git history | Factory's code, your changes to it, and files such as `docker-compose.override.yaml` |
 | Accounts, invites, two-step sign-in | Docker images and container logs |
 | Results and downloads in the default folder | **Downloads in S3 or in another folder** |
 | AI keys, GitHub connection, alerts, settings | Caches |
