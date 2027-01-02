@@ -388,12 +388,13 @@ jobs:
         with:
           go-version: '1.26.12'
 
+      # One failure decides this check, so it stops there. The other browser jobs still show every test that always fails.
       - name: Run each changed test five times
         if: steps.changed.outputs.tests != ''
         env:
           DASHBOARD_E2E_SCRIPT: test:e2e:main
           FACTORY_E2E_SLOWDOWN: '4'
-          PLAYWRIGHT_ARGS: --repeat-each=5 --retries=0 --max-failures=10 ${{ steps.changed.outputs.tests }}
+          PLAYWRIGHT_ARGS: --repeat-each=5 --retries=0 --max-failures=1 ${{ steps.changed.outputs.tests }}
         run: make test-dashboard-e2e
 
       - name: Upload browser test report
