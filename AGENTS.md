@@ -16,7 +16,7 @@ Read only what your task needs.
 | How each screen behaves | [Web app](docs/features/rest-web-ui.md) |
 | How people use Factory, step by step | [User journeys](frontend/journeys), as plain-language `.feature` files that run as tests |
 | How a screen must look | [Style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) |
-| The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json) and [server operations](docs/reference/server-health.md) |
+| The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json); rules of [tickets](docs/reference/ticket-api.md) and [jobs](docs/reference/job-api.md) |
 | How to manage tickets, projects and goals for someone | [Connect an agent](docs/guides/connected-agents.md) |
 | How to start with Factory: install a server, then add computers | [Start with Factory](docs/features/start.md), then [Add a computer](docs/guides/add-a-computer.md) |
 | How to change or update a server | [Docker Compose](docs/features/docker-compose.md), [Kubernetes](docs/features/kubernetes.md), [NixOS](docs/guides/nixos-server.md) |
