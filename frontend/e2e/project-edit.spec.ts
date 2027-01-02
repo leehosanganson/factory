@@ -490,7 +490,9 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(page.locator('[aria-live="assertive"]')).toHaveText('Projects could not be loaded.');
     await expect(page.getByText('Not available')).toHaveCount(0);
     // A project already read stays, and says that it may be old.
+    const readByOpening = page.waitForResponse(answer => answer.url().endsWith('/v1/project-groups') && answer.status() === 503);
     await page.evaluate(() => { location.hash = '#project/p1'; });
+    await readByOpening;
     await expect(cardNames(page)).toHaveCount(3);
     await expect(main(page).getByText('Projects could not be loaded.')).toBeVisible();
     state.unread = false;
