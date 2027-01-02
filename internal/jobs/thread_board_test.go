@@ -67,7 +67,13 @@ func rewindTicketSteps(postgres bool) []string {
 			`ALTER TABLE factory_threads DROP COLUMN personal_step`,
 			`ALTER TABLE factory_threads ADD CONSTRAINT factory_threads_check CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL))`)
 	}
-	return stmts
+	return append([]string{
+		`DROP TABLE factory_ticket_task_runs`,
+		`ALTER TABLE factory_threads DROP COLUMN tasks_wait`,
+		`ALTER TABLE factory_threads DROP COLUMN tasks_stopped`,
+		`ALTER TABLE factory_threads DROP COLUMN tasks_started_by`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%task_runs.sql'`,
+	}, stmts...)
 }
 
 func rewindReviews(postgres bool) []string {

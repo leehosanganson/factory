@@ -18,6 +18,7 @@ const (
 )
 
 var (
+	ErrAgentTasks      = errors.New("agent tasks require PostgreSQL and remote Workers")
 	ErrTaskConflict    = errors.New("task revision changed")
 	ErrTaskCycle       = errors.New("tasks would wait for each other")
 	ErrTaskUnknown     = errors.New("a named task is not in this ticket")
@@ -42,8 +43,8 @@ const (
 
 // TicketTask is one piece of work of a ticket. Lists of them are in the order the people chose.
 type TicketTask struct {
-	ID, Text, Person string
-	State            string
+	ID, Text, Person, Agent string
+	State                   string
 	// Result and the finisher stay when a finished task is opened again, until somebody finishes or skips it anew.
 	Result                     string
 	FinishedBy, FinishedByKind string
@@ -74,10 +75,11 @@ const (
 type TaskChange struct {
 	Do string
 	// ID and Revision name the task as the person saw it. A new task has neither.
-	ID       string
-	Revision int64
-	Text     *string
-	Person   *string
+	ID        string
+	Revision  int64
+	Text      *string
+	Person    *string
+	TaskAgent *string `json:",omitempty"`
 	// WaitsFor of a new task is everything above it when it is nil.
 	WaitsFor     *[]string
 	Above, Below string
@@ -120,7 +122,10 @@ func (c *TaskChange) normalize() (hash string, err error) {
 	if !validText(c.Key, 1, maxKeyBytes, false) || validatePublicAdmissionKey(c.Key) != nil || c.Above != "" && c.Below != "" {
 		return "", ErrInvalidInput
 	}
-	fields := c.Text != nil || c.Person != nil || c.WaitsFor != nil || c.Above != "" || c.Below != ""
+	if c.TaskAgent != nil && (c.Person != nil || *c.TaskAgent != "" && !ValidAgentName(*c.TaskAgent)) {
+		return "", ErrInvalidInput
+	}
+	fields := c.TaskAgent != nil || c.Text != nil || c.Person != nil || c.WaitsFor != nil || c.Above != "" || c.Below != ""
 	if (c.Do == TaskAdd) != (c.ID == "") || (c.Do == TaskAdd) != (c.Revision == 0) || c.Revision < 0 || c.Result != nil && c.Do != TaskComplete {
 		return "", ErrInvalidInput
 	}
@@ -283,6 +288,9 @@ func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, stri
 			return nil, "", err
 		}
 		task := TicketTask{ID: id, Text: *c.Text, State: TaskOpen, AddedBy: by.ID, AddedByKind: by.Kind, AddedAt: now, Revision: 1}
+		if c.TaskAgent != nil {
+			task.Agent = *c.TaskAgent
+		}
 		if c.Person != nil {
 			task.Person = *c.Person
 		}
@@ -375,21 +383,24 @@ func reopenTask(tasks []TicketTask, i int) {
 
 func (c TaskChange) edit(tasks []TicketTask, i int) ([]TicketTask, string, error) {
 	task := tasks[i]
-	if task.State != TaskOpen && (c.Text != nil || c.Person != nil || c.WaitsFor != nil) {
+	if task.State != TaskOpen && (c.TaskAgent != nil || c.Text != nil || c.Person != nil || c.WaitsFor != nil) {
 		return nil, "", ErrTaskFinished
 	}
 	if c.Text != nil {
 		task.Text = *c.Text
 	}
 	if c.Person != nil {
-		task.Person = *c.Person
+		task.Person, task.Agent = *c.Person, ""
+	}
+	if c.TaskAgent != nil {
+		task.Agent, task.Person = *c.TaskAgent, ""
 	}
 	if c.WaitsFor != nil {
 		if err := setWaits(tasks, &task, *c.WaitsFor); err != nil {
 			return nil, "", err
 		}
 	}
-	changed := task.Text != tasks[i].Text || task.Person != tasks[i].Person || !slices.Equal(task.WaitsFor, tasks[i].WaitsFor)
+	changed := task.Agent != tasks[i].Agent || task.Text != tasks[i].Text || task.Person != tasks[i].Person || !slices.Equal(task.WaitsFor, tasks[i].WaitsFor)
 	at := i
 	if c.Above != "" || c.Below != "" {
 		if c.Above+c.Below == c.ID {
@@ -447,6 +458,9 @@ func (m *LocalManager) TicketTasks(_ context.Context, id string) ([]TicketTask, 
 
 // ChangeTicketTaskAs answers a stale revision with ErrTaskConflict and the list as it is now.
 func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
+	if change.TaskAgent != nil && *change.TaskAgent != "" {
+		return TaskList{}, ErrAgentTasks
+	}
 	actor, err := normalizePrincipalID(actor)
 	if err != nil {
 		return TaskList{}, err

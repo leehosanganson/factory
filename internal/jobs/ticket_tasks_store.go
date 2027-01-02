@@ -21,7 +21,7 @@ func (s sqlAssetIDs) TicketTasks(ctx context.Context, id string) ([]TicketTask, 
 func readTasks(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, id string) ([]TicketTask, error) {
-	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
+	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.agent,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
  k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
  WHERE k.thread_id=$1 ORDER BY k.position,k.id`, id)
 	if err != nil {
@@ -33,7 +33,7 @@ func readTasks(ctx context.Context, q interface {
 		var t TicketTask
 		var finished, added int64
 		var wait string
-		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
+		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.Agent, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
 			return nil, errTasks
 		}
 		if n := len(tasks); n == 0 || tasks[n-1].ID != t.ID {
@@ -81,11 +81,11 @@ func writeTasks(ctx context.Context, tx *sql.Tx, id string, old, next []TicketTa
 		}
 		var err error
 		if i < 0 {
-			_, err = tx.ExecContext(ctx, `INSERT INTO factory_ticket_tasks(id,thread_id,position,text,person,state,result,revision,added_by,added_by_kind,added_at) VALUES($1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10)`,
-				t.ID, id, t.position, t.Text, t.Person, t.State, t.Revision, t.AddedBy, t.AddedByKind, t.AddedAt.UnixMicro())
+			_, err = tx.ExecContext(ctx, `INSERT INTO factory_ticket_tasks(id,thread_id,position,text,person,state,result,revision,added_by,added_by_kind,added_at,agent) VALUES($1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10,$11)`,
+				t.ID, id, t.position, t.Text, t.Person, t.State, t.Revision, t.AddedBy, t.AddedByKind, t.AddedAt.UnixMicro(), t.Agent)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1,text=$2,person=$3,state=$4,result=$5,finished_by=NULLIF($6,''),finished_by_kind=NULLIF($7,''),finished_at=$8,revision=$9 WHERE id=$10`,
-				t.position, t.Text, t.Person, t.State, t.Result, t.FinishedBy, t.FinishedByKind, finished, t.Revision, t.ID)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1,text=$2,person=$3,state=$4,result=$5,finished_by=NULLIF($6,''),finished_by_kind=NULLIF($7,''),finished_at=$8,revision=$9,agent=$11 WHERE id=$10`,
+				t.position, t.Text, t.Person, t.State, t.Result, t.FinishedBy, t.FinishedByKind, finished, t.Revision, t.ID, t.Agent)
 		}
 		if err != nil {
 			return errTasks
@@ -178,6 +178,9 @@ func changeTaskIn(actor string, change TaskChange, run func(actor string, change
 }
 
 func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
+	if change.TaskAgent != nil && *change.TaskAgent != "" {
+		return TaskList{}, ErrAgentTasks
+	}
 	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
 		_, err := s.changeThreadAs(id, actor, operator || change.Own, apply)
 		return err
