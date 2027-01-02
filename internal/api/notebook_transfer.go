@@ -213,8 +213,7 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 			return fail(moveUndoRefused)
 		}
 		if err != nil {
-			// A lost COMMIT reply may hide an undo that took place, also one that
-			// the database still has to finish: the cleanup looks again later.
+			// A lost COMMIT reply may hide an undo that took place.
 			h.retryTransfers()
 			readCtx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
 			defer cancel()
@@ -246,9 +245,8 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 	err := h.notes.BeginNotebookImport(ctx, name, title, first)
 	h.live.delegations.createMu.Unlock()
 	if err != nil {
-		if !errors.Is(err, restjobs.ErrNotebookExists) {
-			h.retryTransfers()
-		}
+		// Also when the name is taken: an undo that ended late can have left its files behind.
+		h.retryTransfers()
 		return fail(transferError(err))
 	}
 	n := h.notebooks

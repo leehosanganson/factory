@@ -44,6 +44,25 @@ func TestPostgresNotebookTransferUndoDeadlock(t *testing.T) {
 	noticeCheck(t, s.GuardWorkerWrite(ctx, "plan", func() {}))
 }
 
+func TestPostgresNotebookTransferOriginWaits(t *testing.T) {
+	s := postgresTicketStore(t)
+	ctx := t.Context()
+	list := importList(moveItem(importPage, "text"))
+	importStart(t, s, list)
+	noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
+	importFinish(t, s, list, nil)
+	gate := pauseNotes(t, s, "AFTER DELETE ON factory_notes", "true")
+	undo := gate.mustPause(func(ctx context.Context) error { _, err := s.UndoNotebookImport(ctx, "plan"); return err })
+	var origin string
+	read := gate.start(2, func(ctx context.Context) (err error) { origin, _, err = s.ImportOrigin(ctx, "plan"); return err })
+	gate.open()
+	noticeCheck(t, <-undo)
+	noticeCheck(t, <-read)
+	if origin != "" {
+		t.Fatalf("an undo on its way is hidden: %s", origin)
+	}
+}
+
 func TestPostgresNotebookTransferFirstChange(t *testing.T) {
 	s := postgresTicketStore(t)
 	ctx := t.Context()

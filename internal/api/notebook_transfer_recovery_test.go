@@ -104,6 +104,34 @@ func TestPostgresNotebookTransferFailedUndo(t *testing.T) {
 	x.run("/undo", "folder", "")
 }
 
+// The database finishes the undo only after Factory looked for it.
+func TestPostgresNotebookTransferLateUndo(t *testing.T) {
+	x := newTransfer(t)
+	x.write("sources/menu.txt", "lunch")
+	x.run("", "database", "")
+	x.handler.notes = refusedUndo{x.store}
+	x.run("/undo", "database", moveStopped)
+	cleanup := func() {
+		t.Helper()
+		n := x.handler.notebooks
+		n.mu.Lock()
+		retry := n.retry
+		n.retry = nil
+		n.mu.Unlock()
+		if retry == nil {
+			t.Fatal("no cleanup is planned")
+		}
+		retry.Stop()
+		x.handler.recoverTransfers()
+	}
+	cleanup()
+	_, err := x.store.UndoNotebookImport(t.Context(), "plan")
+	x.check(err)
+	x.run("", "folder", moveStopped)
+	cleanup()
+	x.run("", "database", "")
+}
+
 func TestPostgresNotebookTransferSkippedVersions(t *testing.T) {
 	x := newTransfer(t)
 	x.alter = func(page *projectsfolder.MoveList) {

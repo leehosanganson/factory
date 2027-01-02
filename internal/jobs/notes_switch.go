@@ -13,10 +13,12 @@ import (
 )
 
 // The commit alone does not identify the computer or its uncommitted files.
+// ImportOrigin waits for a move or an undo that is still being saved, so a caller whose
+// answer was lost learns what really happened.
 func (s *PostgresStore) ImportOrigin(ctx context.Context, notebook string) (string, bool, error) {
 	var origin string
 	var undo bool
-	err := s.db.QueryRowContext(ctx, `SELECT worker_head,import_undoable FROM factory_notebook_homes WHERE notebook=$1 AND home='database'`, notebook).Scan(&origin, &undo)
+	err := s.db.QueryRowContext(ctx, `SELECT worker_head,import_undoable FROM factory_notebook_homes WHERE notebook=$1 AND home='database' FOR SHARE`, notebook).Scan(&origin, &undo)
 	if err == sql.ErrNoRows {
 		return "", false, nil
 	}
