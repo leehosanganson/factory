@@ -8,7 +8,7 @@ import type { OwnerProps } from './request-review';
 
 type Operation = 'add' | 'edit' | 'complete' | 'remove' | 'skip' | 'reopen' | 'retry' | 'start' | 'stop';
 // The open form lives here, not in the list, so its text outlives a list that is drawn again elsewhere.
-export type Form = { key: string; task?: Task; timing?: boolean; text: string; who: string; waits: string[] };
+export type Form = { key: string; task?: Task; timing?: boolean; text: string; who: string; waits: string[]; sent?: boolean };
 type Pending = { op: Operation; tasks: Task[] };
 
 function preview(tasks: Task[], op: Operation, task: Task | undefined, change: Change, review: OwnerProps): Task[] {
@@ -39,9 +39,11 @@ export function useTicketTasks(review: OwnerProps) {
   const [readError, setReadError] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState<Form>();
+  // Forms closed after they were sent, until the server says they are saved: their words and their request come back.
+  const unsaved = useRef(new Map<string | undefined, Form>());
   // The same task opened again keeps what was typed, unless somebody changed the task since.
   const openForm = (task?: Task, timing?: boolean) => setForm(f => {
-    const typed = f && f.task?.id === task?.id && f.task?.revision === task?.revision ? f : {
+    const typed = [f, unsaved.current.get(task?.id)].find(old => old && old.task?.id === task?.id && old.task?.revision === task?.revision) ?? {
       text: task?.text ?? '', who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '',
       waits: task?.waits_for ?? tasks.map(t => t.id),
     };
@@ -49,6 +51,11 @@ export function useTicketTasks(review: OwnerProps) {
   });
   // An answer that comes late belongs to the form that asked, not to a form opened since.
   const changeForm = (key: string, change?: Partial<Form>) => setForm(f => f?.key !== key ? f : change && { ...f, ...change });
+  const closeForm = (form: Form, saved?: boolean) => {
+    if (form.sent && !saved) unsaved.current.set(form.task?.id, form);
+    else unsaved.current.delete(form.task?.id);
+    changeForm(form.key);
+  };
   useAnnounce(error || readError, 'assertive');
   const [writes] = useState(() => new Writes<Pending>());
   const [pending] = useSyncExternalStore(writes.subscribe, writes.snapshot);
@@ -133,6 +140,6 @@ export function useTicketTasks(review: OwnerProps) {
       return false;
     }
   }
-  return { form, openForm, changeForm, tasks, access, mineNow, hasList, pair, loading: list === undefined && !readError, loaded: !!list, open: open.length, busy: !!pending, action, send, error, readError, reload, wait: list?.wait_reason };
+  return { form, openForm, changeForm, closeForm, tasks, access, mineNow, hasList, pair, loading: list === undefined && !readError, loaded: !!list, open: open.length, busy: !!pending, action, send, error, readError, reload, wait: list?.wait_reason };
 }
 export type TicketTasks = ReturnType<typeof useTicketTasks>;

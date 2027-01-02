@@ -230,3 +230,46 @@ test('a late answer to an add leaves the next form alone', async ({ page }) => {
   await expect(review(page).locator('.task-row')).toHaveCount(2);
   await expect(field).toHaveValue('Keep this');
 });
+
+for (const outcome of ['lost', 'refused']) test(`a ${outcome} add gives its words back after the form was closed`, async ({ page }) => {
+  let answer = () => {};
+  let saved = false;
+  const waiting = new Promise<void>(done => { answer = done; });
+  const sent: [string, unknown][] = [];
+  await open(page, async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: { tasks: saved ? [first, second] : [first] } });
+    sent.push([request.headers()['idempotency-key'], request.postDataJSON()]);
+    if (sent.length > 1) { saved = true; return route.fulfill({ status: 201, json: { tasks: [first, second] } }); }
+    await waiting;
+    // The server saved the task, but the page never hears it.
+    saved = outcome === 'lost';
+    return saved ? route.abort() : route.fulfill({ status: 503, json: { error: { message: 'Try later.' } } });
+  });
+  await button(page, 'Add a task').click();
+  const field = page.getByPlaceholder('Task', { exact: true });
+  await field.fill('Find restaurants');
+  await field.press('Enter');
+  await expect(field).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  const comment = page.getByPlaceholder('Add a comment', { exact: true });
+  await comment.focus();
+  answer();
+  await expect(review(page).locator('.ticket-tasks [data-message="error"]')).toBeVisible();
+  await expect(review(page).locator('.task-row')).toHaveCount(saved ? 2 : 1);
+  await expect(comment).toBeFocused();
+  // Another task in between does not replace the words.
+  await button(page, 'Options for Find hotels').click();
+  await button(page, 'Edit task').click();
+  await expect(field).toHaveValue('Find hotels');
+  await button(page, 'Cancel').click();
+  await button(page, 'Add a task').click();
+  await expect(field).toHaveValue('Find restaurants');
+  await field.press('Enter');
+  await expect(field).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  await button(page, 'Add a task').click();
+  await expect(field).toHaveValue('');
+});

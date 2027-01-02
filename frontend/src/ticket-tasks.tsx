@@ -34,7 +34,7 @@ function Options({ close, back, children }: { close: () => void; back?: () => HT
   return <div className="task-menu" ref={ref}>{children}</div>;
 }
 
-function Editor({ model, review, draft, close }: Props & { draft: Form; close: () => void }) {
+function Editor({ model, review, draft, close }: Props & { draft: Form; close: (saved?: boolean) => void }) {
   const { tasks, access, busy } = model;
   const { task, timing, text, who, waits } = draft;
   const change = (fields: Partial<Form>) => model.changeForm(draft.key, fields);
@@ -62,9 +62,10 @@ function Editor({ model, review, draft, close }: Props & { draft: Form; close: (
   return <form ref={form} className="task-editor" onSubmit={async e => {
     e.preventDefault();
     if (busy || stale || !text.trim()) return;
+    change({ sent: true });
     const value = parseAssignee(who);
     const assignment = value.kind === 'agent' ? { agent: value.name } : { person: value.kind === 'person' ? value.id : '' };
-    if (await model.send(task ? 'edit' : 'add', task, { text: text.trim(), ...assignment, waits_for: waits })) close();
+    if (await model.send(task ? 'edit' : 'add', task, { text: text.trim(), ...assignment, waits_for: waits })) close(true);
   }}>
     <input aria-label="Task" placeholder="Task" autoFocus={!timing} value={text} disabled={busy} onChange={e => change({ text: e.target.value })}/>
     <div className="task-line">
@@ -72,7 +73,7 @@ function Editor({ model, review, draft, close }: Props & { draft: Form; close: (
         {who && selected && <Face name={selected.name} agent={selected.agent} captioned/>}{who ? selected?.name ?? 'Unavailable' : 'Who'}<Icon name="chevronDown"/>
       </button>
       {(!!others.length || !!waits.length) && <button className="secondary" type="button" aria-label="When" aria-expanded={menu === 'when'} onClick={() => setMenu(menu === 'when' ? '' : 'when')}>{after(waits, tasks)}</button>}
-      <button type="button" className="quiet" onClick={close}>Cancel</button>
+      <button type="button" className="quiet" onClick={() => close()}>Cancel</button>
       <button className="secondary" disabled={busy || !!stale || !text.trim() || !selected || waits.some(id => !others.some(t => t.id === id))}>{task ? 'Save' : 'Add'}</button>
     </div>
     {stale && <span data-message="error">{stale}</span>}
@@ -100,10 +101,12 @@ export function TicketTaskList({ model, review }: Props) {
   const own = model.mineNow;
   const list = useRef<HTMLElement>(null);
   const opener = (id: string) => list.current?.querySelector<HTMLElement>(`[data-opens="${CSS.escape(id)}"]`);
-  function closeEditor({ key, task }: Form) {
-    model.changeForm(key);
+  function closeEditor(form: Form, saved?: boolean) {
+    const shown = list.current?.querySelector('.task-editor');
+    model.closeForm(form, saved);
+    if (!shown) return;
     // The button that adds a task comes back only once the form is gone.
-    requestAnimationFrame(() => { if (!list.current?.querySelector('.task-editor')) opener(task?.id ?? 'add')?.focus(); });
+    requestAnimationFrame(() => { if (!list.current?.querySelector('.task-editor')) opener(form.task?.id ?? 'add')?.focus(); });
   }
   function row(task: Task) {
     const actions = taskActions(task, tasks, access);
@@ -159,7 +162,7 @@ export function TicketTaskList({ model, review }: Props) {
     </div> : canEdit && model.loaded && !editor && <button type="button" className="secondary" data-opens="add" disabled={busy} onClick={() => openForm()}>Add a task</button>}
     {taskGroups(tasks).map(group => group.tasks[0] && finished(group.tasks[0]) && done > 3 ? <details key="finished"><summary>{done} done</summary>{group.tasks.map(row)}</details> :
       <div key={group.tasks[0].id}>{group.heading && <div className="task-group">{group.heading}</div>}{group.tasks.map(row)}</div>)}
-    {editor && <Editor key={editor.key} draft={editor} model={model} review={review} close={() => closeEditor(editor)}/>}
+    {editor && <Editor key={editor.key} draft={editor} model={model} review={review} close={saved => closeEditor(editor, saved)}/>}
     {model.wait && <p className="muted">{model.wait}</p>}
     {model.readError && <p data-message="error">{model.readError} <button type="button" className="secondary" onClick={model.reload}>Reload tasks</button></p>}
     {model.error && <p data-message="error">{model.error}</p>}
