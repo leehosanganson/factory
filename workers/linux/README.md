@@ -4,7 +4,7 @@ For people who want agents to use the programs on their own Linux computer. The 
 
 ## What is in it
 
-Only the Worker program. The system, the agents and the tools are **your own packages**, so Factory cannot name their versions.
+Only the Worker program. The system, the agents and the tools are **your own packages**. [worker.json](worker.json) has the lowest version of each agent that Factory accepts, under `accepts`.
 
 - **System:** NixOS, or another Linux. The sandbox needs Linux 5.4 or later.
 - **Processor types:** Intel and AMD (amd64) and ARM (arm64).
@@ -12,7 +12,7 @@ Only the Worker program. The system, the agents and the tools are **your own pac
 - **Tools:** the ones you installed. With NixOS, bash and git are always there, and you add others with `extraPackages`.
 - **User:** with NixOS, `factory-worker`, unless you name another. Without it, your own user.
 
-To see your versions, run for example `claude --version` and `git --version` as the Worker's user.
+To compare your computer with this, run [`factory worker check`](../../docs/reference/worker.md#check-a-computer) as the Worker's user.
 
 ## What an agent can reach
 

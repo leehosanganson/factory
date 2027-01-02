@@ -8,6 +8,7 @@ A Worker asks the Controller for jobs, runs an agent and sends the result back. 
 | --- | --- |
 | `factory server` | Built-in workers on by default |
 | `factory worker remote` | [HTTP protocol](worker-protocol.md), no database credentials. Used by Compose. Requires PostgreSQL Controller with [Worker API enabled](worker-keys.md) |
+| `factory worker check` | None. Says [what this computer lacks](#check-a-computer) |
 | [`factory worker`](postgres-worker.md) | Legacy direct PostgreSQL connection; separate config and claims |
 
 The modes can run side by side: turning one on does not turn another off. Queued jobs go on after a restart. A job that was running stays for a person to decide: see [Interrupted work](../guides/interrupted-work.md). A lost Worker does not prove that its programs stopped.
@@ -19,6 +20,27 @@ factory worker remote --config /etc/factory/remote-worker.json
 ```
 
 The computer and its agents appear in **Settings → Compute**. See [JSON and storage](worker-config.md), [adapters](agent-adapters.md), [managed agents](managed-agents.md), [results](agent-results.md), [checks](project-checks.md), [publication](publishing.md) and [Nix](../guides/nix-worker.md).
+
+## Check a computer
+
+```sh
+factory worker check [--config <absolute-path>] [--json]
+```
+
+It looks and changes nothing: no job, no lock, no call to the server. So it also runs beside a working Worker. Without `--config` it reads the file that `factory worker join` wrote, or the mounted one in an image. In a container of the Worker, run `/factory worker check`. It uses the PATH and the environment of your terminal, which can differ from those of a service.
+
+| Part | Problem: ends with an error | Warning |
+| --- | --- | --- |
+| Setup | The configuration or the key for the server is missing or not usable | |
+| Programs | One from the [description](../../workers/README.md) is missing | |
+| Agents | A configured one is missing, or gives no answer within 10 seconds | Its version is too old, or cannot be read. A later release will not use an agent that is too old |
+| Sandbox | The configured one is not ready | The Worker has none: personal skills and settings then load |
+| Sign-in | No agent is left that can take work | No login on this computer. The check cannot see keys that Factory keeps |
+| Capabilities | | One that the configuration promises is missing |
+
+It starts each agent only with `--version`, in an empty home folder and without your keys. It never shows what a program or a file said, only the version number. In the Docker sandbox the agents are in another image, so their versions are not checked.
+
+## Which jobs a Worker gets
 
 | Isolation | Jobs it gets |
 | --- | --- |

@@ -35,7 +35,7 @@ curl --fail-with-body --request POST --header @/path/to/private/curl-headers htt
 ./bin/factory worker install
 ```
 
-7. Verify the computer and agent status in Compute. Set [agent keys](agent-keys.md) and assign a ticket. Joined computers stop a job after 5 minutes: raise `job_timeout` under `limits` in the config for longer work. Add later agents under [harness_profiles](../reference/agent-adapters.md) and restart. To revoke this key immediately remove the computer in Compute.
+7. Run `./bin/factory worker check`. It lists [everything that is missing](../reference/worker.md#check-a-computer), each with one step to repair it. Verify the computer and agent status in Compute. Set [agent keys](agent-keys.md) and assign a ticket. Joined computers stop a job after 5 minutes: raise `job_timeout` under `limits` in the config for longer work. Add later agents under [harness_profiles](../reference/agent-adapters.md) and restart. To revoke this key immediately remove the computer in Compute.
 
 | Join result | Action |
 | --- | --- |
