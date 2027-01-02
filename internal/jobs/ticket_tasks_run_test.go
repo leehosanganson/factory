@@ -363,6 +363,33 @@ func TestPostgresTaskRunRecovery(t *testing.T) {
 	}
 }
 
+func TestPostgresTaskRunFollowup(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("second", "builder", nil)
+	req := Request{Repository: "widget", Task: "Check this"}
+	follow := func(want error) {
+		t.Helper()
+		_, _, _, err := s.AdmitThreadJobAs(b.id, "follow", "alice", req)
+		if err != want {
+			t.Fatalf("follow-up: got %v, want %v", err, want)
+		}
+	}
+	follow(ErrTasksOpen)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	c := b.claim("worker", "builder", "one")
+	out := testDelivery(c.Job.ID)
+	_, err := s.BindRemotePublicationPolicy(c.Attempt, RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+	must(t, err)
+	must(t, s.RecordRemotePublicationCommit(c.Attempt, out.Commit))
+	must(t, s.FinishRemotePublicationAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "built"}, RemotePublicationResult{Outcome: &out}))
+	req.UpdateOf = c.Job.ID
+	follow(ErrTasksOpen)
+	b.try("alice", TaskChange{Do: TaskStop}, nil)
+	follow(nil)
+	follow(nil)
+}
+
 func TestPostgresTaskRunGuards(t *testing.T) {
 	s, b := taskRunBook(t)
 	b.agentTask("build", "builder", nil)
