@@ -27,6 +27,7 @@ Keep one row per requirement in the issue or plan and carry it into the pull req
 - **User stories** with checks a person can see to be true. Describe the outcome, not the code.
 - **How it feels to use:** one person from start to result, each step, what shows after a press, and the way back from a failure. Remove steps that are not needed. Include a phone, a keyboard and a slow connection.
 - **Rendered screens in the text of the issue**, plus a film when something moves. Below them, **What changes from today** lists the text differences with new parts marked **New**.
+- **Sizes** of each drawn part, as a table beside the picture. The pull request tests each row.
 - **Design check: ready**, a comment by someone who did not draw it, after the [design check](.agents/skills/ui-design/references/design-check.md). Check again when `main` changed the screen since.
 
 | Change | Design it needs |
@@ -37,6 +38,8 @@ Keep one row per requirement in the issue or plan and carry it into the pull req
 | A fault, a question, work nobody sees | No design. Say what happens, what should happen and how to repeat it. A repair that changes what people see or do follows the row of its size |
 
 Draw with the parts, colours and sizes of the app, sample data and the [style of Factory](docs/ux/taste.md). With permission to publish, put the files on the `mock-ups` branch in a folder named after the issue, and link them by commit: `https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue>/<size>/journey.png`. That branch is never merged.
+
+**One issue per piece of work.** Add the label `in progress` while someone works on it, and remove it when the work stops. This repository is public: keep private hosts, passwords, tokens and security weaknesses out of issues and pull requests.
 
 ## Tests and documentation
 
@@ -53,6 +56,8 @@ Before you code a visible change, list its edge cases under **How to verify**: t
 - no connection, or a late answer
 - two people changing the same thing
 - phone and iPad, upright and sideways
+
+When a change renames or moves a link or button, read every test in `frontend/e2e/` and `e2e/` that opens that screen, top to bottom, before you push. After you add a form field, run the whole journey file of that area, not only the new journey.
 
 Take the review pictures with these cases too: see [awkward samples](docs/development/checks.md#awkward-samples). Follow the [style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md), and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390 and 1280 pixel screenshots in light and dark.
 
@@ -79,7 +84,9 @@ Write for a technical reader in a hurry. The [index](docs/README.md) lists every
 | `docs/roadmap` | Plans only | – |
 
 - **Replace or shorten; do not append.** Keep each fact once, in the page that owns it.
+- **The README is for people who may try Factory.** Lead with what Factory does for the reader, then the shortest way to try it. Contributor and agent rules stay out; link to them.
 - Lead with the fact. Leave out history, motivation, internals and what the screen shows.
+- Write **compute** (no plural) for a machine that runs Workers, never **computer**. The Worker is the program.
 - Put settings, limits and errors in tables, commands in code blocks and sequences in numbered lists. Keep paragraphs to three sentences.
 - Keep every security boundary, risk of data loss, permission, default, limit, upgrade step and known gap.
 - Check each fact against the code. Leave a two-line stub for a moved page that the app links to.

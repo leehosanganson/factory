@@ -15,6 +15,7 @@ The owner's words on 2026-12-24: "I want one place to manage all of my projects"
 - **Replaces Obsidian for the owner.** The notes must be good enough for that.
 - **Does not replace the code host.** GitHub, GitLab and Bitbucket hold the code and the review of its lines. Factory links to them.
 - **Hero moment.** Every screen serves **"I assigned it, I watched it work, I approved it."** A new user reaches it in the first session, on desktop or phone.
+- **Productivity first.** People decide what they want and run their days in Factory, as a process set up in sight and in mind. Agents then help them reach it.
 
 ## Who it is for
 
@@ -53,6 +54,7 @@ Assigning work to an agent on a board is not special by itself. This combination
 - **No chatbot, and nothing to "ask"** (owner, 2026-12-23: "an anti pattern to how ai gets integrated to the app"). No chat window, assistant panel, question box or "Ask the agent" button. People assign a ticket, select text and say what should change, or comment on a ticket. An agent that needs a decision shows **Needs your answer**, and an agent named in a comment replies there. Avoid words such as "summon" or "Ask Factory".
 - **Show, do not explain** (owner, 2026-12-23, about "a giant wall of text"). Icons, faces, pictures, position and movement carry the meaning.
 - **Show the work, calmly.** Show real progress and suggestions when they arrive. Never simulate typing.
+- **Work is never lost.** Work lives on a git branch of a code project, or in an asset with earlier versions. Overwriting or deleting without a way back is a defect. A download is a copy, not where the work lives.
 - **Make trust visible.** The product itself shows that work ran on your servers, and which checks passed, failed or did not run.
 - **One obvious next action per screen.** Other options sit behind Filter, Display or More. Light and dark themes and phone layouts are designed; the phone is a place to approve and assign, not a small desktop.
 

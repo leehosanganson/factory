@@ -50,10 +50,11 @@ Never print or copy passwords, keys or tokens while you look for a cause. If a p
 - Read the [job rules](.agents/skills/factory/SKILL.md) before you change how the server takes, runs, checks or publishes a job. Inside an active Factory run, do not start another one.
 - For a feature, follow [Making a feature](CONTRIBUTING.md#making-a-feature) through the authorized stopping point. Keep one requirement-to-evidence record in the task, issue or PR. Resume at the first missing or stale result. These rules apply to the main agent and its contributors.
 - Before you change what people see or do in the web app, its design must be written down in an issue, or for a small change in the plan: see [Issues](CONTRIBUTING.md#issues). When writing a pull request, follow [Pull requests](CONTRIBUTING.md#pull-requests) and use the single **End-to-end test evidence** table. Every requirement then needs [proof in the pull request](CONTRIBUTING.md#pull-requests) and [a test that stays](CONTRIBUTING.md#every-requirement-keeps-a-test), or the reason why no test can check it.
-- Clarify user goals, constraints, and acceptance criteria before consequential choices. Keep the user in control; request explicit approval for proposed usability fixes before implementation. Approval gates are opt-in unless requested.
+- Clarify user goals, constraints, and acceptance criteria before consequential choices. When you have a pick, build it and say so. Ask only when every option is one you would ship and the choice is the owner's taste or goals. Keep the user in control; request explicit approval for proposed usability fixes before implementation. Approval gates are opt-in unless requested.
 - Treat successful agent exit as process success, not an independent correctness verdict. Inspect the resulting diff and run relevant checks.
 - Commit authorship/co-authorship must identify human contributors only. Never set an agent/tool as author or committer and never add agent `Co-authored-by` trailers; Factory assistance is not authorship.
 - Do not make changes in `main` branch directly, start a feature branch ideally with a worktree and raise a PR against `main`.
+- After a pull request merges, remove its worktree and local branch, stop its containers, and remove its images and throwaway test databases. Keep volumes and unsaved work until the owner says yes.
 
 ## Positive feedback loop
 
@@ -67,9 +68,10 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 
 - Match existing Go style and architecture; avoid unnecessary dependencies and unrelated refactors.
 - Add behavioral tests for changed logic, and integration tests for user-facing behavior when feasible.
+- Write no comment that repeats the code. Add a log line only for a fault that needed it; remove logs that no fault needed.
 - Standing user authorization: run smoke tests whenever changes are made, including real-model tests using the existing Worker Pi provider/model and credentials; no separate per-run approval is needed. Keep runs bounded (five-minute job limit), use disposable fixtures and native Docker Compose, Bash, curl, and Make targets, verify the result, and clean up owned resources. Keep credentials private and existing stacks unchanged. This does not authorize GitHub writes, publication, production deployment, or unbounded automatic retries.
 - Use the Makefile targets `make test`, `make vet`, and `make build` as relevant. `make fmt` formats Go files; pull request CI checks formatting and runs build, tests, and vet on Linux; macOS is tested only when a release tag is pushed, before the release is published.
-- Do not stage, commit, push, or merge unless the user explicitly authorizes it.
+- Do not stage, commit, push, merge, or create, tag or publish a release unless the user explicitly authorizes it.
 
 ## Repository structure
 
