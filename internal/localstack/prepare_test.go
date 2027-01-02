@@ -318,8 +318,8 @@ func TestPrepareGuideShowsThePasswordLikeTheLog(t *testing.T) {
 func TestStartGuideMatchesTheComposeFile(t *testing.T) {
 	block := regexp.MustCompile("(?ms)^```sh\nmkdir factory.*?^```$")
 	var steps []string
-	for _, path := range []string{"../../docs/features/start.md", "../../README.md"} {
-		page, err := os.ReadFile(path)
+	for _, path := range []string{"docs/features/start.md", "README.md"} {
+		page, err := os.ReadFile(filepath.Join("../..", path))
 		if err != nil {
 			t.Fatal(err)
 		}

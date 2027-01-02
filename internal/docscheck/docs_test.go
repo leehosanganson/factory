@@ -273,10 +273,10 @@ func TestParsePage(t *testing.T) {
 }
 
 func TestCheckLink(t *testing.T) {
-	pages := map[string]page{"README.md": {anchors: map[string]bool{"a": true}}, "docs/README.md": {}}
+	pages := map[string]page{"docs/ux/taste.md": {anchors: map[string]bool{"a": true}}, "docs/README.md": {}}
 	for target, good := range map[string]bool{
-		"../README.md": true, "../README.md#a": true, "../README.md#b": false, "#b": false, "gone.md": false,
-		"/README.md": false, "https://example.org/gone.md#b": true, "mailto:a@example.org": true, "../docs/": true,
+		"ux/taste.md": true, "ux/taste.md#a": true, "ux/taste.md#b": false, "#b": false, "gone.md": false,
+		"/README.md": false, "https://example.org/gone.md#b": true, "mailto:a@example.org": true, "../": true,
 	} {
 		if problem := checkLink(pages, "docs/README.md", target); (problem == "") != good {
 			t.Errorf("checkLink(%q) = %q", target, problem)
