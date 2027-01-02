@@ -20,20 +20,21 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 
 ## PostgreSQL notebooks
 
-Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here. An admin can [move an existing notebook](../guides/move-notebook.md) from a Worker.
+Notes stored in PostgreSQL support live editing, saves, history, restores, pictures, source uploads, and ZIP downloads without any Worker connected. New notebooks start here, and older ones in a Worker's folder [move here by themselves](../guides/move-notebook.md), once.
 
 An admin or dashboard operator can check one folder without changing it: `GET /v1/folder/notebooks/{name}/move-check`. The report counts distinct note and picture paths (including removed ones), readable note versions including removals and direct edits, uploads and bytes, and gives read time, a checksum, skipped old versions and blockers. `skipped` and `other` each show up to 100 names of at most 1,100 bytes. `skipped_omitted` and `other_omitted` count the rest. Trust only complete reports without blockers. Each Controller runs one check at a time, up to 5 minutes and 20,000 entries.
 
-- **Names:** The name is a slug of the title and a random suffix, such as `garden-k3wq7z`. A clash with a folder on a Worker is unlikely, but possible. Then the database notebook wins and **Settings** > **Code** > **Projects folder** asks to rename the folder. Factory sets up no Git in a folder with such a name.
+- **Names:** The name is a slug of the title and a random suffix, such as `garden-k3wq7z`. When another project in a Worker's folder has the same name, the database notebook wins and **Settings** > **Code** > **Projects folder** asks to rename the folder. Factory sets up no Git in it. The old folder of a notebook that moved is not listed.
 - **File store:** Pictures and source uploads live in the Controller's [file store](server-storage.md#files). If unavailable, text still opens and saves; file operations return `503 file_unavailable`.
 - **Uploads and cleanup:** Send all chunks of one upload to the same API process (a restart requires re-uploading). Unfinished or deleted files are purged daily after 7 days (`NoteFileKeep`), except pictures referenced by any saved version.
 - **Backup order:** Back up PostgreSQL first, then the file store within 7 days.
 - **Sessions and moves:** One API process must serve all tabs of a live note. Sessions follow note IDs across renames (~15 seconds for open tabs to follow) and folder-to-PostgreSQL migrations without dropping unsaved text, suggestions, or comments. Pending saves never write to a changed home. While a notebook is copying into the database, writes return `409 notebook_busy`.
+- **Several servers:** One server at a time moves notebooks or cleans up after a move. A PostgreSQL lock keeps the others out, and ends with the server that held it.
 - **Agent work:** Any updated Worker able to run the chosen agent can run tickets or live delegations without a local folder copy; restricted projects require a sandboxed Worker. Agent copies stay private to the requester until added as suggestions and are dropped after completion (or within ~1 hour after a crash). If storage is unreachable when results arrive, Factory retries about once a minute (surviving restarts). Suggestions are skipped if the requester lost access or their account was removed.
 
 ## Worker folder notebooks
 
-Notebooks made before, and every notebook of a server with SQLite or memory storage. Without a Worker such a server makes no notebook (`503`).
+Every notebook of a server with SQLite or memory storage, and with PostgreSQL the ones that have not moved yet. Without a Worker such a server makes no notebook (`503`).
 
 **Backup warning:** Back up the Worker's projects folder directly. A Controller backup alone does not protect folder notebooks.
 

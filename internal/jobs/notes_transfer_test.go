@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestPostgresNotebookTransferSchedule(t *testing.T) {
@@ -27,59 +28,81 @@ func TestPostgresNotebookTransferSchedule(t *testing.T) {
 	}
 }
 
-func TestPostgresNotebookTransferUndoDeadlock(t *testing.T) {
-	s := postgresTicketStore(t)
-	ctx := t.Context()
-	list := importList(moveItem(importPage, "text"))
-	importStart(t, s, list)
-	noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
-	importFinish(t, s, list, nil)
-	_, err := s.db.Exec(`CREATE SEQUENCE deadlock_count;
- CREATE FUNCTION fail_undo() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
- IF nextval('deadlock_count')=1 THEN RAISE EXCEPTION 'retry' USING ERRCODE='40P01'; END IF; RETURN OLD; END $$;
- CREATE TRIGGER deadlock BEFORE DELETE ON factory_notes FOR EACH ROW EXECUTE FUNCTION fail_undo()`)
-	noticeCheck(t, err)
-	_, err = s.UndoNotebookImport(ctx, "plan")
-	noticeCheck(t, err)
-	noticeCheck(t, s.GuardWorkerWrite(ctx, "plan", func() {}))
-}
-
 func TestPostgresNotebookTransferOriginWaits(t *testing.T) {
 	s := postgresTicketStore(t)
 	ctx := t.Context()
 	list := importList(moveItem(importPage, "text"))
+	list.Fingerprint = "files:worker-one"
+	if origin, err := s.ImportOrigin(ctx, "plan"); err != nil || origin != "" {
+		t.Fatal(origin, err)
+	}
 	importStart(t, s, list)
 	noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
-	importFinish(t, s, list, nil)
-	gate := pauseNotes(t, s, "AFTER DELETE ON factory_notes", "true")
-	undo := gate.mustPause(func(ctx context.Context) error { _, err := s.UndoNotebookImport(ctx, "plan"); return err })
+	noticeCheck(t, s.FreezeNotebookImport(ctx, "plan"))
+	if origin, err := s.ImportOrigin(ctx, "plan"); err != nil || origin != "" {
+		t.Fatal(origin, err)
+	}
+	gate := pauseNotes(t, s, "AFTER UPDATE ON factory_notebook_homes", "NEW.home='database'")
+	moved := gate.mustPause(func(ctx context.Context) error { return s.SwitchNotebookImport(ctx, "plan", list, nil) })
 	var origin string
-	read := gate.start(2, func(ctx context.Context) (err error) { origin, _, err = s.ImportOrigin(ctx, "plan"); return err })
+	read := gate.start(2, func(ctx context.Context) (err error) { origin, err = s.ImportOrigin(ctx, "plan"); return err })
 	gate.open()
-	noticeCheck(t, <-undo)
+	noticeCheck(t, <-moved)
 	noticeCheck(t, <-read)
-	if origin != "" {
-		t.Fatalf("an undo on its way is hidden: %s", origin)
+	if origin != list.Head+":files:worker-one" {
+		t.Fatalf("a switch on its way is hidden: %q", origin)
+	}
+	homes, err := s.NotebookHomes(ctx, "plan")
+	if err != nil || len(homes) != 1 || !homes[0].Moved || homes[0].Worker != "worker-one" || homes[0].Copying {
+		t.Fatal(homes, err)
 	}
 }
 
-func TestPostgresNotebookTransferFirstChange(t *testing.T) {
+// Two servers share one database. Only one of them moves notebooks or cleans up, and a server that is gone holds nobody up.
+func TestPostgresNotebookMovesLock(t *testing.T) {
+	s := postgresTicketStore(t)
+	s.db.SetMaxOpenConns(4)
+	ctx, cancel := context.WithCancel(t.Context())
+	// A server that ends idle transactions does not free the lock. The move takes the connection that has this setting.
+	_, err := s.db.Exec(`SET idle_in_transaction_session_timeout = '100ms'`)
+	noticeCheck(t, err)
+	release, free, err := s.LockNotebookMoves(ctx)
+	if err != nil || !free {
+		t.Fatal(free, err)
+	}
+	cancel()
+	time.Sleep(400 * time.Millisecond)
+	if _, free, err := s.LockNotebookMoves(t.Context()); err != nil || free {
+		t.Fatal("a second server moves at the same time", free, err)
+	}
+	release()
+	again, free, err := s.LockNotebookMoves(t.Context())
+	if err != nil || !free {
+		t.Fatal(free, err)
+	}
+	again()
+	if _, free, err := s.LockNotebookMoves(ctx); err == nil || free {
+		t.Fatal("locked for a caller that is gone", free, err)
+	}
+}
+
+// An older server could take back a notebook it had moved. It no longer can once a new one has started.
+func TestPostgresNotebookTransferOldServer(t *testing.T) {
 	s := postgresTicketStore(t)
 	ctx := t.Context()
 	list := importList(moveItem(importPage, "text"))
 	importStart(t, s, list)
 	noticeCheck(t, s.ImportNotebookBatch(ctx, "plan", list, 0, nil))
 	importFinish(t, s, list, nil)
-	queueImportRun(t, s)
-	gate := pauseNotes(t, s, "AFTER INSERT ON factory_live_page_steps", "NEW.rev=1")
-	id, err := s.NoteID(ctx, "plan", importPage)
+	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET import_undoable=true`)
 	noticeCheck(t, err)
-	noticeCheck(t, s.SaveLivePageState("plan", "notes/"+id, 0, []byte(`{}`)))
-	edit := gate.mustPause(func(context.Context) error { return s.AppendLivePageStep("plan", "notes/"+id, 1, liveStep(1)) })
-	undo := gate.start(2, func(ctx context.Context) error { _, err := s.UndoNotebookImport(ctx, "plan"); return err })
-	claim := gate.start(3, func(ctx context.Context) error { _, err := claimImportRun(ctx, s); return err })
-	gate.open()
-	noticeCheck(t, <-edit)
-	wantError(t, <-undo, ErrNotebookImport)
-	noticeCheck(t, <-claim)
+	names, err := s.UnfinishedNotebookImports(ctx)
+	if err != nil || len(names) != 0 {
+		t.Fatal(names, err)
+	}
+	var undoable bool
+	noticeCheck(t, s.db.QueryRow(`SELECT import_undoable FROM factory_notebook_homes`).Scan(&undoable))
+	if undoable {
+		t.Fatal("an older server can still take the notebook back")
+	}
 }

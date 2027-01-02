@@ -38,7 +38,7 @@ func TestMoveCheckHiddenAndDuplicate(t *testing.T) {
 		t.Fatal("second Worker got the folder")
 	}
 	w := operatorRequest(h, "GET", movePath, "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Two computers") || len(h.notebooks.ops) > 0 {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "More than one compute") || len(h.notebooks.ops) > 0 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
@@ -284,7 +284,7 @@ func TestMoveCheckWorker(t *testing.T) {
 					h.folders.sync(moveReport("worker-one", "new"))
 				case "duplicate":
 					h.folders.sync(moveReport("worker-two", "boot-two"))
-					want = "Two computers"
+					want = "More than one compute"
 				case "checksum":
 					hash = strings.Repeat("a", 64)
 				}

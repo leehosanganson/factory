@@ -186,6 +186,9 @@ func TestPostgresTicketTasks(t *testing.T) {
 		b.do(TaskEdit, "sand", TaskChange{Below: b.task("prime").ID}, nil)
 		b.want("prime ready", "sand done", "paint waiting: prime", "clean up waiting: paint", "buy tea ready")
 		b.do(TaskEdit, "buy tea", TaskChange{Above: b.task("prime").ID}, nil)
+		b.want("buy tea ready", "prime waiting: buy tea", "sand done", "paint waiting: buy tea prime", "clean up waiting: paint")
+		b.do(TaskEdit, "prime", TaskChange{WaitsFor: b.ids()}, nil)
+		b.do(TaskEdit, "paint", TaskChange{WaitsFor: b.ids("prime")}, nil)
 
 		// One edit can change everything, and one without a difference changes nothing.
 		text, person = "drink tea", "alice"
@@ -455,6 +458,78 @@ func TestPostgresTaskResultBelongsToItsFinisher(t *testing.T) {
 }
 
 // Everybody moves tasks in the list as they last saw it. The last move wins, and no task is lost or doubled.
+// wantWaits compares every stored wait, also on finished tasks, with lines such as "paint: sand prime".
+func (b *taskBook) wantWaits(lines ...string) {
+	b.t.Helper()
+	tasks := b.list()
+	var got []string
+	for _, task := range tasks {
+		line := task.Text + ":"
+		for _, id := range task.WaitsFor {
+			line += " " + tasks[taskIndex(tasks, id)].Text
+		}
+		got = append(got, line)
+	}
+	if !slices.Equal(got, lines) {
+		b.t.Fatalf("waits are\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(lines, "\n  "))
+	}
+}
+
+// Keep the cases the same as those of moveTask in frontend/unit/ticket-tasks.test.ts.
+func TestPostgresTaskMoveWaits(t *testing.T) {
+	type task struct {
+		text  string
+		waits []string
+	}
+	auto := []task{{"a", nil}, {"b", []string{"a"}}, {"c", []string{"a", "b"}}}
+	for _, test := range []struct {
+		name               string
+		tasks              []task
+		done               string
+		move, above, below string
+		want               []string
+	}{
+		{name: "last to the top", tasks: auto, move: "c", above: "a", want: []string{"c:", "a: c", "b: c a"}},
+		{name: "first to the bottom", tasks: auto, move: "a", below: "c", want: []string{"b:", "c: b", "a: b c"}},
+		{name: "a chosen No wait stays", tasks: []task{{"a", nil}, {"b", nil}, {"c", []string{"a", "b"}}}, move: "b", above: "a", want: []string{"b:", "a: b", "c: b a"}},
+		{name: "a chosen wait stays", tasks: []task{{"a", nil}, {"b", []string{"a"}}, {"c", []string{"a"}}}, move: "c", above: "a", want: []string{"c: a", "a:", "b: c a"}},
+		{name: "a circle through another task", tasks: []task{{"a", nil}, {"b", []string{"a"}}, {"c", []string{"a", "b"}}, {"d", []string{"b"}}}, move: "d", above: "a", want: []string{"d: b", "a:", "b: a", "c: d a b"}},
+		{name: "a finished task counts as above", tasks: auto, done: "a", move: "c", above: "b", want: []string{"a:", "c: a", "b: a c"}},
+		{name: "a finished task keeps its waits", tasks: auto, done: "a", move: "b", above: "a", want: []string{"b:", "a:", "c: b a"}},
+	} {
+		eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+			t.Run(test.name, func(t *testing.T) {
+				b := newTaskBook(t, store, test.name)
+				for _, task := range test.tasks {
+					b.add(task.text, b.ids(task.waits...))
+				}
+				if test.done != "" {
+					b.do(TaskComplete, test.done, TaskChange{}, nil)
+				}
+				change := TaskChange{}
+				if test.above != "" {
+					change.Above = b.task(test.above).ID
+				} else {
+					change.Below = b.task(test.below).ID
+				}
+				b.do(TaskEdit, test.move, change, nil)
+				b.wantWaits(test.want...)
+				if test.done == "" && b.task(test.move).Revision != 1 {
+					t.Fatal("a move changed the revision")
+				}
+			})
+		})
+	}
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Move with a choice")
+		for _, text := range []string{"a", "b", "c"} {
+			b.add(text, nil)
+		}
+		b.do(TaskEdit, "c", TaskChange{Above: b.task("b").ID, WaitsFor: b.ids()}, nil)
+		b.wantWaits("a:", "c:", "b: a c")
+	})
+}
+
 func TestPostgresTaskMovesAtOnce(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Order")

@@ -37,6 +37,8 @@ const (
 	liveAccessReuse = time.Second
 	// liveCheckpointIdle is how long a page goes without steps before its checkpoint.
 	liveCheckpointIdle = 60 * time.Second
+	// liveTypingQuiet is how long nobody writes in a notebook before it moves to the database.
+	liveTypingQuiet = 2 * time.Minute
 	// liveLeaveAfter is how long a client may go without a stream before it leaves the page, so a
 	// stream that ends at its lifetime can reconnect.
 	liveLeaveAfter = livepage.StreamOpenTimeout
@@ -115,7 +117,9 @@ type liveSession struct {
 	// streams counts each client's open streams.
 	streams map[string]int
 	// stepGen counts accepted steps, so an idle checkpoint knows whether steps came after it was set.
-	stepGen     int
+	stepGen int
+	// typed is when the last of them came.
+	typed       time.Time
 	answers     map[string]liveAnswer
 	answerOrder []liveAnswerKey
 
@@ -336,6 +340,16 @@ func (l *livePages) refreshNotebook(ctx context.Context, pages notebookPages, no
 	for _, live := range l.openPages(notebook) {
 		live.refresh(ctx, pages)
 	}
+}
+
+// typing reports whether somebody wrote in the notebook a moment ago. A page that is only open does not count.
+func (l *livePages) typing(notebook string) bool {
+	now := l.clock.Now()
+	return slices.ContainsFunc(l.openPages(notebook), func(live *liveSession) bool {
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		return !live.typed.IsZero() && now.Sub(live.typed) < liveTypingQuiet
+	})
 }
 
 func (l *livePages) openPages(notebook string) []*liveSession {
@@ -756,6 +770,7 @@ func (h *Handler) resumeSave(live *liveSession) {
 func (h *Handler) stepAccepted(live *liveSession) {
 	live.mu.Lock()
 	live.stepGen++
+	live.typed = h.live.clock.Now()
 	gen := live.stepGen
 	live.mu.Unlock()
 	h.scheduleCheckpoint(live, gen)

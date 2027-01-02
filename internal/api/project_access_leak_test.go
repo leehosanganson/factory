@@ -687,8 +687,6 @@ var leakExamples = map[string][]leakCall{
 	"PUT /v1/intake/{alias?}":               {{path: "/v1/intake/{project}", body: `{"enabled":true,"owner":"alice"}`}},
 	"PUT /v1/intake/{alias...}":             {{path: "/v1/intake/{project}/more", body: `{"enabled":true}`}},
 	"GET " + anyNotebook + "/move":          {{path: secretNotes + "/move"}},
-	"POST " + anyNotebook + "/move":         {{path: secretNotes + "/move"}},
-	"POST " + anyNotebook + "/move/undo":    {{path: secretNotes + "/move/undo"}},
 	"GET " + anyNotebook + "/move-check":    {{path: secretNotes + "/move-check"}},
 	"GET /v1/folder/projects":               {{}},
 	"POST /v1/folder/projects/{action...}":  {{path: "/v1/folder/projects/create", body: `{"name":"{project}"}`}, {path: "/v1/folder/projects/{project}/remove"}},

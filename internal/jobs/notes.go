@@ -34,6 +34,9 @@ var (
 // a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Each note or file operation except ExpiredNoteFiles
 // answers ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
 type NoteStore interface {
+	// LockNotebookMoves returns false while another server moves a notebook or cleans up. Otherwise call the function it
+	// returns when that work is done.
+	LockNotebookMoves(context.Context) (func(), bool, error)
 	BeginNotebookImport(context.Context, string, string, projectsfolder.MoveList) error
 	ReserveImportFile(context.Context, string, string, projectsfolder.MoveItem) error
 	ImportNotebookBatch(context.Context, string, projectsfolder.MoveList, int, map[int]string) error
@@ -41,9 +44,8 @@ type NoteStore interface {
 	SwitchNotebookImport(context.Context, string, projectsfolder.MoveList, map[int]string) error
 	UnfinishedNotebookImports(context.Context) ([]string, error)
 	AbortNotebookImport(context.Context, string) ([]string, error)
-	UndoNotebookImport(context.Context, string) ([]string, error)
 	FinishImportCleanup(context.Context, string) error
-	ImportOrigin(context.Context, string) (string, bool, error)
+	ImportOrigin(context.Context, string) (string, error)
 	WaitingNotes(ctx context.Context, notebook string) ([]string, error)
 	// CreateNotebook makes a notebook with its first pages, or nothing at all. It refuses a name the database has with
 	// ErrNotebookExists; it does not know the folders of a Worker.
@@ -119,6 +121,9 @@ func Notes(store any) (NoteStore, error) {
 type NotebookHome struct {
 	Notebook, Title string
 	Copying         bool
+	// Moved tells that it came from a folder, and Worker on which computer that folder is, when that is known.
+	Moved  bool
+	Worker string
 }
 
 // NoteRef names a note by its ID, which a rename keeps. The notebook is part of it so that a caller who may open one

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -92,7 +93,7 @@ func (s *PostgresStore) NotebookHomes(ctx context.Context, only ...string) ([]No
 	if err := s.checkLiveOpen(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT notebook,title,home='worker' FROM factory_notebook_homes WHERE (home='database' OR state<>'ready') AND ($1::text[] IS NULL OR notebook=ANY($1)) ORDER BY notebook COLLATE "C"`, only)
+	rows, err := s.db.QueryContext(ctx, `SELECT notebook,title,home='worker',worker_head FROM factory_notebook_homes WHERE (home='database' OR state<>'ready') AND ($1::text[] IS NULL OR notebook=ANY($1)) ORDER BY notebook COLLATE "C"`, only)
 	if err != nil {
 		return nil, err
 	}
@@ -100,8 +101,14 @@ func (s *PostgresStore) NotebookHomes(ctx context.Context, only ...string) ([]No
 	var homes []NotebookHome
 	for rows.Next() {
 		var home NotebookHome
-		if err := rows.Scan(&home.Notebook, &home.Title, &home.Copying); err != nil {
+		var origin string
+		if err := rows.Scan(&home.Notebook, &home.Title, &home.Copying, &origin); err != nil {
 			return nil, err
+		}
+		home.Moved = origin != ""
+		// The commit, the fingerprint of the files and the Worker. Moves of older servers name no Worker.
+		if parts := strings.SplitN(origin, ":", 3); len(parts) == 3 {
+			home.Worker = parts[2]
 		}
 		homes = append(homes, home)
 	}
@@ -160,13 +167,6 @@ func (s *PostgresStore) inNotebook(ctx context.Context, notebook string, options
 		return err
 	}
 	defer tx.Rollback()
-	// A first edit updates import_undoable. Take the same locks as undo in
-	// the same order, so a claim waiting for SHARE cannot split them.
-	if !options.ReadOnly {
-		if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_notebook_homes IN ROW EXCLUSIVE MODE`); err != nil {
-			return err
-		}
-	}
 	var found int
 	err = tx.QueryRowContext(ctx, `SELECT 1 FROM factory_notebook_homes WHERE notebook=$1 AND home='database'`+more, notebook).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -494,9 +494,6 @@ func putNote(ctx context.Context, tx *sql.Tx, note Note, path, text, kind string
 	if err := change.check(); err != nil {
 		return Note{}, err
 	}
-	if err := preventImportUndo(ctx, tx, note.Notebook); err != nil {
-		return Note{}, err
-	}
 	note, version := note.next(path, text, kind, restoredFrom, change)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_notes(id,notebook,path,title,type,version) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO UPDATE SET path=excluded.path,title=excluded.title,type=excluded.type,version=excluded.version`,
 		note.ID, note.Notebook, note.Path, note.Title, note.Type, note.Version); err != nil {
@@ -590,9 +587,6 @@ func (s *PostgresStore) BeginNoteFile(ctx context.Context, file NoteFile) error 
 	}
 	return s.changeNotebook(ctx, file.Notebook, func(tx *sql.Tx) error {
 		if err := checkNoteFileRoom(ctx, tx, file); err != nil {
-			return err
-		}
-		if err := preventImportUndo(ctx, tx, file.Notebook); err != nil {
 			return err
 		}
 		return beginNoteFile(ctx, tx, file)
@@ -713,9 +707,6 @@ func queryNoteFiles(ctx context.Context, tx *sql.Tx, where string, args ...any) 
 
 func (s *PostgresStore) DeleteNoteFile(ctx context.Context, notebook, key string) error {
 	return s.changeNotebook(ctx, notebook, func(tx *sql.Tx) error {
-		if err := preventImportUndo(ctx, tx, notebook); err != nil {
-			return err
-		}
 		// A file that is deleted already keeps the time it was.
 		return changedOneFile(tx.ExecContext(ctx, `UPDATE factory_note_files SET state='deleted',changed_us=CASE WHEN state='deleted' THEN changed_us ELSE $1 END WHERE object_key=$2 AND notebook=$3`, time.Now().UnixMicro(), key, notebook))
 	})

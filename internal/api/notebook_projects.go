@@ -90,6 +90,7 @@ type notebookOpResult struct {
 type notebookRegistry struct {
 	move       sync.Mutex
 	transfers  map[string]transferStatus
+	tries      map[string]*moveTry
 	retry      *time.Timer
 	mu         sync.Mutex
 	now        func() time.Time
@@ -734,6 +735,9 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	if route.picture != "" {
 		h.servePicture(w, r, person, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})
 		return
+	}
+	if r.Method != http.MethodGet {
+		defer h.notebooks.retryMove(route.name)
 	}
 	args := map[string]any{"short_id": route.result[:8]}
 	switch route.resultAction {

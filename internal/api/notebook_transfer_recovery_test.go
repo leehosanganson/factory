@@ -26,110 +26,10 @@ func (s lostSwitch) SwitchNotebookImport(ctx context.Context, name string, list 
 func TestPostgresNotebookTransferLostSwitch(t *testing.T) {
 	x := newTransfer(t)
 	x.handler.notes = lostSwitch{x.store}
-	x.run("", "database", "")
+	x.run("database", "")
 	_, err := x.store.CreateNote(t.Context(), "plan", "pages/new.md", "after", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
 	x.check(err)
-	x.run("/undo", "database", moveUndoRefused)
 	x.saved("pages/new.md", "after")
-}
-
-type lostUndo struct{ restjobs.NoteStore }
-
-func (s lostUndo) UndoNotebookImport(ctx context.Context, name string) ([]string, error) {
-	if _, err := s.NoteStore.UndoNotebookImport(ctx, name); err != nil {
-		return nil, err
-	}
-	return nil, errors.New("connection lost")
-}
-
-func TestPostgresNotebookTransferLostUndo(t *testing.T) {
-	x := newTransfer(t)
-	x.write("sources/menu.txt", "lunch")
-	x.handler.notes = lostUndo{x.store}
-	x.run("", "database", "")
-	x.run("/undo", "folder", "")
-	x.handler.notebooks.mu.Lock()
-	retry := x.handler.notebooks.retry
-	x.handler.notebooks.mu.Unlock()
-	if retry == nil {
-		t.Fatal("nothing will clean up after the undo")
-	}
-	retry.Stop()
-	x.handler.recoverTransfers()
-	x.run("", "database", "")
-}
-
-// endsMove lets a move end while a status request reads the home.
-type endsMove struct {
-	restjobs.NoteStore
-	end func()
-}
-
-func (s endsMove) NotebookHomes(ctx context.Context, only ...string) ([]restjobs.NotebookHome, error) {
-	homes, err := s.NoteStore.NotebookHomes(ctx, only...)
-	s.end()
-	return homes, err
-}
-
-func TestPostgresNotebookTransferStatusDuringUndo(t *testing.T) {
-	x := newTransfer(t)
-	x.run("", "database", "")
-	x.handler.notebooks.setTransfer("plan", transferStatus{State: "undoing"})
-	x.handler.notes = endsMove{x.store, func() { x.handler.notebooks.setTransfer("plan", transferStatus{State: "folder"}) }}
-	if body := x.want(200, "", "GET", transferPath, ""); !strings.Contains(body, `"state":"undoing"`) {
-		t.Fatalf("the old home is shown as the end of the undo: %s", body)
-	}
-}
-
-type refusedUndo struct{ restjobs.NoteStore }
-
-func (refusedUndo) UndoNotebookImport(context.Context, string) ([]string, error) {
-	return nil, errors.New("connection refused")
-}
-
-func TestPostgresNotebookTransferFailedUndo(t *testing.T) {
-	x := newTransfer(t)
-	x.handler.notes = refusedUndo{x.store}
-	x.run("", "database", "")
-	x.run("/undo", "database", moveStopped)
-	x.handler.notebooks.mu.Lock()
-	retry := x.handler.notebooks.retry
-	x.handler.notebooks.mu.Unlock()
-	if retry == nil {
-		t.Fatal("an undo that the database finishes later is never cleaned up")
-	}
-	retry.Stop()
-	x.handler.recoverTransfers()
-	x.handler.notes = x.store
-	x.run("/undo", "folder", "")
-}
-
-// The database finishes the undo only after Factory looked for it.
-func TestPostgresNotebookTransferLateUndo(t *testing.T) {
-	x := newTransfer(t)
-	x.write("sources/menu.txt", "lunch")
-	x.run("", "database", "")
-	x.handler.notes = refusedUndo{x.store}
-	x.run("/undo", "database", moveStopped)
-	cleanup := func() {
-		t.Helper()
-		n := x.handler.notebooks
-		n.mu.Lock()
-		retry := n.retry
-		n.retry = nil
-		n.mu.Unlock()
-		if retry == nil {
-			t.Fatal("no cleanup is planned")
-		}
-		retry.Stop()
-		x.handler.recoverTransfers()
-	}
-	cleanup()
-	_, err := x.store.UndoNotebookImport(t.Context(), "plan")
-	x.check(err)
-	x.run("", "folder", moveStopped)
-	cleanup()
-	x.run("", "database", "")
 }
 
 func TestPostgresNotebookTransferSkippedVersions(t *testing.T) {
@@ -139,8 +39,7 @@ func TestPostgresNotebookTransferSkippedVersions(t *testing.T) {
 			page.Skipped = append(page.Skipped, page.Head+":pages/old.md")
 		}
 	}
-	x.want(202, "", "POST", transferPath, "")
-	x.settle()
+	x.run("database", "")
 	if body := x.want(200, "", "GET", transferPath, ""); !strings.Contains(body, `"state":"database"`) || !strings.Contains(body, `"skipped":1`) {
 		t.Fatal(body)
 	}
@@ -173,7 +72,7 @@ func TestPostgresNotebookTransferFileFailure(t *testing.T) {
 			x.write("sources/menu.txt", "lunch")
 			files := &moveFiles{Store: x.handler.config.FileStore, failAt: at, offline: true}
 			x.handler.config.FileStore = files
-			x.run("", "folder", moveFileError)
+			x.run("folder", moveFileError)
 			x.check(x.store.GuardWorkerWrite(t.Context(), "plan", func() {}))
 			var key string
 			x.check(x.db.QueryRow(`SELECT object_key FROM factory_note_files`).Scan(&key))
@@ -191,7 +90,7 @@ func TestPostgresNotebookTransferFileFailure(t *testing.T) {
 	}
 }
 func TestPostgresNotebookTransferRestart(t *testing.T) {
-	for _, step := range []string{"begin", "reserve", "put", "batch", "freeze", "switch", "undo"} {
+	for _, step := range []string{"begin", "reserve", "put", "batch", "freeze", "switch"} {
 		t.Run(step, func(t *testing.T) {
 			x := newTransfer(t)
 			ctx := t.Context()
@@ -209,19 +108,15 @@ func TestPostgresNotebookTransferRestart(t *testing.T) {
 				x.check(files.Put(ctx, key, bytes.NewReader(body), int64(item.Size), item.SHA256))
 			}
 			switch step {
-			case "undo", "switch", "freeze", "batch":
+			case "switch", "freeze", "batch":
 				x.check(x.store.ImportNotebookBatch(ctx, "plan", list, 0, keys))
 			}
 			switch step {
-			case "undo", "switch", "freeze":
+			case "switch", "freeze":
 				x.check(x.store.FreezeNotebookImport(ctx, "plan"))
 			}
-			if step == "switch" || step == "undo" {
+			if step == "switch" {
 				x.check(x.store.SwitchNotebookImport(ctx, "plan", list, keys))
-			}
-			if step == "undo" {
-				_, err := x.store.UndoNotebookImport(ctx, "plan")
-				x.check(err)
 			}
 			h, err := New(x.store, x.handler.key, x.handler.config)
 			x.check(err)
@@ -248,31 +143,28 @@ func TestPostgresNotebookTransferRestart(t *testing.T) {
 
 func TestPostgresNotebookTransferBusy(t *testing.T) {
 	x := newTransfer(t)
-	ctx := t.Context()
 	h := x.handler
 	storage := h.config.FileStore
 	h.config.FileStore = nil
-	x.run("", "folder", moveStorage)
+	x.run("folder", moveStorage)
 	h.config.FileStore = storage
 	id := noteUploadID{"plan", restjobs.NoteSource, "alice", "one"}
 	_, err := h.noteUploads.piece(id, notePieceInput{File: "a.txt", Data: []byte("a")})
 	x.check(err)
-	x.run("", "folder", projectsfolder.MoveUnfinished)
+	x.run("folder", projectsfolder.MoveUnfinished)
 	_, err = h.noteUploads.piece(id, notePieceInput{Abort: true})
 	x.check(err)
 	d := restjobs.LiveDelegation{Notebook: "plan", Page: welcomePath, ID: "a", JobID: "b", Status: "queued", Delegation: []byte(`{}`)}
 	x.check(x.store.SaveLiveDelegation(d))
-	x.run("", "folder", projectsfolder.MoveUnfinished)
+	x.run("folder", projectsfolder.MoveUnfinished)
 	d.Status = "done"
 	x.check(x.store.SaveLiveDelegation(d))
-	x.run("", "database", "")
+	x.run("database", "")
 	records, err := x.store.ListLiveDelegations()
 	x.check(err)
 	if len(records) != 1 || records[0].Status != "done" {
 		t.Fatal(records)
 	}
-	x.run("/undo", "folder", "")
-	x.check(x.store.GuardWorkerWrite(ctx, "plan", func() {}))
 }
 
 func TestPostgresNotebookTransferLateHandIn(t *testing.T) {

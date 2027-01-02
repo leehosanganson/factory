@@ -20,6 +20,7 @@ Feature: Take turns on a ticket
     And I add the task "Pick our favourites" for "You"
     And I start the tasks
     Then "Find hotels" and "Find restaurants" are done in order
+    And only the run details have the instructions that Factory wrote
     When I complete my task and finish the ticket
     Then the ticket is done
 
@@ -52,3 +53,4 @@ Feature: Take turns on a ticket
     And I add the task "Find restaurants" for "Guide" without a wait
     And I drag "Find restaurants" before "Find hotels"
     Then "Find restaurants" stays first when I reload
+    And "Find hotels" waits for "Find restaurants"
