@@ -183,6 +183,8 @@ export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: 
   const missing = join.joined?.computers.filter(c => !reported?.some(row => row.id === c.id)) ?? [];
   const rows = reported?.concat(missing.map(c => ({ ...c, name: c.name === c.id ? undefined : c.name,
     paused: false, sandboxed: false, needs_update: false, running: 0, harnesses: [], agents: [] })));
+  const arrived = rows?.find(row => row.id === join.connected);
+  useAnnounce(!!arrived?.online && `${arrived.name || arrived.id} is connected`);
   const item = rows?.find(row => row.id === id);
   const error = failed && 'Could not load compute. Check your connection.';
   useAnnounce(error, 'assertive');
@@ -195,11 +197,10 @@ export function ComputePage({ hash, csrf, onNewRequest }: { hash: string; csrf: 
       refresh();
     }} forgotten={() => { setRows(current => current?.filter(row => row.id !== id)); refresh(); }}/> : join.joined && <QuietEmpty>Compute not found</QuietEmpty> : <section>
       {join.sheet(computeGuide, id => {
-        const row = rows.find(row => row.id === id);
-        const name = row?.name || id;
-        return row?.online ? <>
+        const name = arrived?.name || id;
+        return arrived?.online ? <>
           <p><strong>{name}</strong> is connected.</p>
-          {row.harnesses.length ? <HarnessRows item={row} joining/> : <p>Install Claude Code, Codex, OpenCode or Pi on it.</p>}
+          {arrived.harnesses.length ? <HarnessRows item={arrived} joining/> : <p>Install Claude Code, Codex, OpenCode or Pi on it.</p>}
           <div className="join-actions"><button className="secondary" onClick={join.close}>Done</button><button onClick={() => { join.close(); onNewRequest(); }}>New ticket</button></div>
         </> : <>
           <p><strong>{name}</strong> joined. Now start it there, with the line that the command printed.</p>

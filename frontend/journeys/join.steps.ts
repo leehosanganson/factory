@@ -26,7 +26,7 @@ When('I start Factory on {string}', ({ factory }, name: string) => factory.repor
 When('I press {string} in the window', ({ page }, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true }).click());
 Then('mac-mini connects with Claude Code ready and Pi needing a login', async ({ page }) => {
   const joined = page.getByRole('dialog', { name: 'Add a computer' });
-  await expect(joined.getByText('mac-mini is connected.')).toBeVisible();
+  await expect(joined.getByRole('paragraph').filter({ hasText: 'mac-mini is connected.' })).toBeVisible();
   await expect(joined.getByRole('listitem')).toHaveText([/Claude Code.*Ready/, /Pi.*Needs a login/]);
   await expect(page.getByLabel('Code', { exact: true })).toHaveCount(0);
 });

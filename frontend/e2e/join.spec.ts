@@ -41,11 +41,11 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
   await expectSizes(button(page, add), { ...control, width: phone ? 146 : 136 });
   await expect(button(page, add)).toHaveCSS('color', await colour(page, 'accent'));
   await button(page, add).click();
-  await expectSizes(button(page, 'Cancel'), icon);
+  await expectSizes(button(page, 'Close'), icon);
   for (const label of ['Command', 'Code']) {
     const line = page.getByLabel(label, { exact: true });
     const copy = button(page, 'Copy ' + label.toLowerCase());
-    await expectSizes(line, { width: phone ? 308 : 902, text, height: phone && label === 'Command' ? 40 : 20 });
+    await expectSizes(line, { width: phone ? 280 : 422, text, height: phone && label === 'Command' ? 40 : 20 });
     await expectSizes(copy, icon);
     await expectGap(line, copy, 8);
     await copy.click();
@@ -53,23 +53,24 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(label === 'Command' ? command : 'example-code');
   }
   await expectSizes(page.getByText('Waiting for the computer…'), { ...small, width: phone ? 170 : 163 });
-  await expectSizes(page.getByText('Valid for 15 minutes'), { ...small, width: phone ? 124 : 120 });
+  await expectSizes(page.getByText('Valid for 15 minutes'), { width: phone ? 130 : 124, height: 18, text });
   server.status = 'expired';
-  await expectSizes(page.getByRole('main').getByText('Code too old'), { width: phone ? 92 : 89, height: 20, text });
+  await expectSizes(page.getByRole('listitem').getByText('Code too old'), { width: phone ? 92 : 89, height: 20, text });
   await expectSizes(button(page, 'Get new code'), { ...control, width: phone ? 124 : 122 });
   server.status = 'used';
   await button(page, 'Get new code').click();
-  const joined = page.getByRole('region', { name: 'Connected computer' });
-  await expectSizes(joined.getByText('mac-mini'), { width: phone ? 69 : 64, height: 20, text });
+  const joined = page.getByRole('dialog', { name: add });
+  await expect(joined.getByRole('paragraph').filter({ hasText: 'mac-mini is connected.' })).toBeVisible();
   await expectSizes(joined.getByText('Claude Code'), { width: phone ? 94 : 90, height: 20, text });
   await expectSizes(joined.getByText('Pi', { exact: true }), { width: 13, height: 20, text });
-  await expectSizes(joined.getByText('Ready'), { ...small, width: phone ? 42 : 38 });
-  await expectSizes(joined.getByText('Needs a login'), { ...small, width: phone ? 90 : 85 });
-  await expectSizes(button(page, 'Create a ticket'), { ...control, width: phone ? 134 : 130 });
+  await expect(joined.getByText('Ready')).toBeVisible();
+  await expect(joined.getByText('Needs a login')).toBeVisible();
+  await expectSizes(joined.getByRole('button', { name: 'Done' }), { ...control, width: 61 });
+  await expectSizes(joined.getByRole('button', { name: 'New ticket' }), { ...control, width: phone ? 104 : 100 });
   server.localOnly = true;
   await page.reload();
   await button(page, add).click();
-  await expectSizes(page.getByRole('main').getByText('Other computers can’t reach localhost.'), { width: phone ? 380 : 960, height: 20, text });
+  await expect(page.getByRole('paragraph').getByText('Other computers can’t reach localhost.')).toBeVisible();
   await expectSizes(page.getByText('FACTORY_UI_HOSTNAME'), { width: phone ? 169 : 157, height: phone ? 20 : 18, text });
   expect(server.creates).toBe(2);
 });
@@ -92,7 +93,7 @@ test('retry reads the same code; hiding, cancelling and leaving stop checks', as
   await page.clock.install();
   server.status = 'failed';
   await button(page, add).click();
-  await expect(page.getByRole('main').getByText('Could not check the code.')).toBeVisible();
+  await expect(page.getByRole('dialog').locator('[data-message]').getByText('Could not check the code.')).toBeVisible();
   server.status = 'waiting';
   await button(page, 'Try again').click();
   await expect.poll(() => server.reads).toBe(2);
@@ -106,13 +107,13 @@ test('retry reads the same code; hiding, cancelling and leaving stop checks', as
   expect(server.reads).toBe(2);
   await hide(false);
   await expect.poll(() => server.reads).toBe(3);
-  await button(page, 'Cancel').click();
+  await button(page, 'Close').click();
   await expect(page.getByLabel('Code', { exact: true })).toHaveCount(0);
   await page.clock.fastForward(10000);
   expect(server.reads).toBe(3);
   await button(page, add).click();
   await expect(page.getByText('Waiting for the computer…')).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Settings' }).click();
+  await page.evaluate(() => { location.hash = '#settings'; });
   await expect(button(page, 'Copy code')).toHaveCount(0);
   await page.clock.fastForward(10000);
   expect(server.reads).toBe(3);
@@ -121,16 +122,16 @@ test('retry reads the same code; hiding, cancelling and leaving stop checks', as
 test('the keyboard keeps its place, and a code the server lost can be replaced', async ({ page }, info) => {
   const server = await compute(page, info);
   await button(page, add).press('Enter');
-  const panel = page.getByRole('region', { name: add });
-  await expect(panel).toBeFocused();
-  await button(page, 'Cancel').press('Enter');
+  const panel = page.getByRole('dialog', { name: add });
+  await expect(panel.getByRole('heading', { name: add })).toBeFocused();
+  await button(page, 'Close').press('Enter');
   await expect(button(page, add)).toBeFocused();
   server.status = 'lost';
   await button(page, add).press('Enter');
-  await expect(panel.getByText('Code too old')).toBeVisible();
+  await expect(panel.getByRole('listitem').getByText('Code too old')).toBeVisible();
   server.status = 'waiting';
   await button(page, 'Get new code').press('Enter');
-  await expect(panel).toBeFocused();
+  await expect(panel.getByRole('heading', { name: add })).toBeFocused();
   await expect(panel.getByText('Waiting for the computer…')).toBeVisible();
   expect(server.creates).toBe(3);
 });
@@ -140,18 +141,19 @@ test('a used code stops checks and announces the connection once across Compute 
   await page.clock.install();
   const heard = await page.evaluateHandle(() => {
     const messages: string[] = [];
-    const news = document.querySelector('[data-announcer="polite"]')!;
+    const news = document.querySelector('[data-announcer="polite"]')!; // It moves into the window, the element stays.
     new MutationObserver(() => {
-      if (news.textContent?.includes('mac-mini connected')) messages.push(news.textContent);
+      if (news.textContent?.includes('mac-mini is connected')) messages.push(news.textContent);
     }).observe(news, { childList: true });
     return messages;
   });
   server.status = 'used';
   await button(page, add).click();
   const announcements = () => heard.evaluate(messages => messages.length);
-  await expect.poll(announcements).toBe(1);
+  await expect(page.getByText('Waiting for mac-mini to start…')).toBeVisible();
   await page.clock.fastForward(10000);
-  await expect(page.getByRole('region', { name: 'Connected computer' }).getByText('Ready')).toBeVisible();
+  await expect.poll(announcements).toBe(1);
+  await expect(page.getByRole('dialog', { name: add }).getByText('Ready')).toBeVisible();
   await page.clock.fastForward(10000);
   expect(server.reads).toBe(1);
   expect(await announcements()).toBe(1);

@@ -17,6 +17,7 @@ export function useJoinComputer(csrf: string) {
   const [attempt, setAttempt] = useState(0);
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState('');
+  const title = useRef<HTMLHeadingElement>(null);
   const pending = useRef<AbortController | null>(null);
   const waiting = typeof panel === 'object' && 'waiting' in panel ? panel.waiting : undefined;
   const expired = typeof panel === 'object' && 'expired' in panel ? panel.expired : undefined;
@@ -92,11 +93,16 @@ export function useJoinComputer(csrf: string) {
     return () => { stop(); document.removeEventListener('visibilitychange', visibility); };
   }, [waiting, error]);
 
+  // A button that was pressed can be gone in the next step. Without this the keyboard would lose its place.
+  useEffect(() => {
+    if (panel && document.activeElement === document.body) title.current?.focus();
+  }, [panel]);
+
   const tools = joined?.can_join && <button className="page-create" aria-haspopup="dialog" onClick={() => void create()}>Add a computer</button>;
   const code = waiting || expired;
   // The caller draws the computer that joined: its agents come from the list of the page.
   const sheet = (guide: string, arrived: (id: string) => ReactNode) => panel && <Sheet open className="request-composer join-sheet" labelledBy="join-title" onClose={cancel}>
-    <div className="join-heading"><h2 id="join-title">Add a computer</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
+    <div className="join-heading"><h2 id="join-title" ref={title} tabIndex={-1}>Add a computer</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
     {connected ? arrived(connected)
       : panel === 'local' ? <p><strong>Other computers can’t reach localhost.</strong> Set <code>FACTORY_UI_HOSTNAME</code> to a name they can reach.</p>
       : error ? <ListError message={error} retry={() => waiting ? setError('') : void create()}/>
@@ -113,7 +119,7 @@ export function useJoinComputer(csrf: string) {
       </> : <LoadingRows/>}
   </Sheet>;
   const failure = failed && <ListError message="Could not load joined computers." retry={() => setAttempt(n => n + 1)}/>;
-  return { joined, tools, sheet, close: cancel, failure };
+  return { joined, tools, sheet, connected, close: cancel, failure };
 }
 
 function CopyLine({ label, value }: { label: string; value: string }) {

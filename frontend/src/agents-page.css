@@ -149,7 +149,6 @@
   .agent-page .agent-row > strong { max-width: 46%; }
   .workbench button.model-choice, .agent-heading a:not(.icon-action), .agent-row span a { min-height: 44px; }
 }
-.join-sheet { width: min(520px, calc(100vw - 32px)); }
 .join-sheet[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .join-sheet > .sheet-handle { margin-bottom: calc(-1 * var(--space-4)); }
 .join-sheet h2 { margin: 0; }
