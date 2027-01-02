@@ -1,10 +1,7 @@
 package projectsfolder
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -168,66 +165,3 @@ func pageKey(name string) string {
 
 // SamePageFile reports whether some devices hold these two names as one file.
 func SamePageFile(a, b string) bool { return pageKey(a) == pageKey(b) }
-
-// pageOnDisk looks for a page's file in pages/. Exact says that a file has this very name; twin is another name there
-// that some devices treat as the same file, or empty. It reads the folder rather than asking for the file, because
-// on such a device asking for either name finds the other.
-func pageOnDisk(dir, pagePath string) (exact bool, twin string, err error) {
-	entries, err := os.ReadDir(filepath.Join(dir, notebookPagesDir))
-	if err != nil {
-		return false, "", ErrUnsupportedLayout
-	}
-	file := strings.TrimPrefix(pagePath, notebookPagesDir+"/")
-	key := pageKey(file)
-	for _, entry := range entries {
-		if entry.Name() == file {
-			exact = true
-		} else if twin == "" && pageKey(entry.Name()) == key {
-			twin = entry.Name()
-		}
-	}
-	return exact, twin, nil
-}
-
-// addedPageProblems finds the pages and pictures a result adds under a name the notebook cannot take: one that Factory would not
-// make, or one that some devices treat as the same file as another one. present holds the files of the notebook
-// now, or nil for a result that is already kept; inResult holds the files of the result itself.
-func addedPageProblems(changes []resultChange, inResult, present map[string]int64) map[string]string {
-	added := map[string]bool{}
-	removed := map[string]bool{}
-	for _, change := range changes {
-		added[change.Path] = change.Status == "A"
-		removed[change.Path] = change.Status == "D"
-	}
-	taken := map[string][]string{}
-	for page := range inResult {
-		if !added[page] {
-			taken[pageKey(page)] = append(taken[pageKey(page)], page)
-		}
-	}
-	for page := range present {
-		if _, both := inResult[page]; !removed[page] && !both {
-			taken[pageKey(page)] = append(taken[pageKey(page)], page)
-		}
-	}
-	problems := map[string]string{}
-	for _, change := range changes {
-		picture := ValidPicturePath(change.Path)
-		if change.Status != "A" || !picture && !ValidPagePath(change.Path) {
-			continue
-		}
-		key := pageKey(change.Path)
-		switch {
-		case !picture && !ValidNewPagePath(change.Path):
-			problems[change.Path] = problemPageNewName
-		case slices.ContainsFunc(taken[key], func(other string) bool { return other != change.Path }):
-			problems[change.Path] = problemPageTwin
-			if picture {
-				problems[change.Path] = problemPictureTwin
-			}
-		default:
-			taken[key] = append(taken[key], change.Path)
-		}
-	}
-	return problems
-}

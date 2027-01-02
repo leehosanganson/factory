@@ -27,6 +27,9 @@ func (f *Folder) PublishFrom(ctx context.Context, name, sourceRepo, commit, shor
 	if err != nil {
 		return err
 	}
+	if err := refuseNotebook(dir); err != nil {
+		return err
+	}
 	if !objectIDPattern.MatchString(commit) || !validShortID(shortID) || !filepath.IsAbs(sourceRepo) {
 		return ErrBadInput
 	}

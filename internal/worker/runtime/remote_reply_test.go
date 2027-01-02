@@ -16,7 +16,6 @@ import (
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -268,7 +267,8 @@ func (p replyProject) run(script string, claim remoteWorkerClaim) remoteWorkerFi
 
 func (p replyProject) reply(script, ticket string) remoteWorkerFinish {
 	p.t.Helper()
-	claim := remoteWorkerClaim{ProjectReply: &remoteWorkerProjectReply{ThreadID: ticket}, ProjectNotes: p.notes, PastTickets: p.past, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
+	claim := remoteWorkerClaim{ProjectReply: &remoteWorkerProjectReply{ThreadID: ticket}, DatabaseNotes: p.notes, PastTickets: p.past, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
+	serveNotes(p.t, p.root, &claim)
 	claim.Job.Request.Reply, claim.Job.Request.Task = true, "What does the page say?"
 	before := p.state()
 	finished := p.run(script, claim)
@@ -330,14 +330,7 @@ say "$answer"
 // The agent reads the project's notebooks and finished tickets from its own copy, and what it does to the copy is lost too.
 func TestProjectReplyReadsTheProjectsNotes(t *testing.T) {
 	p := newReplyProject(t)
-	folder, err := projectsfolder.Open(p.root, projectsfolder.DefaultLimits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := folder.NewNotebook(t.Context(), "Plan", "blank")
-	if err != nil {
-		t.Fatal(err)
-	}
+	plan := newNotesFolder(t, p.root, "Plan")
 	writeNote(t, p.root, plan, "costs.md", "# Costs", 1)
 	p.notes = []remoteWorkerNotebook{{plan, "Plan"}}
 	p.past = []remoteWorkerPastTicket{pastTicket("A-48", "Paint", "", "Sage green")}

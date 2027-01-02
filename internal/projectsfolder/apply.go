@@ -2,7 +2,9 @@ package projectsfolder
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -249,6 +251,9 @@ func (f *Folder) ApplyHere(ctx context.Context, name, shortID, confirmed string)
 	if err != nil {
 		return err
 	}
+	if err := refuseNotebook(dir); err != nil {
+		return err
+	}
 	if !validShortID(shortID) {
 		return ErrBadInput
 	}
@@ -366,6 +371,9 @@ func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseNotebook(dir); err != nil {
+		return err
+	}
 	if !validShortID(shortID) {
 		return ErrBadInput
 	}
@@ -450,4 +458,21 @@ func refuseOverwrites(ctx context.Context, dir, tip string) error {
 		}
 	}
 	return nil
+}
+
+// isAncestor reports whether ancestor is in descendant's history. Only git's "no" answer
+// is false; any other failure is an error, so a result is never called unkept by mistake.
+func isAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, error) {
+	_, err := git(ctx, dir, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, ErrUnsafeGitConfig) {
+		return false, err
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, ErrUnsupportedLayout
 }

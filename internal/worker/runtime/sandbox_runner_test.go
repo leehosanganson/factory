@@ -634,11 +634,12 @@ func runSandboxedHarnessWith(t *testing.T, config restserver.RemoteWorkerConfig,
 	t.Cleanup(server.Close)
 	publisher := &remotePublisherFake{}
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: publisher, sandbox: executor}
-	claim := remoteWorkerClaim{ProjectNotes: notes, Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: sandboxTestJob}, Attempt: remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
+	claim := remoteWorkerClaim{DatabaseNotes: notes, Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: sandboxTestJob}, Attempt: remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
 	claim.Job.Request.Task = "add a verified result file"
 	claim.Job.ThreadID, claim.Job.ThreadPosition = sandboxTestJob, 1
 	claim.Harness = &restapi.WorkerHarnessReply{HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}}
+	serveNotes(t, config.ProjectsFolder, &claim)
 	heartbeats := make(chan remoteHeartbeatResult, 1)
 	heartbeats <- heartbeat
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"

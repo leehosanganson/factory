@@ -115,6 +115,27 @@ func TestRemoteWorkerClientAuthDTOAndIdempotentRetry(t *testing.T) {
 	}
 }
 
+// An older Controller still sends notebook_combine for a notebook kept in the projects folder. The claim keeps it, so
+// the Worker ends the run instead of running it as a plain project.
+func TestALegacyNotebookCombineClaimKeepsItsMark(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	const jobID = "00000000-0000-4000-8000-000000000001"
+	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"site","task":"Combine"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"},"folder_project":{"alias":"site"},"notebook_combine":{"result":"00000000-0000-4000-8000-000000000002","request":"Draft the kitchen section"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(claimReply))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: secret, workerID: "worker-a", bootID: "boot-a", folderProjects: true}
+	claim, err := client.claim(context.Background(), "claim-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim.FolderProject == nil || claim.FolderProject.Alias != "site" || claim.NotebookCombine == nil {
+		t.Fatalf("claim %+v lost the folder project or its combine mark", claim)
+	}
+}
+
 func TestRemoteWorkerDoesNotSendCredentialsToRedirects(t *testing.T) {
 	const secret = "0123456789abcdef0123456789abcdef"
 	var targetCalls int
@@ -1771,17 +1792,17 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsLiveNotes(t *test
 func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 	const jobID = "00000000-0000-4000-8000-000000000001"
 	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
-	fields := []string{"past_tickets", "hand_in", "agent_briefs", "project_replies", "former_worker_ids", "project_notes", "sandboxed", "live_notes", "reply_jobs"}
+	fields := []string{"past_tickets", "hand_in", "agent_briefs", "project_replies", "former_worker_ids", "sandboxed", "live_notes", "reply_jobs"}
 	for unknown := range len(fields) + 1 {
 		for _, sandboxed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%d unknown fields, sandboxed %v", unknown, sandboxed), func(t *testing.T) {
-				var said, notes, former, briefs, handIns, past []any
+				var said, former, briefs, handIns, past []any
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var payload map[string]any
 					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 						t.Errorf("decode request: %v", err)
 					}
-					said, notes = append(said, payload["sandboxed"]), append(notes, payload["project_notes"])
+					said = append(said, payload["sandboxed"])
 					former, briefs = append(former, payload["former_worker_ids"]), append(briefs, payload["agent_briefs"])
 					handIns, past = append(handIns, payload["hand_in"]), append(past, payload["past_tickets"])
 					w.Header().Set("Content-Type", "application/json")
@@ -1801,18 +1822,15 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 					client.sandbox = &sandboxExecutor{}
 				}
 				for _, id := range []string{"first", "second"} {
-					said, notes, former, briefs, handIns, past = nil, nil, nil, nil, nil, nil
+					said, former, briefs, handIns, past = nil, nil, nil, nil, nil
 					claim, err := client.claim(t.Context(), id)
 					if err != nil || claim == nil || claim.Job.ID != jobID {
 						t.Fatalf("%s claim = %+v, %v; want the job", id, claim, err)
 					}
 				}
-				want, wantNotes, wantFormer, wantBriefs := any(nil), any(nil), any(nil), any(nil)
-				if sandboxed && unknown <= 6 {
+				want, wantFormer, wantBriefs := any(nil), any(nil), any(nil)
+				if sandboxed && unknown <= 5 {
 					want = true
-				}
-				if unknown <= 5 {
-					wantNotes = true
 				}
 				if unknown <= 4 {
 					wantFormer = []any{"local-worker"}
@@ -1823,8 +1841,8 @@ func TestRemoteWorkerSaysItIsSandboxed(t *testing.T) {
 				if (handIns[0] == true) != (unknown <= 1) || (past[0] == true) != (unknown == 0) {
 					t.Errorf("second claim said it takes a hand-in: %v, and past tickets: %v", handIns, past)
 				}
-				if len(said) != 1 || said[0] != want || notes[0] != wantNotes || !reflect.DeepEqual(former[0], wantFormer) || briefs[0] != wantBriefs {
-					t.Errorf("second claim said %v, asked for notes %v, had the IDs %v and took briefs %v, want one request with %v, %v, %v and %v", said, notes, former, briefs, want, wantNotes, wantFormer, wantBriefs)
+				if len(said) != 1 || said[0] != want || !reflect.DeepEqual(former[0], wantFormer) || briefs[0] != wantBriefs {
+					t.Errorf("second claim said %v, had the IDs %v and took briefs %v, want one request with %v, %v and %v", said, former, briefs, want, wantFormer, wantBriefs)
 				}
 				// A Controller that is updated meanwhile gets asked again, without a restart of the Worker.
 				client.agentBriefsRejected.Store(time.Now().Add(-createdAgentsPause).Unix())

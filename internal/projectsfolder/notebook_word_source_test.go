@@ -4,12 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/flate"
-	"context"
 	"errors"
 	"hash/crc32"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -142,94 +139,6 @@ func TestWordSourceTextRefusesFilesItCannotUseSafely(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
-	}
-}
-
-func TestListSourcesListsAWordFileAndSkipsOnesItCannotRead(t *testing.T) {
-	folder, name, _ := sourcesFixture(t, map[string]string{
-		"Budget.docx":  string(budgetDocx(t)),
-		"renamed.docx": "just text",
-		"empty.docx":   string(docxOf(t, map[string]string{"word/styles.xml": "<w:styles/>"})),
-		"locked.docx":  string(append([]byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, make([]byte, 600)...)),
-	})
-	list, err := folder.ListSources(context.Background(), name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Sources) != 1 || list.Sources[0].File != "Budget.docx" {
-		t.Fatalf("sources = %+v, want Budget.docx alone", list.Sources)
-	}
-	problems := map[string]string{}
-	for _, skipped := range list.Skipped {
-		problems[skipped.File] = skipped.Problem
-	}
-	want := map[string]string{"renamed.docx": problemSourceType, "empty.docx": ErrSourceWordUnreadable.Error(), "locked.docx": ErrSourceWordLocked.Error()}
-	for file, problem := range want {
-		if problems[file] != problem {
-			t.Errorf("skipped %s = %q, want %q", file, problems[file], problem)
-		}
-	}
-}
-
-func TestPrepareSourcesGivesTheAgentTheTextOfAWordFile(t *testing.T) {
-	folder, name, _ := sourcesFixture(t, map[string]string{"Budget.docx": string(budgetDocx(t)), "notes.txt": "hi"})
-	dest := t.TempDir()
-	if err := folder.PrepareSources(context.Background(), name, dest, []string{"Budget.docx", "notes.txt"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := SourceCopyName("Budget.docx"); got != "Budget.docx.text" || ValidSourceName(got) {
-		t.Fatalf("copy name = %q, want a name no source can have", got)
-	}
-	entries, err := os.ReadDir(filepath.Join(dest, SourcesWorkDirName))
-	if err != nil || len(entries) != 2 || entries[0].Name() != "Budget.docx.text" || entries[1].Name() != "notes.txt" {
-		t.Fatalf("copied = %v, %v", entries, err)
-	}
-	data, err := os.ReadFile(filepath.Join(dest, SourcesWorkDirName, "Budget.docx.text"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "Text taken from Budget.docx. Cite it as Budget.docx.\n\n" + budgetText; string(data) != want {
-		t.Fatalf("copy = %q, want %q", data, want)
-	}
-}
-
-func TestPrepareSourcesRefusesAWordFileItCannotRead(t *testing.T) {
-	folder, name, _ := sourcesFixture(t, map[string]string{"notes.txt": "hi", "broken.docx": string(docxOf(t, map[string]string{"word/document.xml": "<w:document>"}))})
-	dest := t.TempDir()
-	if err := folder.PrepareSources(context.Background(), name, dest, []string{"notes.txt", "broken.docx"}); !errors.Is(err, ErrSourceWordUnreadable) {
-		t.Fatalf("err = %v, want ErrSourceWordUnreadable", err)
-	}
-	if _, err := os.Stat(filepath.Join(dest, SourcesWorkDirName)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a refused Word file left copies behind")
-	}
-}
-
-func TestAddSourceAcceptsAWordFileAndRefusesOneItCannotRead(t *testing.T) {
-	folder, name, dir := sourcesFixture(t, nil)
-	data := budgetDocx(t)
-	if source, err := folder.AddSource(context.Background(), name, SourceChunk{Upload: uploadOne, File: "Budget.docx", Data: data, Done: true}); err != nil || source.File != "Budget.docx" {
-		t.Fatalf("add = %+v, %v", source, err)
-	}
-	cases := []struct {
-		file    string
-		content []byte
-		want    error
-	}{
-		{"renamed.docx", []byte("just text"), ErrSourceKindMismatch},
-		{"locked.docx", append([]byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, make([]byte, 600)...), ErrSourceWordLocked},
-		{"broken.docx", docxOf(t, map[string]string{"word/document.xml": "<w:document>"}), ErrSourceWordUnreadable},
-	}
-	for _, tc := range cases {
-		if _, err := folder.AddSource(context.Background(), name, SourceChunk{Upload: uploadTwo, File: tc.file, Data: tc.content, Done: true}); !errors.Is(err, tc.want) {
-			t.Errorf("%s: err = %v, want %v", tc.file, err, tc.want)
-		}
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "Budget.docx" {
-		t.Fatalf("sources folder = %v, %v; want only Budget.docx", entries, err)
-	}
-	if SourceNameProblem("Budget.DOCX") != "" {
-		t.Fatalf("Budget.DOCX refused: %q", SourceNameProblem("Budget.DOCX"))
 	}
 }
 

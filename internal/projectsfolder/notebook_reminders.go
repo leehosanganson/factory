@@ -1,7 +1,6 @@
 package projectsfolder
 
 import (
-	"context"
 	"regexp"
 	"strings"
 	"time"
@@ -41,16 +40,6 @@ var reminderTime = regexp.MustCompile(`^ ([01]\d|2[0-3]):[0-5]\d\b`)
 
 // reminderPrefix matches a heading, quote, list or task prefix at the start of a line. Group 1 is the task box, if any.
 var reminderPrefix = regexp.MustCompile(`^\s*(?:#{1,6}\s+)?(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?)?`)
-
-// PageReminders lists the dated lines of a notebook's saved pages. Pages are read with the same rules as
-// ListPages, so a page that the list skips has no reminders either.
-func (f *Folder) PageReminders(ctx context.Context, name string) (PageReminderList, error) {
-	list, contents, err := f.scanPages(ctx, name, keepAll)
-	if err != nil {
-		return PageReminderList{}, err
-	}
-	return list.PageReminders(contents), nil
-}
 
 func (list PageList) PageReminders(contents map[string]string) PageReminderList {
 	result := PageReminderList{Reminders: []PageReminder{}, Truncated: list.Truncated}

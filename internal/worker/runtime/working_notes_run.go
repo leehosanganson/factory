@@ -51,7 +51,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	result, err := client.runInNotes(ctx, claim, output, readOnly, func(dir string, report *sandbox.NoteReport) error {
 		agent, sandboxed := runner.(sandboxAgent)
-		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
+		notesDir, intro, notes := notesForAgent(ctx, claim, output, sandboxed)
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
 		if readOnly {
 			request = job.Request.Task

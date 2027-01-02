@@ -2,10 +2,8 @@ package projectsfolder
 
 import (
 	"context"
-	"errors"
 	"iter"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,63 +52,7 @@ type PageSearch struct {
 	Limited bool `json:"limited,omitempty"`
 }
 
-// SearchPages finds the pages that hold every word of q in their title or text, in any case. Pages with every
-// word in the title come first, then the newest change. When ctx's deadline passes, or enough text has been
-// read, it returns what it found so far as truncated. When only is not nil, it looks in those notebooks alone.
-func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (PageSearch, error) {
-	if !ValidPageQuery(q) {
-		return PageSearch{}, ErrBadInput
-	}
-	search := NewPageSearch(q)
-	answer := &search.answer
-	answer.Limited = only != nil
-	entries, err := os.ReadDir(f.root)
-	if err != nil {
-		return PageSearch{}, ErrRootInvalid
-	}
-	remaining := int64(maxSearchBytes)
-	notebooks := 0
-	for _, entry := range entries {
-		if ctx.Err() != nil {
-			break
-		}
-		name := entry.Name()
-		if !entry.IsDir() || !ValidName(name) || only != nil && !slices.Contains(only, name) {
-			continue
-		}
-		// Don't run the project's readiness checks, or wait for its lock, for unrelated code folders.
-		dir, err := f.versionedProject(name)
-		if err != nil {
-			continue
-		}
-		meta, ok := readNotebookMeta(dir)
-		if !ok {
-			continue
-		}
-		if notebooks == f.limits.MaxProjects || remaining == 0 {
-			answer.Truncated = true
-			break
-		}
-		notebooks++
-		list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
-		if err != nil {
-			answer.Truncated = answer.Truncated || errors.Is(err, errInUse)
-			continue
-		}
-		answer.Truncated = answer.Truncated || list.Truncated
-		for _, page := range list.Pages {
-			search.Add(name, meta.Title, page, contents[page.Path])
-		}
-	}
-	if err := ctx.Err(); errors.Is(err, context.DeadlineExceeded) {
-		answer.Truncated = true
-	} else if err != nil {
-		return PageSearch{}, err
-	}
-	return search.Finish(PageSearch{}), nil
-}
-
-// PageSearcher ranks saved pages and an optional Worker's matches together.
+// PageSearcher ranks saved pages.
 type PageSearcher struct {
 	words  []string
 	answer PageSearch
@@ -128,14 +70,8 @@ func (s *PageSearcher) Add(name, title string, page Page, text string) {
 	}
 }
 
-func (s *PageSearcher) Finish(worker PageSearch) PageSearch {
+func (s *PageSearcher) Finish() PageSearch {
 	answer := s.answer
-	answer.Truncated = answer.Truncated || worker.Truncated
-	for i := range worker.Results {
-		result := &worker.Results[i]
-		_, result.titleMatch = matchWords(strings.ToLower(result.Title), "", s.words)
-	}
-	answer.Results = append(answer.Results, worker.Results...)
 	slices.SortStableFunc(answer.Results, func(a, b SearchResult) int {
 		if a.titleMatch != b.titleMatch {
 			if a.titleMatch {
@@ -229,22 +165,7 @@ func pageSnippet(content string, words []string) string {
 	return snippet
 }
 
-// PageLinks lists the other pages of a notebook that link to target, once each and in name order, with the first
-// line that does. In a very large notebook it looks at the pages that come first by name.
-func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatch, error) {
-	_, text, err := f.ReadPage(ctx, name, target)
-	if err != nil {
-		return nil, err
-	}
-	remaining := int64(maxSearchBytes)
-	list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
-	if err != nil {
-		return nil, err
-	}
-	return list.PageLinks(ctx, contents, target, pageTitle(target, text))
-}
-
-// PageLinks finds backlinks even when the target itself falls beyond the scan.
+// PageLinks finds the pages that link to target, even when target is not in the list.
 func (list PageList) PageLinks(ctx context.Context, contents map[string]string, target, title string) ([]PageMatch, error) {
 	file := strings.TrimPrefix(target, "pages/")
 	links := []PageMatch{}
@@ -281,47 +202,11 @@ func linkLine(content, file string, names pageNames) string {
 	return ""
 }
 
-// maxListedLinks bounds the links PagesWithLinks names for one page, and maxNotebookLinks those of a whole notebook.
+// maxListedLinks bounds the links FileLinks names for one page, and maxNotebookLinks those of a whole notebook.
 const (
 	maxListedLinks   = 50
 	maxNotebookLinks = 2000
 )
-
-// PagesWithLinks is ListPages with, for each listed page by its path, the other pages and the pictures of the notebook
-// that its text links to or shows, once each and in the order of the text. In a very large notebook it gives the
-// links of the pages that come first by name.
-func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map[string][]string, error) {
-	list, contents, err := f.scanPages(ctx, name, maxSearchBytes)
-	if err != nil {
-		return PageList{}, nil, err
-	}
-	links, err := list.FileLinks(ctx, contents)
-	return list, links, err
-}
-
-// IncomingPages checks one destination without the canvas's fan-out limits.
-// Use the same file and title rules as PageLinks, even for a target beyond the scan.
-func (f *Folder) IncomingPages(ctx context.Context, name, file string, mentions func(string) bool) (PageList, error) {
-	var title string
-	if strings.HasSuffix(file, pageExtension) {
-		path := "pages/" + file
-		_, text, err := f.ReadPage(ctx, name, path)
-		if err != nil {
-			return PageList{}, err
-		}
-		title = pageTitle(path, text)
-	}
-	remaining := int64(maxSearchBytes)
-	list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
-	if err != nil {
-		return PageList{}, err
-	}
-	list.Pictures = nil
-	if err := list.KeepIncoming(ctx, contents, file, title, mentions); err != nil {
-		return PageList{}, err
-	}
-	return list, nil
-}
 
 // KeepIncoming leaves only the pages that link to the file, by its name or title, or whose text mentions finds.
 func (list *PageList) KeepIncoming(ctx context.Context, contents map[string]string, file, title string, mentions func(string) bool) error {
@@ -455,17 +340,15 @@ func linkedFile(inAngles, bare string) string {
 // same title the first in the list wins.
 type pageNames map[string]string
 
-// linkNames also knows the page a caller asks about, which may fall beyond the scan.
+// linkNames also knows the page a caller asks about, which may not be in the list.
 func (list PageList) linkNames(file, title string) pageNames {
 	names := make(pageNames, 2*len(list.Pages)+2)
 	for _, page := range list.Pages {
 		file := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
 		names[pageKey(strings.TrimSuffix(file, pageExtension))] = file
 	}
-	for _, file := range append(list.unread, file) {
-		if name, ok := strings.CutSuffix(file, pageExtension); ok {
-			names[pageKey(name)] = file
-		}
+	if name, ok := strings.CutSuffix(file, pageExtension); ok {
+		names[pageKey(name)] = file
 	}
 	for _, page := range list.Pages {
 		if key := pageKey(strings.TrimSpace(page.Title)); names[key] == "" {

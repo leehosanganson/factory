@@ -90,6 +90,16 @@ func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bo
 		project.Reason = "This item is not a folder Factory can use."
 		return project
 	}
+	if meta, ok, err := readNotebookMeta(dir); err != nil || ok {
+		// Notes live in the database now, so an old notebook folder is never set up or run, with or without Git.
+		project.State = StateUnsupported
+		project.Reason = "These notes are in an old folder format, so Factory does not use this folder."
+		if err != nil {
+			project.Reason = "This folder could not be read, so Factory cannot use it."
+		}
+		project.Kind, project.Title = NotebookKind, meta.Title
+		return project
+	}
 	gitDir, err := gitDirState(dir)
 	if err != nil || gitDir == gitOther {
 		project.State = StateUnsupported
@@ -131,10 +141,7 @@ func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bo
 		}
 		project.State = StateReady
 		project.Reason = "Ready to use."
-		if meta, ok := readNotebookMeta(dir); ok {
-			project.Kind = NotebookKind
-			project.Title = meta.Title
-		} else if stamp, err := git(ctx, dir, "log", "-1", "--format=%cI", "HEAD", "--"); err == nil {
+		if stamp, err := git(ctx, dir, "log", "-1", "--format=%cI", "HEAD", "--"); err == nil {
 			project.UpdatedAt, _ = time.Parse(time.RFC3339, stamp)
 		}
 		return project

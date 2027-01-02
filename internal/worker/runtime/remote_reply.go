@@ -135,8 +135,7 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if r := claim.Review; r != nil && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
 		return harness.Reply{}, nil, nil, errCheckCommit
 	}
-	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
-	source := claim.ticketStart(notebook).Source()
+	source := claim.ticketStart().Source()
 	published := source == restjobs.PublishedFiles
 	if published {
 		root, err = publishedCheckRoot(ctx, config, client, claim)
@@ -179,10 +178,8 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 			return harness.Reply{}, nil, nil, errCheckCommit
 		}
 		ok = true
-	} else if source == restjobs.NotebookResultFiles {
-		ws, ok = notebookResultCopy(ctx, claim, root, manager)
 	} else if claim.Review == nil || source == restjobs.BuilderFiles {
-		ws, ok = ticketWorkCopy(ctx, config, claim, root, results, manager)
+		ws, ok = ticketWorkCopy(ctx, claim, root, results, manager)
 	}
 	if !ok && claim.Review != nil && claim.Review.Files {
 		return harness.Reply{}, nil, nil, errors.New("cannot open the change to check")
@@ -195,7 +192,7 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 		}
 	}
 	agent, sandboxed := runner.(sandboxAgent)
-	notesDir, notesPrompt, _ := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
+	notesDir, notesPrompt, _ := notesForAgent(ctx, claim, ws.OutputPath, sandboxed)
 	handIn := prepareHandIn(claim, ws.StatePath, sandboxed)
 	task := harness.Task{OnStep: claim.Attempt.steps.record, WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task + claim.AgentPrompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
 	if claim.Review != nil {
@@ -234,34 +231,13 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	return reply, left, nil, err
 }
 
-// A follow-up patch can be truncated and omits binary data. Check the complete
-// result branch instead, without moving the current notebook or sharing its Git state.
-func notebookResultCopy(ctx context.Context, claim remoteWorkerClaim, root string, manager *restworkspace.Manager) (restworkspace.Workspace, bool) {
-	previous := claim.NotebookFollowup
-	if previous == nil || !remoteWorkerJobIDPattern.MatchString(previous.Previous) {
-		return restworkspace.Workspace{}, false
-	}
-	ref := "refs/heads/factory/" + previous.Previous[:8]
-	commit, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--verify", ref+"^{commit}"))
-	if err != nil {
-		return restworkspace.Workspace{}, false
-	}
-	tree, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--verify", commit+"^{tree}"))
-	if err != nil {
-		return restworkspace.Workspace{}, false
-	}
-	ws, err := manager.CreateRevisionContext(ctx, claim.Job.ID, restworkspace.SourceRevision{Commit: commit, Tree: tree})
-	return ws, err == nil
-}
-
 // ticketWorkCopy makes the workspace of a reply from what the ticket's earlier runs on this Worker left. It reports
-// false when there is no such work, or it cannot be copied; the ticket's own workspace is only read. A notebook ticket
-// keeps no such workspace: its follow-ups start from the notebook too.
-func ticketWorkCopy(ctx context.Context, config restserver.RemoteWorkerConfig, claim remoteWorkerClaim, root, results string, manager *restworkspace.Manager) (restworkspace.Workspace, bool) {
+// false when there is no such work, or it cannot be copied; the ticket's own workspace is only read.
+func ticketWorkCopy(ctx context.Context, claim remoteWorkerClaim, root, results string, manager *restworkspace.Manager) (restworkspace.Workspace, bool) {
 	none := restworkspace.Workspace{}
 	threads := filepath.Join(results, "threads")
 	ticket := claim.ProjectReply.ThreadID
-	if ticket == "" || claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias) {
+	if ticket == "" {
 		return none, false
 	}
 	lock := ticketLock(ticket)

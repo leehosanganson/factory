@@ -32,6 +32,9 @@ func (f *Folder) SetUp(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseNotebook(dir); err != nil {
+		return err
+	}
 	state, err := gitDirState(dir)
 	if err != nil {
 		return err

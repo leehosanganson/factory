@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
-	"time"
 )
 
 // Plain-words errors. The API layer shows these messages to people, so they
@@ -22,7 +21,6 @@ var (
 	ErrNotVersioned      = errors.New("this folder is not set up for version control yet")
 	ErrUnsupportedLayout = errors.New("this folder uses a version control layout Factory cannot use")
 	ErrTooLarge          = errors.New("this project is larger than 200 MB or 5000 files, so Factory cannot use it yet")
-	errInUse             = errors.New("this project is in use; try again in a moment")
 	ErrAlreadyExists     = errors.New("a folder with this name already exists")
 	ErrDirty             = errors.New("the project has changes that are not saved yet; save or discard them, then try again")
 	ErrDetached          = errors.New("the project is not on a branch; check out a branch, then try again")
@@ -35,6 +33,7 @@ var (
 	ErrWouldOverwrite    = errors.New("the result would replace files that version control does not hold, such as ignored files; move or delete those files, then try again")
 	ErrSecretsTracked    = errors.New("this project has secret-looking files in version control; stop tracking them, then try again")
 	ErrNotReady          = errors.New("this project is not ready for a job; ask an admin to check it in Settings")
+	ErrFolderNotebook    = errors.New("this folder holds notes in an old notebook format, so Factory does not use it")
 )
 
 // Limits caps what Factory reads from one project and how many projects it lists.
@@ -91,20 +90,6 @@ func (f *Folder) projectLock(name string) *sync.Mutex {
 	return lock
 }
 
-// projectLockWait is how long tryLockProject waits for a project in use.
-const projectLockWait = 200 * time.Millisecond
-
-// tryLockProject is lockProject for reads that can do without a project: it reports false when the project stays in use.
-func (f *Folder) tryLockProject(name string) (func(), bool) {
-	lock := f.projectLock(name)
-	for deadline := time.Now().Add(projectLockWait); !lock.TryLock(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			return nil, false
-		}
-	}
-	return lock.Unlock, true
-}
-
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}$`)
 
 // ValidName reports whether a folder name can be a project alias.
@@ -125,9 +110,6 @@ func Open(path string, limits Limits) (*Folder, error) {
 	}
 	return &Folder{root: real, limits: limits}, nil
 }
-
-// Root returns the resolved projects folder path.
-func (f *Folder) Root() string { return f.root }
 
 // project returns the directory of a top-level project. Lstat rejects symlinks,
 // so the result is always a real directory directly under the root.

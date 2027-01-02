@@ -70,15 +70,6 @@ type BothTooLongError struct {
 	Page string
 }
 
-func (e *BothTooLongError) Error() string {
-	return "Keeping both versions would make " + e.Page + " too long. Choose one version instead."
-}
-
-// Is makes the named error match ErrKeepBothTooLong, which is the code the API reports.
-func (e *BothTooLongError) Is(target error) bool {
-	return target == ErrKeepBothTooLong
-}
-
 // SourceExistsError is ErrSourceExists for a named file, so the person can see which name is taken.
 type SourceExistsError struct {
 	File string
@@ -86,11 +77,6 @@ type SourceExistsError struct {
 
 func (e *SourceExistsError) Error() string {
 	return "You already have a file called " + e.File + ". Rename your copy and add it again."
-}
-
-// Is makes the named error match ErrSourceExists, which is the code the API reports.
-func (e *SourceExistsError) Is(target error) bool {
-	return target == ErrSourceExists
 }
 
 // NotebookErrors lists every notebook error, so tests can check the wording of each one.

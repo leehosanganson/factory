@@ -133,7 +133,7 @@ func (p databasePages) search(ctx context.Context, asked pageSearchArgs) (json.R
 			search.Add(note.Notebook, titles[note.Notebook], note.Page, *note.Text)
 		}
 	}
-	answer := search.Finish(projectsfolder.PageSearch{})
+	answer := search.Finish()
 	answer.Truncated = answer.Truncated || more
 	answer.Limited = asked.Notebooks != nil
 	return json.Marshal(answer)

@@ -26,7 +26,7 @@ func TestTicketStepWithoutSandbox(t *testing.T) {
 		t.Error(err)
 	}
 	claim.PriorWork = new(false)
-	if claim.ticketStart(false).Source() != restjobs.ProjectFiles || claim.ticketStart(true).Source() != restjobs.ProjectFiles {
+	if claim.ticketStart().Source() != restjobs.ProjectFiles {
 		t.Error("answer to standalone Check must not reuse a workspace")
 	}
 	claim.PriorWork = nil
