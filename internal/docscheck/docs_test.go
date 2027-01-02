@@ -29,12 +29,10 @@ var limits = map[string]int{
 // ceilings holds the pages that were too long when the limits came. Never add a page or raise a number: split or
 // shorten the page instead. A page that became shorter takes its number down with it, by slack words at most.
 var ceilings = map[string]int{
-	"docs/features/calendar.md":                    802,
 	"docs/features/compose-local-control-plane.md": 4263,
 	"docs/features/desktop-client.md":              1831,
 	"docs/features/docker-compose.md":              829,
 	"docs/features/kubernetes.md":                  2685,
-	"docs/features/rest-web-ui.md":                 49827,
 	"docs/features/start.md":                       821,
 	"docs/features/thread-model.md":                3068,
 	"docs/features/ticket-comments.md":             5148,

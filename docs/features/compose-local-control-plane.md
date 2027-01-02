@@ -43,7 +43,7 @@ When the stack is healthy, `make up` prints the address (default `https://localh
 
 Factory's helper changes the repository in `.local/factory-runtime/checkout`. That starts as an empty Git repository with one commit. To work on your own project, stop the stack and replace the checkout with a clone, keeping its path. Each task runs in a private copy and is limited to five minutes.
 
-Settings can also add a public `https` repository link without a GitHub connection, when the stack offers it. Factory copies the repository and returns finished work as a download, without pushing. See [Embedded REST operator dashboard](rest-web-ui.md#public-git-link-projects-controller-api).
+Settings can also add a public `https` repository link without a GitHub connection, when the stack offers it. Factory copies the repository and returns finished work as a download, without pushing. See [Public Git links](../reference/project-connections.md#public-git-links).
 
 ## Everyday commands
 
@@ -120,9 +120,9 @@ With `FACTORY_PUBLIC=1`, `make up` adds `docker-compose.public.yaml`, which publ
 
 **Manual alternative:** In an existing `.env` set `FACTORY_UI_HOSTNAME=factory.example.com`, `FACTORY_UI_BIND=0.0.0.0` and `FACTORY_PUBLIC=1`. Save a private password of 16 to 1024 characters in `.local/factory-runtime/setup/admin-password`, set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password`, then run `make up`. A non-empty shell value for `FACTORY_PUBLIC` wins over `.env`; an empty value falls back to the file. Only empty, `0` or `1` are accepted, without quotes or trailing spaces. `FACTORY_PUBLIC=0 make up` uses private mode for one run, not necessarily loopback. Public mode warns if the bind address is still loopback.
 
-Open it on your phone and sign in. To add members, create an invite link in **Users > People** and send it to them privately; they open it, choose their own name, username and password, and are signed in at `https://<name>/ui`. Anyone, the admin included, can then turn on [two-step sign-in](rest-web-ui.md#two-step-sign-in) under **Account**.
+Open it on your phone and sign in. To add members, create an invite link in **Users > People** and send it to them privately; they open it, choose their own name, username and password, and are signed in at `https://<name>/ui`. Anyone, the admin included, can then turn on [two-step sign-in](sign-in.md#two-step-sign-in) under **Account**.
 
-Optionally, let people sign in with Google or GitHub. Register Factory with Google, GitHub or both, with the callback address `https://<name>/ui/sign-in/google/callback` or `https://<name>/ui/sign-in/github/callback`. Save each client secret on one line in a file in `.local/factory-runtime/controller/`, such as `google-client-secret`, readable only by the user Factory runs as (`FACTORY_UID`, mode `0600`), and add `web_ui.sign_in_providers` to `.local/factory-runtime/controller/server.json` with each client ID and the secret file's path inside the container, such as `/etc/factory/google-client-secret`. Restart the Controller with `docker compose restart controller`, since `make up` does not restart it for a configuration change; it refuses to start with a missing or invalid setting or secret file, and the log says which setting. The sign-in and invite pages then offer **Google** or **GitHub**, and each person links their account under **Account**; nobody can join this way without an invite. See [Sign in with Google or GitHub](rest-web-ui.md#sign-in-with-google-or-github) for the details.
+Optionally, let people sign in with Google or GitHub. Register Factory with Google, GitHub or both, with the callback address `https://<name>/ui/sign-in/google/callback` or `https://<name>/ui/sign-in/github/callback`. Save each client secret on one line in a file in `.local/factory-runtime/controller/`, such as `google-client-secret`, readable only by the user Factory runs as (`FACTORY_UID`, mode `0600`), and add `web_ui.sign_in_providers` to `.local/factory-runtime/controller/server.json` with each client ID and the secret file's path inside the container, such as `/etc/factory/google-client-secret`. Restart the Controller with `docker compose restart controller`, since `make up` does not restart it for a configuration change; it refuses to start with a missing or invalid setting or secret file, and the log says which setting. The sign-in and invite pages then offer **Google** or **GitHub**, and each person links their account under **Account**; nobody can join this way without an invite. See [Sign in with Google or GitHub](../guides/team-sign-in.md) for the details.
 
 Public mode adds these protections:
 
@@ -134,7 +134,7 @@ Public mode adds these protections:
 
 Not yet protected:
 
-- Password sign-in is limited per client address and per username, and a browser that has signed in before can still sign in while its username is locked; see [sign-in limits](rest-web-ui.md) for the details and the cases these limits do not cover. Some proxy setups make every client share one count, and the global limit of 30 checks a minute is shared by everyone; add rate limits in front of Factory if that matters to you.
+- Password sign-in is limited per client address and per username, and a browser that has signed in before can still sign in while its username is locked; see [sign-in limits](../reference/web-accounts.md#sign-in-limits) for the details and the cases these limits do not cover. Some proxy setups make every client share one count, and the global limit of 30 checks a minute is shared by everyone; add rate limits in front of Factory if that matters to you.
 - The Worker runs agents with the projects folder mounted, so anyone with an account can read or change every project in it until you [limit who can open a project](../guides/server-install.md#limiting-who-can-open-a-project). Give accounts only to people you trust.
 - The desktop launcher does not offer public mode.
 

@@ -56,5 +56,5 @@ Search in **Ctrl+K** / **Assets** (`GET /v1/folder/notebooks/search?q=...`) matc
 - Every Worker serving a folder notebook must mount the same projects folder.
 - Multi-folder projects and canvas card positions require a durable database; memory storage disables both. Canvas shows up to 200 notes per notebook.
 - Notebook titles are not checked against GitHub or Git-link project aliases.
-- Pictures and source files cannot be renamed or deleted in the dashboard; edit the folder directly. Renaming a page or picture in the folder assigns a new [asset ID](rest-web-ui.md#asset-ids).
+- Pictures and source files cannot be renamed or deleted in the dashboard; edit the folder directly. Renaming a page or picture in the folder assigns a new [asset ID](assets.md#asset-ids).
 - See [Note storage](../reference/note-storage.md), [Note history](note-history.md), [Agent notes](agent-notes.md), [Dated notes](dated-notes.md), and [Live editing](../reference/live-editing.md).

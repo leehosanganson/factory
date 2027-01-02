@@ -23,7 +23,7 @@
 | External GitHub or GitLab merge | Automatic completion needs a reviewable ticket, every delivery of the latest run merged at its recorded source commit and no outstanding criteria. Comments and older links do not count. A revert does not reopen the ticket |
 | Background checks | Startup and roughly every minute; recheck open requests after at least 5 minutes, closed unmerged ones after 30, longer on host backoff. Checks never merge or tick criteria |
 
-For [HTTP API](../openapi/rest-api-v1.json) callers, send `If-Match` with the quoted latest job ID even for an earlier change. Omitting it can approve a newer result. Use the displayed destination (`Factory-Expected-Base`) or confirmed folder branch (`Factory-Open-Branch`) as specified there.
+See [who can merge and each answer](ticket-api.md#merge). For [HTTP API](../openapi/rest-api-v1.json) callers, send `If-Match` with the quoted latest job ID even for an earlier change. Omitting it can approve a newer result. Use the displayed destination (`Factory-Expected-Base`) or confirmed folder branch (`Factory-Open-Branch`) as specified there.
 
 ## Update or send back
 
@@ -40,7 +40,7 @@ Only the submitter or current owner on an open ticket can request these operatio
 | Refused | Fix permissions or connection. **Try again** sends without rerunning the agent. A commit can arrive even when the description update fails; no automatic recheck after refusal |
 | Uncertain | After up to three automatic checks, use the read-only host check. A crash after recording intent does not show whether sending started. No answer: check again. A missing request or correction permits retry but does not prove the original cause |
 | Possible secret | Review up to 20 findings (kind, path and line, not value), omitted counts and incomplete scans. Prefer sending back to remove secrets. Ordinary retry cannot release the hold |
-| Send anyway | Requires an online Worker with [secret checks](../features/rest-worker.md#secret-check-before-sending). Explicitly authorizes the reviewed commit only, records who and when, and can expose credentials to the host |
+| Send anyway | Requires an online Worker with [secret checks](publishing.md#secret-check-before-sending). Explicitly authorizes the reviewed commit only, records who and when, and can expose credentials to the host |
 | Send or check queued | Starting again or completing can cancel it before a Worker takes it. Closing does not resolve earlier external effects |
 
 ## Moving work between computers
@@ -59,4 +59,4 @@ Only the submitter or current owner on an open ticket can request these operatio
 
 1. Operator: check Settings → Activity, including older interrupted runs. Unavailable recovery data or a count of zero does not establish process exit.
 2. Inspect history, confirm the process stopped on the computer and check provider effects. Do not dispose of a run that may have published changes here.
-3. Mark failed or stopped only after investigation. Neither stops processes nor repeats work. On concurrent change reread first. See [server recovery](../features/rest-server-operations.md#restart-and-interrupted-work).
+3. Mark failed or stopped only after investigation. Neither stops processes nor repeats work. On concurrent change reread first. Steps: [Interrupted work](../guides/interrupted-work.md).

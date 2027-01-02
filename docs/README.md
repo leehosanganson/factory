@@ -21,7 +21,9 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 
 ## Use
 
-- [Web app](features/rest-web-ui.md): sign-in, tickets, people, agents and projects.
+- [Sign-in](features/sign-in.md): passwords, two-step codes and sessions.
+- [Ticket board](features/board.md): lanes, assignment, filters, drafts and saved requests.
+- [Review a ticket](features/review.md): approve, send back or download work.
 - [Notes](features/notes.md): shared pages, page types, pictures, search and limits.
 - [Note history](features/note-history.md): versions, restore, and results that clash.
 - [Notes and agents](features/agent-notes.md): hand over work, project memory, review a result.
@@ -30,11 +32,17 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [Comments](features/ticket-comments.md): mentions, steer notes and agent replies.
 - [Goals](features/goals.md): group tickets and plan them with an agent.
 - [Calendar](features/calendar.md): events, who sees them, and limits.
+- [Assets](features/assets.md): IDs, links, last change, weekly digest.
+- [GitHub issues](guides/github-issues.md): bring them to Backlog or start from a label.
+- [Phone](guides/phone.md): install the app, alerts and reminders.
 - [Connect an agent](guides/connected-agents.md): let your own agent manage Factory.
 - [Your data](features/your-data.md): where your information goes and stays.
 
 ## Operate
 
+- [People](features/people.md): roles, members, invites and who acts next.
+- [Agents](features/agents.md): add agents and computers, choose a model.
+- [Team sign-in](guides/team-sign-in.md): Google, GitHub or Authentik.
 - [Run a server from the binary](guides/rest-server.md): build it, make keys, send a first job.
 - [Interrupted work](guides/interrupted-work.md): what to do when a server or Worker stopped halfway.
 - [Back up a SQLite server](guides/sqlite-backup.md): back up, restore and move it.
@@ -50,6 +58,10 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](fe
 - [Server sign-in](reference/server-sign-in-config.md): settings of the web app and its sign-in.
 - [Server publishing](reference/server-publishing-config.md): GitHub, GitLab and the issue webhook.
 - [Server health](reference/server-health.md): readiness, doctor, job counts, stop.
+- [Web accounts](reference/web-accounts.md): first admin, password file, limits, downgrade.
+- [Web API proxy](reference/web-proxy.md): who reaches which route, ticket and file.
+- [Project connections](reference/project-connections.md): GitHub, Git links, your folder, checks.
+- [Ticket delivery](reference/ticket-delivery.md): checks, merge, retries and moved work.
 - [Ticket API](reference/ticket-api.md): states, permissions, limits, events.
 - [Asset API](reference/asset-api.md): assets of a ticket, places on a canvas.
 - [Job API](reference/job-api.md): permissions, cancel, events, model use.
@@ -101,6 +113,7 @@ Local commands, without a server:
 - [Design style](ux/taste.md): how every screen must look.
 - [User journeys](../frontend/journeys): plain-language tests of the web app.
 - [End-to-end tests](../e2e/README.md): the whole system in Docker.
+- [Web app code](development/web-app.md): live reload, shared behavior, browser tests, journeys.
 - [Server code](development/server.md): path of a job in the code, process tests.
 - [GitHub App test](development/github-app-live-test.md): a manual check against GitHub.
 - [Sandbox internals](development/sandbox.md): limits that the code must keep, tests.
@@ -131,4 +144,4 @@ Designs that are not built, or only in part:
 - [PostgreSQL ownership](roadmap/postgresql-ownership-deployment-contract.md): a protocol that only tests use.
 - [Rootless containers](roadmap/oci-sandbox-host-contract.md): an option nobody has chosen.
 
-Old pages and short pointers: [execution modes](roadmap/execution-modes.md), [Controller and Workers](roadmap/factory-unit-mvp.md), [Docker sandbox](roadmap/docker-sandbox-execution.md), [live editing](roadmap/live-editing-contract.md), [tickets](roadmap/thread-model.md), [comments](roadmap/ticket-comments.md), [marketability, December 2026](marketability-evaluation.md), [maintainability scores, November 2026](maintainability/intuitiveness-scorecard.md).
+Old pages and short pointers: [web app](features/rest-web-ui.md), [execution modes](roadmap/execution-modes.md), [Controller and Workers](roadmap/factory-unit-mvp.md), [Docker sandbox](roadmap/docker-sandbox-execution.md), [live editing](roadmap/live-editing-contract.md), [tickets](roadmap/thread-model.md), [comments](roadmap/ticket-comments.md), [marketability, December 2026](marketability-evaluation.md), [maintainability scores, November 2026](maintainability/intuitiveness-scorecard.md).

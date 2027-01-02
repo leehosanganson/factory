@@ -71,7 +71,7 @@ Factory does not come with its own AI. Run Claude Code or Pi on your server or a
 
 ## On your phone or iPad
 
-Open Factory in your browser or [install it as an app](docs/features/rest-web-ui.md#install-the-web-app). It fits a phone and an iPad, upright or sideways. Answer a question, approve a result or write a ticket from anywhere that reaches your server.
+Open Factory in your browser or [install it as an app](docs/guides/phone.md). It fits a phone and an iPad, upright or sideways. Answer a question, approve a result or write a ticket from anywhere that reaches your server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/phone-dark.webp">
@@ -107,7 +107,7 @@ To stop Factory, run `docker compose down` in the same folder. Your projects sta
 | A NixOS machine, without Docker | [NixOS](docs/guides/nixos-server.md) |
 | Agents on another computer, such as a Mac mini | [Add a computer](docs/guides/add-a-computer.md) |
 
-Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/features/rest-web-ui.md#sign-in-with-google-or-github).
+Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/guides/team-sign-in.md).
 
 ## Questions
 
@@ -117,7 +117,7 @@ Does your team already run Factory? Ask for an invite link. Your team can also s
 
 **What does it cost?** Factory costs nothing. You pay your AI service for what your agents use, and for a server if you rent one.
 
-**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/features/rest-web-ui.md#connecting-github-repositories-controller-api) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/reference/publishing.md#private-copies) for you to download.
+**Is it only for code?** No. Plan a trip or write a newsletter without code. For code, [connect GitHub](docs/reference/project-connections.md#github) to get pull requests. Git keeps earlier versions of the work. If GitHub refuses a change, you can try again without rerunning the agent. If a change cannot be sent or the work stops halfway, Factory tries to save a [private copy](docs/reference/publishing.md#private-copies) for you to download.
 
 **Can agents do harm?** Yes. The setup above isolates each agent in a container, but Factory controls Docker. Invite only people you trust. Factory [checks for secrets](docs/reference/publishing.md#secret-check-before-sending) before sending changes to GitHub or GitLab. It can miss things and does not check ticket replies.
 

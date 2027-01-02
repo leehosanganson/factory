@@ -29,7 +29,7 @@ Grant access only to selected repositories. Save the token privately when GitHub
 | Contents, Issues, Pull requests | Read and write |
 | Workflows | Off. Grant write only if agents should edit `.github/workflows/` |
 
-See [GitHub projects](../features/rest-worker.md#github-projects) for additional check permissions.
+See [GitHub projects](publishing.md#github-projects) for additional check permissions.
 
 ## Public Git links
 

@@ -2,7 +2,7 @@
 
 ## Goal and scope
 
-Evaluate whether a new user can understand Factory, give it work, follow execution, and trust the result. Inspect the running application, not only source code or passing tests. This measures product readiness, not market demand or willingness to pay. Judge shipped behavior against the [browser UI documentation](features/rest-web-ui.md) and [Compose task board](features/compose-local-control-plane.md); label future capabilities separately.
+Evaluate whether a new user can understand Factory, give it work, follow execution, and trust the result. Inspect the running application, not only source code or passing tests. This measures product readiness, not market demand or willingness to pay. Judge shipped behavior against the [documentation of the web app](README.md#use) and [Compose task board](features/compose-local-control-plane.md); label future capabilities separately.
 
 Use an evaluator independent of the implementation. The evaluator must use Playwright to operate the application, capture screenshots, inspect those images, and assess the user journey. A browser contributor can collect evidence for an independent image-capable evaluator, but identify both roles. Accessibility snapshots supplement screenshots; they do not replace visual inspection. If image inspection is unavailable, report the visual assessment as `incomplete`, not a guessed score. Code review and product evaluation are separate gates.
 

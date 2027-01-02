@@ -1,6 +1,6 @@
 # Desktop launcher core
 
-This page is for operators and developers who run Factory on their own computer. Members do not need the launcher or Docker: they open the web app at the address their team's Factory server gives them, sign in, and can install it from the browser, as described in [Install the web app](../features/rest-web-ui.md#install-the-web-app).
+This page is for operators and developers who run Factory on their own computer. Members do not need the launcher or Docker: they open the web app at the address their team's Factory server gives them, sign in, and can install it from the browser, as described in [Install the web app](phone.md).
 
 The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. The two downloads and the versioned images are built only with a release tag (a stable `vX.Y.Z` or a prerelease), and no release has been made yet. `dev` and `nightly` images follow `main`; see [Images and tags](#images-and-tags).
 

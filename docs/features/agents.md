@@ -13,7 +13,7 @@ The operator manages agents Factory runs. For an agent you run yourself, use [pe
 
 - Members can see the setup and readiness but cannot change them. A running ticket is visible only with ticket access.
 - Profile drafts stay in this tab across reload, never keys. Losing access discards the draft.
-- [Tools and skills](rest-worker.md#publish-tools-and-skills) lists what the owner shares. Without one identifiable setup and a fresh report (under 15 seconds), availability is unknown, not proof of a missing tool.
+- [Tools and skills](../reference/agent-adapters.md#publish-tools-and-skills) lists what the owner shares. Without one identifiable setup and a fresh report (under 15 seconds), availability is unknown, not proof of a missing tool.
 
 ## Compute
 
@@ -26,7 +26,7 @@ The operator manages agents Factory runs. For an agent you run yourself, use [pe
 
 ## An agent's model
 
-- Added agents use the harness default. For original agents, select a supported default or a service and model. See [Worker restrictions](rest-worker.md#agents-that-an-admin-makes).
+- Added agents use the harness default. For original agents, select a supported default or a service and model. See [Worker restrictions](../reference/managed-agents.md).
 - **Selecting a model saves it and sends a test that may cost money.** Check which other agents share a saved key before replacing or deleting it. Members cannot manage keys.
 - A failed test does not replace a working model. Without a ready agent, queued tasks wait. If no confirmed agent remains or the Worker refuses work, check for an unsent draft.
-- On older single-agent setups, a restart, new choice or failure can cancel automatic confirmation. Retry or confirm a passed test not put into use. A restarted Worker can need its own test even while another serves the model. See [trying another model](rest-worker.md#trying-another-model).
+- On older single-agent setups, a restart, new choice or failure can cancel automatic confirmation. Retry or confirm a passed test not put into use. A restarted Worker can need its own test even while another serves the model. See [trying another model](../reference/managed-agents.md#trying-another-model).

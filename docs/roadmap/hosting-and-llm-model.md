@@ -34,7 +34,7 @@ The two shapes must share one codebase where possible (see the open questions). 
 
 ## Starting point
 
-[Account sign-in and project access](../features/rest-web-ui.md) separate users within one installation. The [HTTP Worker](../reference/worker.md) uses a shared secret, not a separate identity for each customer. Neither these controls nor the [Docker sandbox](../reference/docker-sandbox.md) establish isolation between independent customers.
+[Account sign-in and project access](../features/people.md) separate users within one installation. The [HTTP Worker](../reference/worker.md) uses a shared secret, not a separate identity for each customer. Neither these controls nor the [Docker sandbox](../reference/docker-sandbox.md) establish isolation between independent customers.
 
 ## Gaps for managed hosting
 
@@ -68,7 +68,7 @@ Factory holds the provider key and pays for the calls. Users do not need a key. 
 - **Per-tenant limits and cost visibility.** Tenants see their usage and remaining allowance. Operators see cost per tenant and per model. Hard caps stop a job before it overruns a budget.
 - **A privacy statement.** Users must be told what is sent to the provider, what Factory stores (prompts, outputs, logs), how long it is kept, and whether it is used for training. The statement must match what the proxy actually stores. It must be written before any managed model is offered.
 - **Model access.** Extend the existing per-attempt gateway grants with customer identity, token accounting and spending limits.
-- **Model choice.** The managed product offers a fixed list of models. Users pick from that list. The model settings on an agent's page are the starting point. See [embedded web UI](../features/rest-web-ui.md).
+- **Model choice.** The managed product offers a fixed list of models. Users pick from that list. The model settings on an agent's page are the starting point. See [An agent's model](../features/agents.md#an-agents-model).
 
 ## Rules for current self-hosted work
 

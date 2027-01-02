@@ -43,7 +43,4 @@ Tickets, notebook pages, pictures, schedules and project code share one sequence
 
 **Anyone reaching `/ui/preview` through a local proxy can read IDs and statuses across owners without signing in.** Never expose or tunnel it.
 
-| Setting | Rule |
-| --- | --- |
-| `web_ui.local_read_only_preview` | Off by default. Enable with [web app](../reference/web-proxy.md), literal loopback `listen_address`, then restart. Bind proxy on loopback too. Not stock Compose networking |
-| Preview | 25 tickets and 25 jobs. Any restricted project disables it (`503`) |
+It is off by default. Bind the proxy to loopback too; the stock Compose network does not fit. See [`local_read_only_preview`](../reference/server-sign-in-config.md#settings).

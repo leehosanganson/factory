@@ -1,6 +1,6 @@
 # Calendar
 
-The calendar combines events, dated tickets and upcoming [schedule](../reference/web-proxy.md#schedules) runs. Events have no assignee, status or run.
+The calendar combines events, dated tickets and upcoming [schedule](../reference/schedules.md) runs. Events have no assignee, status or run.
 
 ## Events
 

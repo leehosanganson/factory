@@ -7,7 +7,7 @@ Ready to review means a run finished, not that tests passed. Check the exact com
 | Action | Who and effect |
 | --- | --- |
 | Approve | Submitter, current owner or operator. Can immediately merge the displayed GitHub pull request, [apply a folder change](../reference/project-connections.md#projects-folder) or accept an answer |
-| Keep notebook changes | Sender or operator with access. Review the [proposed pages](notebooks.md) again if the selection changed |
+| Keep notebook changes | Sender or operator with access. Review the [proposed pages](agent-notes.md#reviewing-agent-results) again if the selection changed |
 | Complete without approval | Submitter, owner or operator. Does not merge. Closed tickets cannot retry pending delivery |
 | Send back | Submitter or owner. Starts another run on the ticket with your comment and review notes. Remote GitHub corrections reuse the pull request |
 | Start again | Submitter or owner where offered. Repeats the attempt's task, not an unsent draft. Recheck [imported issues](../guides/github-issues.md) |

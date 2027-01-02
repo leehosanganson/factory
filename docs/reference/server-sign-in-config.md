@@ -1,6 +1,6 @@
 # Server sign-in configuration
 
-The `web_ui` block of the [server configuration](server-config.md): the web app and how people sign in. [Web app](../features/rest-web-ui.md) covers accounts, roles and use.
+The `web_ui` block of the [server configuration](server-config.md): the web app and how people sign in. [Sign-in](../features/sign-in.md), [People](../features/people.md) and [Web accounts](web-accounts.md) cover use, roles and account limits.
 
 ## Example
 

@@ -33,7 +33,7 @@ Live page edits appear in the digest once saved (on page leave, or after 60 seco
 
 ## Phone reminders
 
-When an operator configures a phone alert URL (see [phone reminders](rest-web-ui.md#phone-reminders-for-dated-notes)), Factory sends one reminder per dated line on its date:
+When an operator configures a phone alert URL (see [phone reminders](../guides/phone.md#phone-reminders-for-dated-notes)), Factory sends one reminder per dated line on its date:
 
 - Lines with a time fire at that time; lines without a time fire at `08:00`.
 - Dates and times use the time zone of the browser that saved the alert URL (falling back to UTC if the time zone is unknown).

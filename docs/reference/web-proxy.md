@@ -33,17 +33,11 @@ Paths below follow `/ui/api/v1/`. A route being available to a role does not gra
 
 ## Schedules
 
-| Setting or action | Effect |
-| --- | --- |
-| Web access | Operator only. API owners have separate rights. Requires SQLite or PostgreSQL (memory: `durable_store_required`, 503) |
-| Definition | Project, task, agent or person, five-field cron and time zone. Minimum interval one minute. The web app shows 20 recent schedules, 5 runs per schedule |
-| Create | Retry unchanged with the same idempotency key. Changing the form starts another request |
-| Edit, pause, resume, remove | Use the current revision in `If-Match`. Reread after conflict before replacing a newer version. Removal does not cancel admitted work |
-| Run now | Admits immediately under normal checks, **even while paused** |
+Operator only in the web app, while [API tokens](schedules.md#permissions) have their own rights. The app shows 20 recent schedules and 5 runs of each. **Run now starts work even while the schedule is paused.** Removing a schedule does not cancel work it already started.
 
 ## Ticket access
 
-A holder is the submitter or current owner. An operator can inspect jobs separately but is not automatically a holder.
+A holder is the submitter or current owner. An operator can inspect jobs separately but is not automatically a holder. Who may do each action: [Ticket permissions](ticket-api.md#permissions).
 
 | Reader | Information and actions |
 | --- | --- |

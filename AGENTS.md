@@ -13,7 +13,7 @@ Read only what your task needs.
 | What Factory is for, for whom, and what it will not do | [Product brief](docs/roadmap/product-brief.md) |
 | What works today | [Documentation index](docs/README.md), then the page of your subject |
 | What is planned; not proof that it exists | [Roadmap](docs/roadmap/roadmap.md) |
-| How each screen behaves | [Web app](docs/features/rest-web-ui.md) |
+| How each screen behaves | The page of that screen under [Use](docs/README.md#use) or [Operate](docs/README.md#operate); rules for building one: [Web app code](docs/development/web-app.md#shared-screen-behavior) |
 | How people use Factory, step by step | [User journeys](frontend/journeys), as plain-language `.feature` files that run as tests |
 | How a screen must look | [Style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) |
 | The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json); rules of [tickets](docs/reference/ticket-api.md) and [jobs](docs/reference/job-api.md) |
