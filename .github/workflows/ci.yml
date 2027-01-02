@@ -65,6 +65,9 @@ jobs:
       - name: Scan Go and npm dependencies
         run: make vulncheck
 
+      - name: Check the links and length of the documentation
+        run: go test ./internal/docscheck
+
   linux-build:
     name: Linux build, lint, and vet
     runs-on: ubuntu-latest
