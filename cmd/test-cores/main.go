@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -65,28 +66,23 @@ func run(program string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(tests) == 0 && os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-		return errors.New("no test has the wanted name")
-	}
 	slots, err := openSlots(processes)
 	if err != nil {
 		return err
 	}
-	if !whole {
-		tests = share(tests, number, parts)
+	if whole || len(tests) == 0 {
+		return runWhole(program, args, slots, out)
 	}
-	if whole || len(tests) < 2 && parts == 1 {
-		defer slots.take()()
-		cmd := exec.Command(program, args...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, os.Stderr
-		return cmd.Run()
-	}
+	tests = share(tests, number, parts)
 	work, err := os.MkdirTemp("", "test-cores-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(work)
 	groups := slices.Collect(slices.Chunk(tests, groupSize))
+	if len(groups) == 0 {
+		groups = [][]string{nil} // More computers than tests: this one still has to write its coverage.
+	}
 	processes = min(processes, len(groups))
 	addresses, drop, err := createDatabases(os.Getenv(postgresURL), processes)
 	defer drop()
@@ -123,12 +119,45 @@ func run(program string, args []string, out io.Writer) error {
 	return saveCoverage(args, work, len(groups))
 }
 
+// runWhole runs the program once, as go test does.
+func runWhole(program string, args []string, slots slots, out io.Writer) error {
+	addresses, drop, err := createDatabases(os.Getenv(postgresURL), 1)
+	defer drop()
+	if err != nil {
+		return err
+	}
+	defer slots.take()()
+	var printed bytes.Buffer
+	cmd := exec.Command(program, args...)
+	cmd.Env = testEnv(addresses[0])
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, io.MultiWriter(os.Stderr, &printed)
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" && bytes.Contains(printed.Bytes(), []byte("testing: warning: no tests to run")) {
+		return errors.New("no test has the wanted name")
+	}
+	return nil
+}
+
+// testEnv is the surroundings of one test process. Tests put their files in GOTMPDIR when it is set. That is the disk,
+// where go test builds, and TMPDIR can be memory.
+func testEnv(database string) []string {
+	env := append(os.Environ(), "GOTMPDIR=")
+	if database != "" {
+		env = append(env, postgresURL+"="+database)
+	}
+	return env
+}
+
 func parsePart(part string) (number, parts int, err error) {
 	if _, err := fmt.Sscanf(part, "%d/%d", &number, &parts); err != nil || number < 1 || number > parts {
 		return 0, 0, fmt.Errorf("FACTORY_TEST_PART %s is not a share such as 2/3", part)
 	}
 	return number, parts, nil
 }
+
+var testName = regexp.MustCompile(`^(Test|Example|Fuzz)[\pL\pN_]*$`)
 
 // listTests names the tests that the command asks for. Whole means that the program must run as it is.
 func listTests(program string, args []string) (tests []string, whole bool, err error) {
@@ -150,9 +179,14 @@ func listTests(program string, args []string) (tests []string, whole bool, err e
 	if err != nil {
 		return nil, false, fmt.Errorf("list the tests: %w", err)
 	}
-	for name := range strings.FieldsSeq(string(names)) {
-		if !strings.HasPrefix(name, "Benchmark") {
+	// Every computer must see the same list, or a test could belong to none of them. So other printed text is an error.
+	for name := range strings.Lines(string(names)) {
+		name = strings.TrimSuffix(name, "\n")
+		switch {
+		case testName.MatchString(name):
 			tests = append(tests, name)
+		case !strings.HasPrefix(name, "Benchmark"):
+			return nil, false, fmt.Errorf("the list of tests has the line %q, which is not a test", name)
 		}
 	}
 	return tests, false, nil
@@ -191,11 +225,7 @@ func runGroup(program string, args, tests []string, slots slots, database, files
 		}
 	}
 	cmd := exec.Command(program, mine...)
-	// Tests put their files in GOTMPDIR when it is set. That is the disk, where go test builds, and TMPDIR can be memory.
-	cmd.Env = append(os.Environ(), "GOTMPDIR=")
-	if database != "" {
-		cmd.Env = append(cmd.Env, postgresURL+"="+database)
-	}
+	cmd.Env = testEnv(database)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	defer slots.take()()
@@ -218,28 +248,51 @@ func saveCoverage(args []string, work string, groups int) error {
 			}
 			all = append(all, part)
 		}
-		if err := os.WriteFile(file, joinCoverage(all), 0o600); err != nil {
+		joined, err := joinCoverage(all)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, joined, 0o600); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// joinCoverage counts each piece of code once, with the sum of its visits.
-func joinCoverage(profiles [][]byte) []byte {
+var (
+	coverageMode  = regexp.MustCompile(`^mode: (set|count|atomic)$`)
+	coverageBlock = regexp.MustCompile(`^(.+:\d+\.\d+,\d+\.\d+ \d+) (\d+)$`)
+)
+
+// joinCoverage counts each piece of code once, with the sum of its visits. Every process must name the same pieces: a
+// file that was cut off would hide code without tests.
+func joinCoverage(profiles [][]byte) ([]byte, error) {
 	mode := ""
 	visits := map[string]int{}
-	for _, profile := range profiles {
-		for line := range strings.Lines(string(profile)) {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "mode: ") {
-				mode = line
-				continue
+	for i, profile := range profiles {
+		lines := strings.Split(strings.TrimSuffix(string(profile), "\n"), "\n")
+		if !coverageMode.MatchString(lines[0]) || i > 0 && lines[0] != mode || !bytes.HasSuffix(profile, []byte("\n")) {
+			return nil, errors.New("a coverage file is not complete")
+		}
+		mode = lines[0]
+		seen := map[string]bool{}
+		for _, line := range lines[1:] {
+			part := coverageBlock.FindStringSubmatch(line)
+			if part == nil {
+				return nil, fmt.Errorf("a coverage file has the line %q", line)
 			}
-			if at := strings.LastIndexByte(line, ' '); at > 0 {
-				count, _ := strconv.Atoi(line[at+1:])
-				visits[line[:at]] += count
+			count, err := strconv.Atoi(part[2])
+			if err != nil {
+				return nil, err
 			}
+			if _, known := visits[part[1]]; i > 0 && !known {
+				return nil, errors.New("the coverage files are about different code")
+			}
+			visits[part[1]] += count
+			seen[part[1]] = true
+		}
+		if len(seen) != len(visits) {
+			return nil, errors.New("the coverage files are about different code")
 		}
 	}
 	var out bytes.Buffer
@@ -251,7 +304,7 @@ func joinCoverage(profiles [][]byte) []byte {
 		}
 		fmt.Fprintln(&out, block, count)
 	}
-	return out.Bytes()
+	return out.Bytes(), nil
 }
 
 // slots limits how many test processes run at the same time, also over several packages and commands: each
@@ -277,10 +330,14 @@ func (s slots) take() (giveBack func()) {
 			if err != nil {
 				panic(err)
 			}
-			if syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			if err == nil {
 				return func() { _ = file.Close() }
 			}
 			_ = file.Close()
+			if err != syscall.EWOULDBLOCK && err != syscall.EINTR {
+				panic(err) // Waiting does not help.
+			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -311,8 +368,10 @@ func createDatabases(dsn string, count int) ([]string, func(), error) {
 		}
 		_ = db.Close()
 	}
+	id := make([]byte, 6)
+	_, _ = rand.Read(id)
 	for i := range addresses {
-		name := fmt.Sprintf("factory_tests_%d_%d", os.Getpid(), i)
+		name := fmt.Sprintf("factory_tests_%x_%d", id, i)
 		if _, err := db.ExecContext(ctx, `CREATE DATABASE `+name); err != nil {
 			return nil, drop, fmt.Errorf("create a database for the tests: %w", err)
 		}
