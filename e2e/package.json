@@ -2,6 +2,11 @@
   "name": "factory-e2e",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24.0.0 <25",
+    "pnpm": ">=12.9.0 <13"
+  },
   "devDependencies": {
     "@playwright/test": "1.58.2"
   }

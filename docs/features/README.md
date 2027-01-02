@@ -32,7 +32,7 @@ Factory is a self-hosted web app for projects. People and agents share notes, ti
 
 ## Product pictures
 
-- The pictures and films of the main README show the web app with the sample data in [`frontend/media/`](../../frontend/media/sample.ts), light and dark. Run `npm run media --prefix frontend` from the repository root to rebuild them and the share picture in [docs/media](../media/). See [Contributing](../../CONTRIBUTING.md#tests-and-documentation) for browser and ffmpeg requirements.
+- The pictures and films of the main README show the web app with the sample data in [`frontend/media/`](../../frontend/media/sample.ts), light and dark. Run `pnpm run media` in `frontend/` to rebuild them and the share picture in [docs/media](../media/). See [Contributing](../../CONTRIBUTING.md#tests-and-documentation) for browser and ffmpeg requirements.
 
 ## Technical references
 

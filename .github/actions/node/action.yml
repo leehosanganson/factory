@@ -1,0 +1,26 @@
+name: Set up Node.js and pnpm
+description: >-
+  Install Node.js 24 and the pnpm that package.json names, and keep the
+  downloaded packages of the web app between runs.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+
+    # Corepack is part of Node.js 24. It reads "packageManager" in the folder where pnpm runs.
+    - id: pnpm
+      shell: bash
+      working-directory: frontend
+      env:
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      run: |
+        corepack enable pnpm
+        echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v6
+      with:
+        path: ${{ steps.pnpm.outputs.store }}
+        key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+        restore-keys: pnpm-${{ runner.os }}-${{ runner.arch }}-

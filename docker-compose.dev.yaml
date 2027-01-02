@@ -34,7 +34,9 @@ services:
         - action: rebuild
           path: ./frontend/package.json
         - action: rebuild
-          path: ./frontend/package-lock.json
+          path: ./frontend/pnpm-lock.yaml
+        - action: rebuild
+          path: ./frontend/pnpm-workspace.yaml
         - action: rebuild
           path: ./frontend/vite.config.ts
         - action: rebuild

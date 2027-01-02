@@ -27,15 +27,15 @@ Before you write the code of a visible change, write down its edge cases, what s
 - two people changing the same thing
 - phone and iPad, upright and sideways
 
-Take the review pictures with these cases too, not only with a tidy example. For the Board and a ticket they are ready: [`frontend/e2e/awkward-samples.ts`](frontend/e2e/awkward-samples.ts) holds the samples, and `SHOTS=<folder> npm run test:e2e:main -- e2e/awkward-tickets.spec` in `frontend/` draws them for the phone, both iPad ways up and a computer, in light and dark. Add a new mark, label or block to those samples in the same pull request.
+Take the review pictures with these cases too, not only with a tidy example. For the Board and a ticket they are ready: [`frontend/e2e/awkward-samples.ts`](frontend/e2e/awkward-samples.ts) holds the samples, and `SHOTS=<folder> pnpm run test:e2e:main e2e/awkward-tickets.spec` in `frontend/` draws them for the phone, both iPad ways up and a computer, in light and dark. Add a new mark, label or block to those samples in the same pull request.
 
-The check **Changed browser tests, five times** runs each browser test that a pull request adds or changes five times on a slowed page. Repair a test that fails there, or the code it found. To repeat it: `FACTORY_E2E_SLOWDOWN=4 npm run test:e2e:main -- --repeat-each=5 --retries=0 $(node e2e/changed-tests.mjs origin/main)` in `frontend/`, after `make build`. When `changed-tests.mjs` prints nothing, there is nothing to repeat. The check leaves out the journeys, the tests of accounts and sign-in, and tests that only take pictures. When the same check fails twice for the same reason, repair the cause before other work.
+The check **Changed browser tests, five times** runs each browser test that a pull request adds or changes five times on a slowed page. Repair a test that fails there, or the code it found. To repeat it: `FACTORY_E2E_SLOWDOWN=4 pnpm run test:e2e:main --repeat-each=5 --retries=0 $(node e2e/changed-tests.mjs origin/main)` in `frontend/`, after `make build`. When `changed-tests.mjs` prints nothing, there is nothing to repeat. The check leaves out the journeys, the tests of accounts and sign-in, and tests that only take pictures. When the same check fails twice for the same reason, repair the cause before other work.
 
 The [user journeys](frontend/journeys) tell in plain language what people do with Factory, and run as tests. When a change alters what a person does, or adds something new that a person can do, change its journey in the same pull request.
 
-For a screen or feature change, check the [README](README.md) words, pictures and films too. Update the examples in [frontend/media](frontend/media/) if needed. Run `npm run media --prefix frontend` from the repository root. It builds Factory and makes both themes and the share picture in [docs/media](docs/media/). Inspect every result, including the films. Fix the script, not the images.
+For a screen or feature change, check the [README](README.md) words, pictures and films too. Update the examples in [frontend/media](frontend/media/) if needed. Run `pnpm run media` in `frontend/`. It builds Factory and makes both themes and the share picture in [docs/media](docs/media/). Inspect every result, including the films. Fix the script, not the images.
 
-You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec --prefix frontend -- playwright install chromium` or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
+You need Playwright's Chromium (in `frontend/`, run `pnpm install --frozen-lockfile` and `pnpm exec playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
 
 ## Issues
 
@@ -57,7 +57,7 @@ A fault, a question or work that nobody sees needs neither: say what happens, wh
 Every scenario in [`frontend/journeys`](frontend/journeys) can be written down from the running app. Run `make build` at the root, then in `frontend/`:
 
 ```sh
-npm run journey -- "Approve after the fix" --out /tmp/today
+pnpm run journey "Approve after the fix" --out /tmp/today
 ```
 
 The words are a part of a scenario's name, or its tag. For each window size of the scenario, the folder then holds:
@@ -69,7 +69,7 @@ The words are a part of a scenario's name, or its tag. For each window size of t
 To compare, add an earlier folder. The command prints only the lines that differ, draws `compare.png` with the earlier and the new screen side by side, and ends with exit code 1 when something differs:
 
 ```sh
-npm run journey -- "Approve after the fix" --out /tmp/now --against /tmp/agreed
+pnpm run journey "Approve after the fix" --out /tmp/now --against /tmp/agreed
 ```
 
 Something that runs by itself, such as an agent at work, can be one moment further in the next run. Run the command again before you call such a line a difference.
@@ -78,11 +78,11 @@ Something that runs by itself, such as an agent at work, can be one moment furth
 
 The current parts are in one place: [`library/factory-ui.fig`](https://github.com/leehosanganson/factory/tree/mock-ups/library) on the `mock-ups` branch. Take a copy of that file. After a change to a shared part, make it again with the commands below and replace the file there, together with its two pictures.
 
-From `frontend/`, install the app dependencies with `npm ci` and Chromium with `npx playwright install chromium`. Install OpenPencil separately. These commands make a local file, not a page in Factory:
+From `frontend/`, install the app dependencies with `pnpm install --frozen-lockfile` and Chromium with `pnpm exec playwright install chromium`. Install OpenPencil separately, with the npm that comes with Node.js. These commands make a local file, not a page in Factory:
 
 ```sh
 npm install --prefix /tmp/pencil --ignore-scripts @open-pencil/cli@0.19.0
-OPENPENCIL_DIR=/tmp/pencil npm run library -- /tmp/factory-ui.fig
+OPENPENCIL_DIR=/tmp/pencil pnpm run library /tmp/factory-ui.fig
 ```
 
 Open a copy of `factory-ui.fig` in OpenPencil. On **Screens**, duplicate the frame you want to change and put the copy beside the original. Choose **Ticket page**, **Ticket pop-up**, **Board**, **Inbox**, **Project** or **New ticket**. Each has a desktop (1440 × 900) and phone (390 × 844) version in light and dark. On longer pages, show the hidden **Window ends** layer to find the bottom of the first view. To build just two screens in all four versions, append `--screens "Board,Inbox"` to the command.
@@ -108,7 +108,7 @@ Keep one row per requirement in the issue or local plan, then carry it into the 
 A picture proves that a requirement was met once. A test keeps it true after later changes.
 
 - **Each check of a user story has an automated test** that does what the person does and looks for what the check promises. Use a [journey](frontend/journeys) for the story. Use a browser test in `frontend/e2e/` for details such as layout, focus and awkward cases.
-- **Mark a journey with its issue**, when there is one. Put `@issue-<number>` above the scenario, or above the feature when all its scenarios belong to one issue. From `frontend/`, `npx bddgen -c playwright.journeys.config.ts && npx playwright test -c playwright.journeys.config.ts --grep "@issue-1140(?![0-9])"` runs the journeys of one issue.
+- **Mark a journey with its issue**, when there is one. Put `@issue-<number>` above the scenario, or above the feature when all its scenarios belong to one issue. From `frontend/`, `pnpm exec bddgen -c playwright.journeys.config.ts && pnpm exec playwright test -c playwright.journeys.config.ts --grep "@issue-1140(?![0-9])"` runs the journeys of one issue.
 - **Prefer one journey over many small screen tests.** For a new feature, test the person's whole path in a journey and the rules in quick unit tests. Add a browser test only for what neither can see. Tests for access, lost data and accessibility always stay.
 - **Do not weaken or remove such a test to make a change pass.** If the requirement itself changed, say so in the issue first, then change the test in the same pull request and name both there.
 - **If a test cannot check it**, such as whether a colour looks calm, say why in the pull request. The picture is then the proof.
@@ -117,7 +117,7 @@ A picture proves that a requirement was met once. A test keeps it true after lat
 
 Follow the [style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.
 
-Git does not keep the built dashboard. `make build` and `make test` build it into `internal/web/assets/` when it is missing or older than its source, which needs Node.js 24. Plain `go build ./...` and `go test ./...` work without it: that `factory` shows a message instead of the dashboard, and the tests of the built files are skipped.
+Git does not keep the built dashboard. `make build` and `make test` build it into `internal/web/assets/` when it is missing or older than its source, which needs Node.js 24 and [pnpm](#packages-of-the-web-app). Plain `go build ./...` and `go test ./...` work without it: that `factory` shows a message instead of the dashboard, and the tests of the built files are skipped.
 
 The Make targets divide the Go tests over your processor cores and leave one core free for your other work. In CI they use all cores. `FACTORY_TEST_PROCESSES=2 make test` keeps it smaller.
 
@@ -179,7 +179,7 @@ Run `make test-changed` locally. It names the tests that passed, shows the outpu
 
 `make test-changed` uses the Worker’s NUL-separated file list in `FACTORY_CHANGED_FILES` when supplied, without reading Git. Otherwise it compares the working tree, including new files, with the merge base of `origin/main` and `HEAD`. If the history is missing, fetch it first. The command fails rather than guessing a starting point. An empty list or a change without a matching local test prints `No tests were run` and the reason. The selector exits with code 77. Outside a Worker, Make reports this as a recipe error (exit 2); inside a Worker, the check is marked skipped.
 
-The target uses the same Bash path classifier as GitHub. Ordinary documentation needs no local tests. The OpenAPI contract, live editing fixtures, README, the start page, the Docker Compose and Kubernetes guides and the two frontend files read by Go tests select their Go consumers. Frontend changes also run the Node unit tests. The target does not install dependencies: have the Go modules cached and run `npm ci --prefix frontend` once before working on the web app.
+The target uses the same Bash path classifier as GitHub. Ordinary documentation needs no local tests. The OpenAPI contract, live editing fixtures, README, the start page, the Docker Compose and Kubernetes guides and the two frontend files read by Go tests select their Go consumers. Frontend changes also run the Node unit tests. The target does not install dependencies: have the Go modules cached and run `pnpm install --frozen-lockfile` in `frontend/` once before working on the web app.
 
 Go changes run short tests in the changed packages and their direct importers. Test files and test data affect only their own package. Changes to `go.mod` or `go.sum` select every Go package. In `internal/api`, `internal/jobs`, `internal/server/runtime`, `internal/web` and `cmd/factory`, the target runs tests from changed or matching test files only. If none match, it still builds the package and its tests. SQL migrations also select tests about migrations and tests that mention the file. For excluded `dashboard` and `e2efake` files the target runs `go vet` with the tag when the required files are present. It reports missing dashboard assets and other excluded variants as GitHub-only checks. GitHub runs the full applicable suites.
 
@@ -199,11 +199,24 @@ To see what uses a function before you change it, run `make code-map` once (abou
 
 Two checks keep one part of Factory from reaching into another. [`internal/borders`](internal/borders/borders_test.go) lists what each Go package may import and runs with `make test`. [`frontend/import-rules.mjs`](frontend/import-rules.mjs) keeps import loops and screens out of the web app's shared parts, and runs with `make frontend-check`. Both also list the links that should go one day; do not add to those. If a change really needs a new link between parts, add it in the same pull request and say why.
 
-Spaces, text sizes, corners, shadows, window widths and colours have names in `frontend/src/styles/base.css`; [taste.md](docs/ux/taste.md) says when to use which. [`frontend/typed-values.mjs`](frontend/typed-values.mjs) runs with `make frontend-check` and names each new value that is typed by hand in a style file. The values that are still there stand in `frontend/typed-values.json`. After you remove or move some, run `npm run typed-values --prefix frontend`: the list can only get shorter.
+Spaces, text sizes, corners, shadows, window widths and colours have names in `frontend/src/styles/base.css`; [taste.md](docs/ux/taste.md) says when to use which. [`frontend/typed-values.mjs`](frontend/typed-values.mjs) runs with `make frontend-check` and names each new value that is typed by hand in a style file. The values that are still there stand in `frontend/typed-values.json`. After you remove or move some, run `pnpm run typed-values` in `frontend/`: the list can only get shorter.
+
+## Packages of the web app
+
+`frontend/`, `e2e/` and `agent-tools/` are three separate projects, and [pnpm](https://pnpm.io) installs the packages of each. Each `package.json` names the same pnpm version, and a unit test compares them. Corepack, a part of Node.js 24, reads that version and gets it. It needs no root:
+
+```sh
+mkdir -p ~/.local/bin
+corepack enable --install-directory ~/.local/bin pnpm
+```
+
+Put `~/.local/bin` on your `PATH`. The program that corepack gets does not run on NixOS: install the package `pnpm` there instead. Run pnpm inside the folder of the project, because corepack looks for the version there. `pnpm run` gives everything after the name of a script to that script, so leave out the `--` that npm needs.
+
+To change a package, edit `package.json` and run `pnpm install`, or run `pnpm update <name>`. The lock file belongs in the same commit: `make` and CI stop when it does not fit. A package's install script runs only when `allowBuilds` in `pnpm-workspace.yaml` names it, and the install stops at a package that is not listed there. Read the script before you allow it.
 
 ## Dependency vulnerabilities
 
-Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly minor and patch updates for Go modules, npm packages, GitHub Actions and Docker base images. When an update changes an agent version in `agent-tools/` or what is in a Worker image, change the `worker.json` files and pages in [`workers/`](workers/README.md) in the same pull request and run `make workers-table`. CI names each difference and the files to change. Major versions, the Alpine version in the name of the Node.js image (`node:24-alpine3.25`), the Go image (which follows `go.mod`) and `@playwright/test` (which must match the pinned Playwright image) are upgraded by hand in a deliberate pull request.
+Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `pnpm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly minor and patch updates for Go modules, npm packages, GitHub Actions and Docker base images. When an update changes an agent version in `agent-tools/` or what is in a Worker image, change the `worker.json` files and pages in [`workers/`](workers/README.md) in the same pull request and run `make workers-table`. CI names each difference and the files to change. The Nix packages hold a hash of these downloads, so a change to `go.mod` or `go.sum` also needs a new `vendorHash` in [`nix/package.nix`](nix/package.nix), and a change to `frontend/pnpm-lock.yaml` a new `hash` in [`nix/dashboard.nix`](nix/dashboard.nix): set it to `lib.fakeHash`, run `nix build .#factory`, and copy the hash from the error. The **Nix** check fails until then, also for a pull request by Dependabot. Major versions, the Alpine version in the name of the Node.js image (`node:24-alpine3.25`), the Go image (which follows `go.mod`) and `@playwright/test` (which must match the pinned Playwright image) are upgraded by hand in a deliberate pull request.
 
 ## Commit attribution
 

@@ -54,10 +54,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/node
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -79,12 +77,8 @@ jobs:
       - name: Test CI change classifier
         run: .github/workflows/test-ci-change-classifier.sh
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/node
 
       - name: Lint the dashboard and check its build
         run: make frontend-check
@@ -132,12 +126,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/node
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -221,12 +211,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/node
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -296,12 +282,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/node
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -347,12 +329,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/node
 
       - name: Find the changed tests
         id: changed

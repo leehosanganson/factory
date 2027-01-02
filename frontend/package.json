@@ -3,9 +3,10 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=24.0.0 <25",
-    "npm": ">=11.0.0 <12"
+    "pnpm": ">=12.9.0 <13"
   },
   "scripts": {
     "build": "tsc -b && vite build",
@@ -17,7 +18,7 @@
     "lint": "eslint --max-warnings 0 .",
     "test:unit": "tsc -p unit/tsconfig.json && node --test \"unit/*.test.ts\"",
     "test:dev": "node --test dev-server.test.mjs",
-    "test:e2e": "npm run test:e2e:main && npm run test:e2e:accounts",
+    "test:e2e": "pnpm run test:e2e:main && pnpm run test:e2e:accounts",
     "test:e2e:main": "tsc -p e2e/tsconfig.json --noEmit && playwright test",
     "test:e2e:accounts": "FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 playwright test invite-links",
     "test:journeys": "tsc -p journeys/tsconfig.json && bddgen -c playwright.journeys.config.ts && playwright test -c playwright.journeys.config.ts"
