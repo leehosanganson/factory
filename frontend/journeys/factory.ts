@@ -45,7 +45,12 @@ if asked 'Check the work read-only' && asked 'names bread'; then
   exit
 fi
 answer=$(
-if asked 'Add rye to the recipe'; then
+if asked '^Your task: Find hotels$'; then
+  echo 'Two hotels offer free cancellation: Maple House and The Lantern.'
+elif asked '^Your task: Find restaurants$'; then
+  asked '^Completed: Find hotels$' || exit 1
+  echo 'Birch Kitchen and Plum both have tables for two.'
+elif asked 'Add rye to the recipe'; then
   write recipe 'Rye bread'
   echo 'I wrote the recipe.'
 elif asked 'Write the recipe'; then
