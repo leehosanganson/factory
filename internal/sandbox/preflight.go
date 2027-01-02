@@ -106,9 +106,9 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	}
 	label, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.working-notes"}}`, d.cfg.Image)
 	report.WorkingNotes = inspectErr == nil && strings.TrimSpace(string(label)) == "1"
-	origin, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.agents"}}|{{join .RepoDigests " "}}`, d.cfg.Image)
+	origin, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={"label":{{json (index .Config.Labels "factory.agents")}},"digests":{{json .RepoDigests}}}`, d.cfg.Image)
 	if inspectErr == nil {
-		report.AgentVersions = agentVersions(string(origin))
+		report.AgentVersions = agentVersions(origin)
 	}
 	if opts.CheckGateway != nil {
 		if err := opts.CheckGateway(ctx); err != nil {
@@ -137,13 +137,17 @@ var agentLabel = regexp.MustCompile(`^([a-z]{1,20})=(\d{1,6}\.\d{1,6}\.\d{1,6})$
 
 // agentVersions reads the versions that Factory gives its image as a label. An image built from it has the same label
 // and can have other agents, so only an image that came from Factory's own registry is believed.
-func agentVersions(origin string) map[string]string {
-	label, digests, _ := strings.Cut(strings.TrimSpace(origin), "|")
-	if !slices.ContainsFunc(strings.Fields(digests), func(digest string) bool { return strings.HasPrefix(digest, publishedImage+"@") }) {
+func agentVersions(data []byte) map[string]string {
+	// The label is JSON, so its text cannot pass for a digest.
+	var origin struct {
+		Label   string
+		Digests []string
+	}
+	if json.Unmarshal(data, &origin) != nil || !slices.ContainsFunc(origin.Digests, func(digest string) bool { return strings.HasPrefix(digest, publishedImage+"@") }) {
 		return nil
 	}
 	versions := map[string]string{}
-	for _, agent := range strings.Fields(label) {
+	for _, agent := range strings.Fields(origin.Label) {
 		match := agentLabel.FindStringSubmatch(agent)
 		if match == nil {
 			return nil

@@ -202,13 +202,15 @@ func TestPreflightBelievesOnlyThePublishedImage(t *testing.T) {
 		origin string
 		want   map[string]string
 	}{
-		"published":         {label + "|" + published, map[string]string{"claude": "2.1.358", "pi": "1.12.0"}},
-		"also pushed":       {label + "|registry.example/mine@sha256:1 " + published, map[string]string{"claude": "2.1.358", "pi": "1.12.0"}},
-		"built here":        {label + "|", nil},
-		"pushed elsewhere":  {label + "|registry.example/factory-sandbox-agent@sha256:1", nil},
-		"similar name":      {label + "|ghcr.io/leehosanganson/factory-sandbox-agent-mine@sha256:1", nil},
-		"before the label":  {"|" + published, map[string]string{}},
-		"label with a flaw": {"claude=2.1.358 pi=latest|" + published, nil},
+		"published":           {label + "\n" + published, map[string]string{"claude": "2.1.358", "pi": "1.12.0"}},
+		"also pushed":         {label + "\nregistry.example/mine@sha256:1 " + published, map[string]string{"claude": "2.1.358", "pi": "1.12.0"}},
+		"built here":          {label + "\n", nil},
+		"pushed elsewhere":    {label + "\nregistry.example/factory-sandbox-agent@sha256:1", nil},
+		"similar name":        {label + "\nghcr.io/leehosanganson/factory-sandbox-agent-mine@sha256:1", nil},
+		"digest in the label": {label + "|" + published + " \n", nil},
+		"JSON in the label":   {label + `","digests":["` + published + `"],"x":"` + "\n", nil},
+		"before the label":    {"\n" + published, map[string]string{}},
+		"label with a flaw":   {"claude=2.1.358 pi=latest\n" + published, nil},
 	} {
 		cfg, dir := preflightSetup(t, "ok", hostInfo)
 		mustWrite(t, filepath.Join(dir, "image-origin"), test.origin+"\n", 0o600)

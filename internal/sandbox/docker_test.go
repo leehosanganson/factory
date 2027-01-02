@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/sandbox"
@@ -31,6 +33,17 @@ func TestMain(m *testing.M) {
 }
 
 const testImage = "registry.example:5000/factory/sandbox-helper@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// fakeImageOrigin fills in the format as Docker does. The file has the label and the digests, each on its own line.
+func fakeImageOrigin(path, format string) int {
+	label, digests, _ := strings.Cut(strings.TrimSuffix(readFile(path), "\n"), "\n")
+	functions := template.FuncMap{"join": strings.Join, "json": func(value any) (string, error) { data, err := json.Marshal(value); return string(data), err }}
+	image := map[string]any{"Config": map[string]any{"Labels": map[string]string{"factory.agents": label}}, "RepoDigests": strings.Fields(digests)}
+	if err := template.Must(template.New("").Funcs(functions).Parse(format)).Execute(os.Stdout, image); err != nil {
+		return 1
+	}
+	return 0
+}
 
 func fakeDocker(dir, mode string, args []string) int {
 	appendLine(filepath.Join(dir, "calls"), strings.Join(args, " "))
@@ -61,8 +74,7 @@ func fakeDocker(dir, mode string, args []string) int {
 			return 0
 		}
 		if strings.Contains(args[2], "factory.agents") {
-			fmt.Println(strings.TrimSpace(readFile(filepath.Join(dir, "image-origin"))))
-			return 0
+			return fakeImageOrigin(filepath.Join(dir, "image-origin"), strings.TrimPrefix(args[2], "--format="))
 		}
 		if _, err := os.Stat(filepath.Join(dir, "image-present")); err != nil {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such image")
