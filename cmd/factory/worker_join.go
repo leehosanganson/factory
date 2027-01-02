@@ -29,6 +29,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/server"
 	workerruntime "github.com/leehosanganson/factory/internal/worker/runtime"
+	"github.com/leehosanganson/factory/workers"
 )
 
 const (
@@ -37,10 +38,7 @@ const (
 	joinUsage         = "usage: factory worker join <address> [<code>] [--certificate <fingerprint>] [--no-sandbox]"
 )
 
-var (
-	fingerprintPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	agentPrograms      = map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "pi": "Pi"}
-)
+var fingerprintPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // joinRequest is what the person gave. Without a code, join asks for it.
 type joinRequest struct {
@@ -340,8 +338,8 @@ func (w workerService) serviceRuns() bool {
 	})
 }
 
-func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
-	// As the service does when the shell has not set them.
+// useAgentFolders names the folders of Pi and Claude Code as the service does, when the shell has not.
+func useAgentFolders() {
 	if home, err := os.UserHomeDir(); err == nil {
 		for name, folder := range map[string]string{"PI_CODING_AGENT_DIR": ".pi/agent", "CLAUDE_CONFIG_DIR": ".claude"} {
 			if os.Getenv(name) == "" {
@@ -349,6 +347,10 @@ func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
 			}
 		}
 	}
+}
+
+func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
+	useAgentFolders()
 	signedIn := workerruntime.SignedInAgents(cfg)
 	for _, name := range slices.Sorted(maps.Keys(cfg.HarnessProfiles)) {
 		needs := "needs a key. Save it in Factory under Users > Agents."
@@ -360,7 +362,7 @@ func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
 		case name == "claude" && cfg.HostSandbox == nil:
 			needs = "needs a login. Run claude on this computer, or save a key in Factory under Users > Agents."
 		}
-		fmt.Fprintf(w.out, "%s: %s\n", agentPrograms[name], needs)
+		fmt.Fprintf(w.out, "%s: %s\n", workers.AgentName(name), needs)
 	}
 }
 

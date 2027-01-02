@@ -8,6 +8,7 @@ A Worker asks the Controller for jobs, runs an agent and sends the result back. 
 | --- | --- |
 | `factory server` | Built-in workers on by default |
 | `factory worker remote` | [HTTP protocol](worker-protocol.md), no database credentials. Used by Compose. Requires PostgreSQL Controller with [Worker API enabled](worker-keys.md) |
+| `factory worker check` | None. Says [what this computer lacks](#check-a-computer) |
 | [`factory worker`](postgres-worker.md) | Legacy direct PostgreSQL connection; separate config and claims |
 
 The modes can run side by side: turning one on does not turn another off. Queued jobs go on after a restart. A job that was running stays for a person to decide: see [Interrupted work](../guides/interrupted-work.md). A lost Worker does not prove that its programs stopped.
@@ -19,6 +20,27 @@ factory worker remote --config /etc/factory/remote-worker.json
 ```
 
 The computer and its agents appear in **Settings → Compute**. See [JSON and storage](worker-config.md), [adapters](agent-adapters.md), [managed agents](managed-agents.md), [results](agent-results.md), [checks](project-checks.md), [publication](publishing.md) and [Nix](../guides/nix-worker.md).
+
+## Check a computer
+
+```sh
+factory worker check [--config <absolute-path>] [--json]
+```
+
+It takes no job and no lock, calls no server and leaves the configuration alone. So it also runs beside a working Worker. Without `--config` it reads the file that `factory worker join` wrote, or the mounted one in an image. In a container of the Worker, run `/factory worker check`. For the service of `factory worker join` or `install` it takes the PATH and the agent folders from the unit file of that service, and ignores keys of your terminal. It does not see [keys in a drop-in file](../guides/agent-keys.md), and then warns that there is no login. For any other Worker it takes those of your terminal, as `factory worker remote` does: without `PI_CODING_AGENT_DIR`, that one looks for `auth.json` of Pi in the current folder.
+
+| Part | Problem: ends with an error | Warning |
+| --- | --- | --- |
+| Setup | The configuration, or a key, certificate or provider token that it names, is missing or not usable | |
+| Programs | One from the [description](../../workers/README.md) is missing | |
+| Sandbox | The configured one is not ready | The Worker has none: personal skills and settings then load. Or Docker has few networks left |
+| Agents | A configured one is missing, or gives no answer within 10 seconds | Its version cannot be read, or is older than the oldest that Factory was tried with. It still gets work, but a later release may not use it |
+| Sign-in | No agent is left that can take work | No login on this computer. The check cannot see keys in Factory or in the model gateway |
+| Capabilities | | One that the configuration promises is missing |
+
+It starts each agent only with `--version`, in an empty home folder and without your keys. With the host sandbox, it starts them in it, or not at all when the sandbox is not ready. Without one, this is **no isolation**: a program can still reach all that your account can. The check never shows what a program or a file said, only the version number. With the Docker sandbox the agents are in another image, so their versions are not checked, and the check does not try to make a network.
+
+## Which jobs a Worker gets
 
 | Isolation | Jobs it gets |
 | --- | --- |

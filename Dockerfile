@@ -22,6 +22,7 @@ COPY go.mod go.sum ./
 COPY compose.go docker-compose.yaml docker-compose.sandbox.yaml docker-compose.public.yaml ./
 COPY cmd ./cmd
 COPY internal ./internal
+COPY workers ./workers
 COPY --from=frontend-build /out/ ./internal/web/assets/
 # The dashboard tag stops the build when the dashboard is missing. The caches keep compiled packages between builds.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \

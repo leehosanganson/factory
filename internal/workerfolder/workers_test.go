@@ -16,68 +16,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/workers"
 )
 
 const root = "../.."
 
-// description is one workers/<folder>/worker.json.
-type description struct {
-	Name       string   `json:"name"`
-	For        string   `json:"for"`
-	System     system   `json:"system"`
-	Processors []string `json:"processors"`
-	Sandbox    sandbox  `json:"sandbox"`
-	// Packages is "own" when agents and tools come from the computer and not from Factory.
-	Packages string `json:"packages,omitempty"`
-	// Agents maps the name of each agent to its version. It is empty with your own packages.
-	Agents map[string]string `json:"agents,omitempty"`
-	// Tools are the programs that Factory puts there itself with your own packages.
-	Tools []string `json:"tools,omitempty"`
-	// User is the account of the service that Factory makes with your own packages.
-	User   string  `json:"user,omitempty"`
-	Images []image `json:"images,omitempty"`
-}
+// Short names for the types of the descriptions, which the program itself reads too.
+type (
+	description = workers.Description
+	system      = workers.System
+	image       = workers.Image
+)
 
-type system struct {
-	Name    string `json:"name"`
-	Version string `json:"version,omitempty"`
-	Where   string `json:"where"`
-}
-
-type sandbox struct {
-	EachJob string `json:"each_job"` // yes, no or optional
-	Words   string `json:"words"`
-}
-
-type image struct {
-	Name       string            `json:"name"`
-	Target     string            `json:"target"`
-	Base       string            `json:"base"`
-	User       string            `json:"user"`
-	RunsAgents bool              `json:"runs_agents"`
-	Tools      map[string]string `json:"tools"`
-}
-
-// agents says where each agent of the images comes from.
-var agents = map[string]struct{ npm, command string }{
-	"Claude Code": {"@anthropic-ai/claude-code", "claude"},
-	"Codex":       {"@openai/codex", "codex"},
-	"Gemini CLI":  {"@google/gemini-cli", "gemini"},
-	"OpenCode":    {"opencode-ai", "opencode"},
-	"Pi":          {"@earendil-works/pi-coding-agent", "pi"},
-}
-
-// toolCommands names the command of a package when the two differ.
-var toolCommands = map[string]string{"docker-cli": "docker", "ripgrep": "rg"}
-
-func command(tool string) string {
-	if name := toolCommands[tool]; name != "" {
-		return name
-	}
-	return tool
-}
-
-var folders = []string{"standard", "kubernetes", "linux", "mac"}
+var folders = workers.Folders
 
 func TestTableMatchesDescriptions(t *testing.T) {
 	path := filepath.Join(root, "workers", "README.md")
@@ -150,6 +102,57 @@ func TestVersionsAreNoMoreExactThanTheyStay(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The program compares an agent of your own with these numbers, and a run with these roles.
+func TestEveryDescriptionSaysWhatItAccepts(t *testing.T) {
+	list := load(t)
+	pinned := list[slices.Index(folders, "standard")].Agents
+	for i, worker := range list {
+		for _, problem := range acceptProblems(worker, pinned) {
+			t.Errorf("workers/%s/worker.json: %s", folders[i], problem)
+		}
+	}
+	if linux, mac := list[slices.Index(folders, "linux")].Accepts, list[slices.Index(folders, "mac")].Accepts; !maps.Equal(linux, mac) {
+		t.Errorf("Linux accepts %v and Mac %v, and the same Worker program runs on both", linux, mac)
+	}
+}
+
+// acceptProblems names what is wrong with the version, the roles and the accepted agents of a description.
+func acceptProblems(worker description, pinned map[string]string) []string {
+	var problems []string
+	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(worker.Version) {
+		problems = append(problems, fmt.Sprintf("version is %q, and must be three numbers", worker.Version))
+	}
+	// A Worker with the Docker sandbox gets no check step: see Factory-Ticket-Steps in internal/worker/runtime.
+	roles := []string{"build", "check"}
+	if worker.Sandbox.EachJob == "yes" {
+		roles = roles[:1]
+	}
+	if !slices.Equal(worker.Roles, roles) {
+		problems = append(problems, fmt.Sprintf("roles are %v, and the Worker can take %v", worker.Roles, roles))
+	}
+	if worker.Skills == nil {
+		problems = append(problems, "skills is missing")
+	}
+	if worker.Packages != "own" {
+		if worker.Accepts != nil {
+			problems = append(problems, "accepts is for your own packages; an image has the exact versions in agents")
+		}
+		return problems
+	}
+	if len(worker.Accepts) != len(workers.Agents) {
+		problems = append(problems, fmt.Sprintf("accepts has %d agents, and Factory knows %d", len(worker.Accepts), len(workers.Agents)))
+	}
+	for _, agent := range workers.Agents {
+		lowest := worker.Accepts[agent.Name]
+		if found := versionNumber.FindStringSubmatch(lowest); found == nil || found[1] != lowest {
+			problems = append(problems, fmt.Sprintf("accepts %s %q, which is no version", agent.Name, lowest))
+		} else if workers.Older(pinned[agent.Name], lowest) {
+			problems = append(problems, fmt.Sprintf("accepts %s from %s, and the images have only %s", agent.Name, lowest, pinned[agent.Name]))
+		}
+	}
+	return problems
 }
 
 func TestWorkersWithoutImagesMatchTheNixFiles(t *testing.T) {
@@ -251,7 +254,7 @@ func TestImagesMatchTheirDescriptions(t *testing.T) {
 	if len(named) == 0 {
 		t.Skip("set FACTORY_TEST_WORKER_IMAGES, or run make workers-image-check")
 	}
-	workers := load(t)
+	list := load(t)
 	for _, pair := range named {
 		name, reference, ok := strings.Cut(pair, "=")
 		if !ok {
@@ -259,7 +262,7 @@ func TestImagesMatchTheirDescriptions(t *testing.T) {
 		}
 		real := inspect(t, reference)
 		described := false
-		for i, worker := range workers {
+		for i, worker := range list {
 			for _, image := range worker.Images {
 				if image.Name != name {
 					continue
@@ -306,11 +309,11 @@ func compareFiles(worker description, from sources) []string {
 	if err := json.Unmarshal([]byte(from.agentPackages), &manifest); err != nil {
 		return []string{"agent-tools/package.json: " + err.Error()}
 	}
-	for _, name := range slices.Sorted(maps.Keys(agents)) {
-		differ("the version of "+name, worker.Agents[name], manifest.Dependencies[agents[name].npm], "agent-tools/package.json")
+	for _, agent := range workers.Agents {
+		differ("the version of "+agent.Name, worker.Agents[agent.Name], manifest.Dependencies[agent.Package], "agent-tools/package.json")
 	}
-	if len(worker.Agents) != len(manifest.Dependencies) || len(agents) != len(manifest.Dependencies) {
-		problems = append(problems, fmt.Sprintf("it lists %d agents, agent-tools/package.json has %d and this test knows %d", len(worker.Agents), len(manifest.Dependencies), len(agents)))
+	if len(worker.Agents) != len(manifest.Dependencies) || len(workers.Agents) != len(manifest.Dependencies) {
+		problems = append(problems, fmt.Sprintf("it lists %d agents, agent-tools/package.json has %d and this test knows %d", len(worker.Agents), len(manifest.Dependencies), len(workers.Agents)))
 	}
 	var processors []string
 	for _, match := range regexp.MustCompile(`(?m)^ +- arch: (\S+)$`).FindAllStringSubmatch(from.imagesWorkflow, -1) {
@@ -395,11 +398,13 @@ func compareImage(worker description, image image, real facts) []string {
 			problems = append(problems, fmt.Sprintf("%s is %s in worker.json and %s in the image", name, said, got))
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(worker.Agents)) {
-		version(name, agents[name].command, worker.Agents[name])
+	for _, agent := range workers.Agents {
+		if said := worker.Agents[agent.Name]; said != "" {
+			version(agent.Name, agent.Command, said)
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(image.Tools)) {
-		version(name, command(name), image.Tools[name])
+		version(name, workers.ToolCommand(name), image.Tools[name])
 	}
 	return problems
 }
@@ -429,8 +434,8 @@ func inspect(t *testing.T, reference string) facts {
 	real.processor, real.user, _ = strings.Cut(strings.TrimSpace(run("image", "inspect", "--format", "{{.Architecture}} {{.Config.User}}", reference)), " ")
 
 	commands := []string{"node", "bash", "git", "docker", "rg", "fd", "tini"}
-	for _, agent := range agents {
-		commands = append(commands, agent.command)
+	for _, agent := range workers.Agents {
+		commands = append(commands, agent.Command)
 	}
 	// /work is the only folder that a job can write to, and the sandbox image keeps its home and /tmp there.
 	script := `mkdir -p /work/home /work/tmp; . /etc/os-release; echo "system=$NAME"; echo "release=$VERSION_ID"
@@ -458,14 +463,17 @@ output=$("$name" --version 2>/dev/null); status=$?
 echo "$name=$status:$(echo "$output" | tr '\n' ' ')"
 done`
 
+// versionNumber is the first version in what a tool of an image printed. A number in the middle of a word is none.
+var versionNumber = regexp.MustCompile(`(?:^|[\s(/@])v?(\d{1,6}(?:\.\d{1,6}){1,3})(?:$|[^\w.])`)
+
 // parseVersion reads a version only from a program that ended well.
 func parseVersion(value string) string {
 	status, output, _ := strings.Cut(value, ":")
 	if status != "0" {
 		return "broken (--version ended with status " + status + ")"
 	}
-	if version := regexp.MustCompile(`\d+(\.\d+)+`).FindString(output); version != "" {
-		return version
+	if found := versionNumber.FindStringSubmatch(output); found != nil {
+		return found[1]
 	}
 	return fmt.Sprintf("without a version (--version printed %q)", strings.TrimSpace(output))
 }
@@ -484,10 +492,10 @@ func withTable(page, table string) (string, error) {
 	return before + tableStart + "\n" + table + "\n" + tableEnd + after, nil
 }
 
-func table(workers []description) string {
+func table(list []description) string {
 	var out strings.Builder
 	out.WriteString("| Worker | Who it is for | System | Processor types | A sandbox for each job? | Agents | Tools |\n| --- | --- | --- | --- | --- | --- | --- |\n")
-	for i, worker := range workers {
+	for i, worker := range list {
 		system := strings.TrimSpace(worker.System.Name+" "+worker.System.Version) + ", " + worker.System.Where
 		answer := map[string]string{"yes": "**Yes.**", "no": "**No.**", "optional": "**Only if you turn it on.**"}[worker.Sandbox.EachJob]
 		programs, tools := "Your own", "Your own. The Nix setup adds "+strings.Join(worker.Tools, " and ")
@@ -569,15 +577,14 @@ func pageProblems(worker description, page string) []string {
 
 func load(t *testing.T) []description {
 	t.Helper()
-	workers := make([]description, len(folders))
+	list := make([]description, len(folders))
 	for i, folder := range folders {
-		decoder := json.NewDecoder(strings.NewReader(read(t, "workers", folder, "worker.json")))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&workers[i]); err != nil {
-			t.Fatalf("workers/%s/worker.json: %v", folder, err)
+		var err error
+		if list[i], err = workers.Load(folder); err != nil {
+			t.Fatal(err)
 		}
 	}
-	return workers
+	return list
 }
 
 func read(t *testing.T, path ...string) string {

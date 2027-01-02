@@ -38,6 +38,30 @@ func TestAFalseDescriptionIsNamed(t *testing.T) {
 	}
 }
 
+func TestAFalseAcceptedVersionIsNamed(t *testing.T) {
+	pinned := load(t)[0].Agents
+	for name, test := range map[string]struct {
+		folder int
+		change func(*description)
+		want   string
+	}{
+		"version":       {0, func(d *description) { d.Version = "1" }, `version is "1", and must be three numbers`},
+		"roles":         {0, func(d *description) { d.Roles = []string{"build", "check"} }, `roles are [build check], and the Worker can take [build]`},
+		"skills":        {1, func(d *description) { d.Skills = nil }, `skills is missing`},
+		"image":         {1, func(d *description) { d.Accepts = map[string]string{"Pi": "1.0.0"} }, `accepts is for your own packages`},
+		"missing agent": {2, func(d *description) { delete(d.Accepts, "Pi") }, `accepts Pi "", which is no version`},
+		"too new":       {3, func(d *description) { d.Accepts["Pi"] = "99.0.0" }, `accepts Pi from 99.0.0, and the images have only `},
+	} {
+		t.Run(name, func(t *testing.T) {
+			worker := load(t)[test.folder]
+			test.change(&worker)
+			if got := strings.Join(acceptProblems(worker, pinned), "\n"); !strings.Contains(got, test.want) {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 // Without the Alpine version in its name, a base image changes when Alpine does, in the middle of other work.
 func TestABaseWithoutAnAlpineVersionIsNamed(t *testing.T) {
 	from := readSources(t)

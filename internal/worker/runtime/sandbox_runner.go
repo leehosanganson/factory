@@ -211,22 +211,7 @@ func (h *sandboxHealth) ready() bool {
 // Worker takes any job, and fails closed if either is not ready.
 func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) (*sandboxExecutor, *sandbox.Docker, error) {
 	s := config.Sandbox
-	secret, err := restserver.LoadGatewayAdminSecret(s.Gateway.AdminSecretFile)
-	if err != nil {
-		return nil, nil, err
-	}
-	admin, err := gateway.NewAdminClient(s.Gateway.AdminURL, secret)
-	if err != nil {
-		return nil, nil, err
-	}
-	dockerConfig, err := config.DockerConfig()
-	if err != nil {
-		return nil, nil, err
-	}
-	report, err := sandbox.Preflight(ctx, dockerConfig, sandbox.PreflightOptions{Runtime: s.Runtime, RequireGVisor: s.RequireGVisor, CheckGateway: func(ctx context.Context) error {
-		_, err := admin.Health(ctx)
-		return err
-	}})
+	dockerConfig, report, admin, err := preflightRemoteSandbox(ctx, config, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -256,6 +241,34 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 		executor.logins[adapter] = slices.Clone(login.Env)
 	}
 	return executor, docker, nil
+}
+
+// preflightRemoteSandbox checks the Docker host, the image and the model gateway. With lookOnly it changes nothing.
+func preflightRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfig, lookOnly bool) (sandbox.DockerConfig, sandbox.PreflightReport, *gateway.AdminClient, error) {
+	s := config.Sandbox
+	fail := func(err error) (sandbox.DockerConfig, sandbox.PreflightReport, *gateway.AdminClient, error) {
+		return sandbox.DockerConfig{}, sandbox.PreflightReport{}, nil, err
+	}
+	secret, err := restserver.LoadGatewayAdminSecret(s.Gateway.AdminSecretFile)
+	if err != nil {
+		return fail(err)
+	}
+	admin, err := gateway.NewAdminClient(s.Gateway.AdminURL, secret)
+	if err != nil {
+		return fail(err)
+	}
+	dockerConfig, err := config.DockerConfig()
+	if err != nil {
+		return fail(err)
+	}
+	report, err := sandbox.Preflight(ctx, dockerConfig, sandbox.PreflightOptions{Runtime: s.Runtime, RequireGVisor: s.RequireGVisor, LookOnly: lookOnly, CheckGateway: func(ctx context.Context) error {
+		_, err := admin.Health(ctx)
+		return err
+	}})
+	if err != nil {
+		return fail(err)
+	}
+	return dockerConfig, report, admin, nil
 }
 
 // run sends files into a new sandbox on the attempt's own network, with a

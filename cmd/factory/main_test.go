@@ -43,6 +43,9 @@ func TestImageRoleCommandAndConfigRestrictions(t *testing.T) {
 		{name: "worker rejects alternate config", role: "worker", args: []string{"worker", "--config", "/tmp/worker.json"}, want: "worker image requires config /etc/factory/worker.json"},
 		{name: "remote worker prepares the image-only Compose stack", role: "remote-worker", args: []string{"compose", "prepare"}},
 		{name: "remote worker starts in the image-only Compose stack", role: "remote-worker", args: []string{"compose", "worker"}},
+		{name: "remote worker checks itself", role: "remote-worker", args: []string{"worker", "check"}},
+		{name: "remote worker checks itself as JSON", role: "remote-worker", args: []string{"worker", "check", "--config", "/etc/factory/remote-worker.json", "--json"}},
+		{name: "remote worker rejects a check of another config", role: "remote-worker", args: []string{"worker", "check", "--config", "/tmp/worker.json"}, want: "remote worker image only supports the configured HTTP Worker"},
 		{name: "remote worker rejects compose init", role: "remote-worker", args: []string{"compose", "init"}, want: "remote worker image only supports the configured HTTP Worker"},
 	}
 	for _, tc := range tests {
