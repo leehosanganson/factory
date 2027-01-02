@@ -453,7 +453,11 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 				policies[alias] = config.Provider.RemotePublicationPolicy(alias)
 			}
 		}
-		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies}
+		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies, HashCode: secret.Hash, ClientAddress: localFront.ClientAddress}
+		if file := config.RemoteWorkerAPI.CertificateFile; file != "" {
+			// Read each time, because a certificate is renewed while the server runs.
+			remoteWorkerAPI.Certificate = func() (string, error) { return restserver.CertificateFingerprint(file) }
+		}
 	}
 	objects, err := config.OpenFileStore()
 	if err != nil {

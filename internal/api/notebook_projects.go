@@ -67,6 +67,7 @@ var (
 // Worker runs against the projects folder and answers with a result.
 type notebookOp struct {
 	worker    string // Only this Worker may take and answer a partition of a search.
+	taker     string // The Worker that got the call. Only it can answer.
 	id        string
 	kind      string
 	notebook  string
@@ -223,7 +224,7 @@ func (n *notebookRegistry) sync(req notebookSyncRequest, mayTake func(worker, no
 	n.reportedAt = now
 	for _, result := range req.Results {
 		for i, op := range n.ops {
-			if op.id != result.ID || !op.claimed || op.worker != "" && op.worker != req.WorkerID {
+			if op.id != result.ID || !op.claimed || op.taker != req.WorkerID {
 				continue
 			}
 			op.result = notebookOpResult{ok: result.OK, code: result.Code, message: clipMessage(result.Message), data: result.Data}
@@ -277,15 +278,15 @@ func (n *notebookRegistry) sync(req notebookSyncRequest, mayTake func(worker, no
 			break
 		}
 		delivered += len(op.args)
-		op.claimed = true
+		op.claimed, op.taker = true, req.WorkerID
 		response.Ops = append(response.Ops, notebookOpDeliver{ID: op.id, Kind: op.kind, Notebook: op.notebook, Args: op.args, QueuedMS: now.Sub(op.createdAt).Milliseconds()})
 	}
 	if search != nil && delivered+len(search.args) <= notebookDeliverBytes {
-		search.claimed = true
+		search.claimed, search.taker = true, req.WorkerID
 		response.Ops = append(response.Ops, notebookOpDeliver{ID: search.id, Kind: search.kind, Args: search.args, QueuedMS: now.Sub(search.createdAt).Milliseconds()})
 	}
 	for _, op := range pictures {
-		op.claimed = true
+		op.claimed, op.taker = true, req.WorkerID
 		response.Ops = append(response.Ops, notebookOpDeliver{ID: op.id, Kind: op.kind, Notebook: op.notebook, Args: op.args, QueuedMS: now.Sub(op.createdAt).Milliseconds()})
 	}
 	return response

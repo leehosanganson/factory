@@ -158,6 +158,13 @@ func TestRemoteWorkerSecretUsesPrivateFileAndRedactedFormatting(t *testing.T) {
 	if fmt.Sprint(secret) != "[REDACTED]" || strings.Contains(fmt.Sprintf("%#v", secret), secretValue) {
 		t.Fatal("remote Worker secret formatting disclosed value")
 	}
+	other, err := LoadRemoteWorkerSecret(writeSecret(t, strings.Repeat("x", 32), 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hash := secret.Hash("K7QM"); len(hash) != 64 || hash != secret.Hash("K7QM") || hash == secret.Hash("K7QN") || hash == other.Hash("K7QM") {
+		t.Errorf("the hash %q does not depend on both the text and the secret", hash)
+	}
 	if _, err := LoadRemoteWorkerSecret(writeSecret(t, secretValue, 0o640)); err == nil {
 		t.Fatal("group-readable remote Worker secret accepted")
 	}

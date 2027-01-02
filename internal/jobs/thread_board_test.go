@@ -55,6 +55,8 @@ func rewindTicketSteps(postgres bool) []string {
 	}
 	if postgres {
 		stmts = append([]string{
+			`DROP TABLE factory_worker_codes, factory_worker_keys, factory_shared_workers, factory_worker_join_tries`,
+			`DELETE FROM ` + ledger + ` WHERE name LIKE '%worker_keys.sql'`,
 			`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck`,
 			`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_corrections.sql'`,
 		}, stmts...)
