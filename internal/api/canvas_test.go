@@ -465,13 +465,13 @@ func TestCanvasEventsMergeAndWaitForTheAccess(t *testing.T) {
 	for _, stream := range both {
 		stream.wantCanvas("project", plan)
 	}
+	w.store.failGroupReads.Store(true)
 	move(7)
-	w.store.failGroups.Store(true)
 	for _, stream := range both {
 		stream.silent(600 * time.Millisecond)
 	}
 	w.limit("alice")
-	w.store.failGroups.Store(false)
+	w.store.failGroupReads.Store(false)
 	alice.wantCanvas("project", plan)
 	bob.silent(600 * time.Millisecond)
 }
