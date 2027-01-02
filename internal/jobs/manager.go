@@ -772,6 +772,9 @@ type Snapshot struct {
 	statusChangedAt time.Time
 }
 
+// TaskRun reports whether Factory started the run for a task of its ticket. Factory wrote its Request.Task, not a person.
+func (s Snapshot) TaskRun() bool { return s.taskRun }
+
 func (s Snapshot) MarshalJSON() ([]byte, error) {
 	type publicSnapshot Snapshot
 	if s.Verification != nil {

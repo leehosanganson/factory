@@ -49,6 +49,37 @@ export function after(ids: string[], tasks: Pick<Task, 'id' | 'text'>[]) {
   return ids.length === 2 ? 'After both' : `After ${ids.length} tasks`;
 }
 
+type Waits = { id: string; waits_for: string[] };
+// moveTask puts a task in another place. A task that waited for exactly the tasks above it, as it does when nobody
+// chooses, waits for the ones above it now, unless a chosen wait would make a circle of it. Any other choice stays, and so
+// do the waits of tasks that `keeps` names. Keep this the same as followPlace in internal/jobs/ticket_tasks.go.
+export function moveTask<T extends Waits>(tasks: T[], from: number, to: number, keeps: (t: T) => boolean = () => false): T[] {
+  const ids = (rows: T[]) => rows.map(t => t.id);
+  const placed = new Set(tasks.filter((t, i) => !keeps(t) && t.waits_for.length === i && ids(tasks.slice(0, i)).every(id => t.waits_for.includes(id))).map(t => t.id));
+  const rows = [...tasks];
+  rows.splice(to, 0, ...rows.splice(from, 1));
+  const waits = new Map(rows.map((t, i) => [t.id, placed.has(t.id) ? ids(rows.slice(0, i)).filter(id => t.waits_for.includes(id)) : t.waits_for]));
+  const reaches = (id: string, target: string, seen = new Set<string>()): boolean => id === target
+    || !seen.has(id) && !!seen.add(id) && (waits.get(id) ?? []).some(next => reaches(next, target, seen));
+  rows.forEach((t, i) => {
+    if (!placed.has(t.id)) return;
+    const own = [...waits.get(t.id)!];
+    for (const id of ids(rows.slice(0, i))) if (!own.includes(id) && !reaches(id, t.id)) own.push(id);
+    waits.set(t.id, ids(rows).filter(id => own.includes(id)));
+  });
+  return rows.map(t => placed.has(t.id) ? { ...t, waits_for: waits.get(t.id)! } : t);
+}
+
+// openWaits are the open tasks that hold this one. A skipped task passes on what it waited for, as on the server.
+export function openWaits(tasks: Pick<Task, 'id' | 'waits_for' | 'state'>[], task: Pick<Task, 'waits_for'>): string[] {
+  const held = new Set<string>();
+  const walk = (ids: string[]) => {
+    for (const t of tasks) if (ids.includes(t.id) && t.state !== 'done' && !held.has(t.id)) { held.add(t.id); if (t.state === 'skipped') walk(t.waits_for); }
+  };
+  walk(task.waits_for);
+  return tasks.filter(t => held.has(t.id) && t.state !== 'skipped').map(t => t.id);
+}
+
 export function taskGroups(tasks: Task[]) {
   const groups: { heading: string; tasks: Task[] }[] = [];
   function add(heading: string, rows: Task[]) {

@@ -239,7 +239,7 @@ export function EarlierAttempts(review: OwnerProps) {
     </details>
   );
 }
-// Instructions keeps what each run was sent. The discussion shows the same words, so they wait under Details.
+// Instructions keeps what each run was sent. The discussion shows what people wrote, so the rest waits under Details.
 export function Instructions({ jobs }: { jobs: Job[] }) {
   const folderLabel = useFolderLabel();
   if (!jobs.some((job) => job.specification)) return null;

@@ -113,6 +113,7 @@ test('a task plan without agents can be changed, moved and removed without sendi
   await form.getByLabel('Who', { exact: true }).click();
   await expect(page.locator('.task-menu')).not.toContainText('Any agent');
   await page.locator('.task-menu').getByRole('button', { name: 'You', exact: true }).click();
+  await expect(form.getByLabel('Who', { exact: true }).locator('[data-face]')).toHaveText('AR');
   await fields.first().press('Enter');
   await fields.last().fill('Second');
   await fields.last().press('Enter');
@@ -127,7 +128,7 @@ test('a task plan without agents can be changed, moved and removed without sendi
   expect(state.created).toEqual([]);
   await form.getByText('Add to Todo').click();
   await expect(form).toBeHidden();
-  expect(state.created).toEqual([{ repository: 'fixture', task: 'Plan', start: false, tasks: [{ text: 'Last', waits_for: [2] }, { text: 'First', person: 'alice', waits_for: [] }] }]);
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Plan', start: false, tasks: [{ text: 'Last', waits_for: [] }, { text: 'First', person: 'alice', waits_for: [1] }] }]);
 });
 
 test('a task plan holds 30 tasks and rejects overlong text on a phone', async ({ page }, info) => {

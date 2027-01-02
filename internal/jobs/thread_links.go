@@ -239,6 +239,7 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
  UNION ALL SELECT a.thread_id,'reply',2,0,a.job_id FROM factory_agent_replies a JOIN tickets s ON s.id=a.thread_id JOIN factory_jobs j ON j.id=a.job_id ` + proof + `
  WHERE j.status='succeeded' AND ` + links(reply) + `
  UNION ALL SELECT t.id,'request',3,m.position,j.id` + runs + `WHERE (` + holds + ` OR NOT ` + first + `)
+ AND j.id NOT IN (SELECT job_id FROM factory_ticket_task_runs)
  AND j.id NOT IN (SELECT c.job_id FROM factory_thread_entries c JOIN tickets s ON s.id=c.thread_id WHERE c.job_id IS NOT NULL) AND ` + links(task) + `
  UNION ALL SELECT t.id,'reply',4,m.position,j.id` + runs + proof + `WHERE (j.status='succeeded' OR j.status='failed' AND ` + holds + ` AND ` + reader + ` IN (t.submitter,j.submitter))
  AND ` + links(reply) + `
