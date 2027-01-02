@@ -1,6 +1,6 @@
 # Storage design: nothing important lives only on a Worker
 
-Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, and PostgreSQL-only notes/proposals exist; removing remaining Worker folder-notebook code, cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
+Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, and PostgreSQL-only notes/proposals exist; cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
 
 Companion to [target architecture](architecture.md). Shipped file-store settings are in [server configuration](../reference/server-storage.md#files).
 
@@ -8,7 +8,7 @@ Companion to [target architecture](architecture.md). Shipped file-store settings
 
 Target: a Worker may vanish at any moment, and only its running attempt is lost. Workers hold local copies only as caches.
 
-**Not true yet.** Until older notebooks are in the database (step 2), a trial server must not hold notes that matter, unless its Worker is always on and its notebook folder is copied.
+**Not true yet** for code projects kept only in a Worker's projects folder. Notes live in the database; a Worker shows an old folder notebook as unsupported and never runs it.
 
 | Home | Holds | Rationale |
 | --- | --- | --- |
@@ -33,10 +33,10 @@ Agreed, not built: new code projects need a code host; notes, files and tickets 
 ## Remaining order of work
 
 1. **Restart-resilient runs:** buffered late results and safe auto-close of expired runs without replay.
-2. **DB notebooks:** done with PostgreSQL: new notebooks start there, and folder notebooks move by themselves.
+2. **DB notebooks:** done with PostgreSQL. Old folder notebooks do not move by themselves; see [Old folder notebooks](../guides/move-notebook.md).
 3. **Cross-project note links:** one shared row, never a copy; UI shows newly exposed users before confirmation; unlinking revokes access immediately.
 4. **Cross-Worker ticket continuation** from saved file-store work copies.
-5. **Remove folder notebooks from the code:** server serving and automatic migration removed (#981 step 3); Worker notebook sync/folder-run cleanup remains (step 4). Notebooks require PostgreSQL; a SQLite server keeps tickets and code projects.
+5. **Remove folder notebooks from the code:** done (#981). The server and Workers no longer sync, run or change folder notebooks; a Worker reads only their marker file, to refuse them. Notebooks require PostgreSQL; a SQLite server keeps tickets and code projects.
 
 ## Rejected options
 

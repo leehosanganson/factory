@@ -30,22 +30,10 @@ var (
 )
 
 // NoteStore keeps the notes of notebooks whose home is the database. Refusals a person can meet are the errors of
-// projectsfolder, so they read the same as for a notebook on a Worker. Each call changes
-// a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Each note or file operation except ExpiredNoteFiles
-// answers ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
+// projectsfolder. Each call changes a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Each
+// note or file operation except ExpiredNoteFiles answers ErrNotebookNotInDatabase for a notebook whose home is not the
+// database, also while it is copied here.
 type NoteStore interface {
-	// LockNotebookMoves returns false while another server moves a notebook or cleans up. Otherwise call the function it
-	// returns when that work is done.
-	LockNotebookMoves(context.Context) (func(), bool, error)
-	BeginNotebookImport(context.Context, string, string, projectsfolder.MoveList) error
-	ReserveImportFile(context.Context, string, string, projectsfolder.MoveItem) error
-	ImportNotebookBatch(context.Context, string, projectsfolder.MoveList, int, map[int]string) error
-	FreezeNotebookImport(context.Context, string) error
-	SwitchNotebookImport(context.Context, string, projectsfolder.MoveList, map[int]string) error
-	UnfinishedNotebookImports(context.Context) ([]string, error)
-	AbortNotebookImport(context.Context, string) ([]string, error)
-	FinishImportCleanup(context.Context, string) error
-	ImportOrigin(context.Context, string) (string, error)
 	WaitingNotes(ctx context.Context, notebook string) ([]string, error)
 	// CreateNotebook makes a notebook with its first pages, or nothing at all. It refuses a name the database has with
 	// ErrNotebookExists; it does not know the folders of a Worker.

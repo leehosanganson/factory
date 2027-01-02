@@ -211,7 +211,7 @@ func TestAHandInFolderThatTheAgentReplaced(t *testing.T) {
 // An agent is told of the folder only when the Controller allows it, starts with an empty one, and only a run that ended
 // well hands in.
 func TestARunHandsInWhatItsAgentLeft(t *testing.T) {
-	root, notebook, site := notebookTestFolder(t)
+	root, _, site := notebookTestFolder(t)
 	results := resolvedTempDir(t)
 	run := func(position int, alias string, allowed bool, end error, work func(harness.Task)) remoteWorkerFinish {
 		claim := notesClaim(alias, position)
@@ -246,12 +246,6 @@ func TestARunHandsInWhatItsAgentLeft(t *testing.T) {
 	if got := run(4, site, false, nil, func(harness.Task) {}); got.Status != restjobs.StatusSucceeded || got.HandIn != nil {
 		t.Errorf("without permission: %+v", got)
 	}
-	// In a notebook an ordinary note stays a change that a person approves.
-	run(5, notebook, true, nil, func(task harness.Task) {
-		if !strings.Contains(task.Prompt, "do that in your current folder, as always") {
-			t.Errorf("the prompt of a notebook run: %q", task.Prompt)
-		}
-	})
 }
 
 type silentRunner struct{ runnerFunc }

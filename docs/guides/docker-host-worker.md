@@ -61,7 +61,7 @@ Add other Compose files, folders you moved, and the files that `_FILE` settings 
 
 ## Switch back
 
-Only one Worker may serve your projects and notebooks.
+Only one Worker may serve your projects.
 
 1. Finish open tickets.
 2. Run `factory worker uninstall`.

@@ -33,13 +33,6 @@ type remoteWorkerNotebookFollowup struct {
 	Previous string `json:"previous"`
 }
 
-// remoteWorkerNotebookCombine is the claim's combine instruction for a notebook job: the job whose
-// changes to combine, and the request text of the original result.
-type remoteWorkerNotebookCombine struct {
-	Result  string `json:"result"`
-	Request string `json:"request"`
-}
-
 // folderReport is one first-level folder as the Worker sees it. It matches the
 // Controller's FolderProject shape.
 type folderReport struct {
@@ -67,9 +60,6 @@ type folderSyncRequest struct {
 	Truncated    bool              `json:"truncated"`
 	Results      []folderResult    `json:"results"`
 	Published    []folderPublished `json:"published,omitempty"`
-	// NotebookSources tells the Controller this Worker copies a hand-off's sources for the agent.
-	NotebookSources bool `json:"notebook_sources,omitempty"`
-	WebResearch     bool `json:"web_research,omitempty"`
 }
 
 // folderPublished names a job whose result was stored in a project.
@@ -258,8 +248,6 @@ func runFolderSync(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncRequest) (folderSyncResponse, error) {
 	var response folderSyncResponse
 	request.BranchChecks = true
-	request.NotebookSources = !c.notebookSourcesRejected.Load()
-	request.WebResearch = c.offersWebResearch()
 	omitTimes := func() {
 		request.Projects = slices.Clone(request.Projects)
 		for i := range request.Projects {
@@ -287,24 +275,6 @@ func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncR
 		}
 		response = folderSyncResponse{}
 		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
-	}
-	if err != nil && request.WebResearch && status == http.StatusBadRequest {
-		request.WebResearch = false
-		response = folderSyncResponse{}
-		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
-		if err == nil {
-			c.webResearchRejected.Store(true)
-		}
-	}
-	if err != nil && request.NotebookSources && status == http.StatusBadRequest {
-		// A Controller from before notebook sources decodes the sync strictly and rejects the field.
-		// Retry once without it, and leave it out from now on.
-		request.NotebookSources = false
-		response = folderSyncResponse{}
-		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
-		if err == nil {
-			c.notebookSourcesRejected.Store(true)
-		}
 	}
 	if err != nil {
 		return folderSyncResponse{}, err

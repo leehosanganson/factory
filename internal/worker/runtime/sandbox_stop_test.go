@@ -447,47 +447,6 @@ func TestStoppedHostRunStillKeepsItsWork(t *testing.T) {
 	}
 }
 
-// A notebook's next run starts in a new workspace, so a stop ends the sandbox
-// at once and keeps nothing. The stop form says so, so the ticket need not.
-func TestStoppedSandboxedNotebookRunKeepsNothing(t *testing.T) {
-	root, notebook, _ := notebookTestFolder(t)
-	controller := &folderTestController{}
-	server := httptest.NewServer(controller)
-	defer server.Close()
-	executor, backend, _ := newTestSandboxExecutor(t, nil)
-	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "folder-worker", bootID: "folder-boot", folderProjects: true, sandbox: executor}
-	ctx, stop := context.WithCancelCause(context.Background())
-	defer stop(nil)
-	backend.Harness = func(runCtx context.Context, _ sandbox.Job, _, resultDir string) error {
-		stop(errStopRequested)
-		<-runCtx.Done()
-		return stopped(map[string]string{"pages/welcome.md": "# Half done\n"}, nil).write(t, resultDir)
-	}
-	claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: notebook}, Job: remoteWorkerJob{ID: notebookTestJobID, ThreadID: notebookTestJobID, ThreadPosition: 1}, Attempt: remoteWorkerAttempt{JobID: notebookTestJobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "folder-worker", BootID: "folder-boot"}}
-	claim.Job.Request.Repository, claim.Job.Request.Task = notebook, "Draft the kitchen section"
-	config := configRemoteWithChecks(nil, nil)
-	config.ProjectsFolder, config.CommitName, config.CommitEmail = root, folderCommitName, folderCommitEmail
-	prepared, err := prepareFolderProject(context.Background(), root, notebook)
-	if err != nil {
-		t.Fatal(err)
-	}
-	heartbeat := make(chan remoteHeartbeatResult, 1)
-	heartbeat <- remoteHeartbeatResult{cancellationRequested: true}
-	native := nativeHarness{adapter: "claude", executable: "/nonexistent/claude", sandbox: executor}
-	results := resolvedTempDir(t)
-	if err := runRemoteHarnessAttempt(context.Background(), ctx, func() {}, heartbeat, config, client, claim, native.runner(restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}, sandboxTestKey), prepared, results, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	if controller.finished.Status != restjobs.StatusCanceled || len(controller.finished.Evidence.Changes) != 0 || containsLimitation(controller.finished.Evidence.Limitations, restjobs.LimitationStoppedWorkNotKept) {
-		t.Fatalf("finished = %+v", controller.finished)
-	}
-	for path, content := range (&stopTicket{t: t, results: results}).ticketFiles() {
-		if content == "# Half done\n" {
-			t.Errorf("%s holds the stopped run's text", path)
-		}
-	}
-}
-
 // A run that a person stops, or that reaches its time limit, while its checks
 // run says what they printed. Nothing of it reads as a pass.
 func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {

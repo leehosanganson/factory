@@ -36,30 +36,3 @@ func TestPageHead(t *testing.T) {
 		t.Errorf("title %q", title)
 	}
 }
-
-func TestListAndSearchNameThePageType(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
-	name := newNotebookForTest(t, folder, "Shop", "blank")
-	if _, err := folder.SavePage(t.Context(), name, "pages/paint.md", "---\ntype: decision\nowner: Ana\n---\n\n# Paint\n\nBlue it is.\n", "", ActorYou, ""); err != nil {
-		t.Fatal(err)
-	}
-	list, err := folder.ListPages(t.Context(), name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kinds := map[string]string{}
-	for _, page := range list.Pages {
-		kinds[page.Path] = page.Type
-	}
-	if kinds["pages/paint.md"] != "decision" || kinds["pages/welcome.md"] != "note" {
-		t.Errorf("types %v", kinds)
-	}
-	found, err := folder.SearchPages(t.Context(), "blue", nil)
-	if err != nil || len(found.Results) != 1 || found.Results[0].Type != "decision" || found.Results[0].Snippet != "Blue it is." {
-		t.Errorf("search %+v, %v", found, err)
-	}
-	// The head is not text of the page.
-	if found, err = folder.SearchPages(t.Context(), "ana", nil); err != nil || len(found.Results) != 0 {
-		t.Errorf("search for a word of the head %+v, %v", found, err)
-	}
-}

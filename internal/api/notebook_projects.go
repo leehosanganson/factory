@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	// notebookSyncPath is the Worker's legacy notebook endpoint. Kept so Workers of this revision keep getting an empty queue.
+	// notebookSyncPath is the legacy notebook endpoint. Kept so older Workers that still call it get an empty queue.
 	notebookSyncPath           = "/v1/worker/notebook/sync"
 	maxNotebookSyncBytes       = 2 << 20
 	maxNotebookResults         = 64

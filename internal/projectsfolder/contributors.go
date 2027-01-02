@@ -63,10 +63,3 @@ func DecodeContributors(value string) []Contribution {
 	}
 	return people
 }
-
-func contributorTrailers(values []string) []string {
-	if len(values) != 1 || DecodeContributors(values[0]) == nil {
-		return nil
-	}
-	return []string{"Factory-Contributors: " + values[0]}
-}

@@ -275,7 +275,7 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 	t.Helper()
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: host}
 	claim := remoteWorkerClaim{
-		ProjectNotes:  w.notes,
+		DatabaseNotes: w.notes,
 		TicketHistory: w.history,
 		Job:           remoteWorkerJob{ID: jobID, ThreadID: jobID, ThreadPosition: 1},
 		Attempt:       remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"},
@@ -290,6 +290,9 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 	}
 	if w.projectReply {
 		claim.ProjectReply = &remoteWorkerProjectReply{}
+	}
+	if len(w.notes) > 0 {
+		serveNotes(t, w.config.ProjectsFolder, &claim)
 	}
 	claim.Job.Request.Repository, claim.Job.Request.Task, claim.Job.Request.Reply = cmp.Or(w.alias, "widget"), task, w.reply
 	if err := runRemoteWorkerAttempt(t.Context(), w.config, client, claim); err != nil {

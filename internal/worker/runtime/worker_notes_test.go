@@ -74,7 +74,7 @@ func TestPostgresWorkerNotesOnDisk(t *testing.T) {
 	}
 	output := resolvedTempDir(t)
 	copyNotes := func() (string, string, []restjobs.RunNote) {
-		return notesForAgent(ctx, restserver.RemoteWorkerConfig{}, *claim, output, false)
+		return notesForAgent(ctx, *claim, output, false)
 	}
 	dir, prompt, notes := copyNotes()
 	if dir == "" || prompt != projectNotesPrompt(dir) || len(notes) != len(files) {
@@ -185,7 +185,7 @@ func TestWorkerNotesProtocol(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			claim := mockNotesClaim(t, batch, data)
-			dir, prompt, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{}, *claim, resolvedTempDir(t), false)
+			dir, prompt, notes := notesForAgent(t.Context(), *claim, resolvedTempDir(t), false)
 			if dir != "" || prompt != "" || len(notes) > 0 {
 				t.Fatal("accepted bad copy")
 			}
@@ -195,7 +195,7 @@ func TestWorkerNotesProtocol(t *testing.T) {
 	wrongSize["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
 	for _, bad := range []any{wrongSize, picture("a.png", len(data))} {
 		claim := mockNotesClaim(t, map[string]any{"pages": []any{one}, "pictures": []any{bad}}, data)
-		dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{}, *claim, resolvedTempDir(t), false)
+		dir, _, notes := notesForAgent(t.Context(), *claim, resolvedTempDir(t), false)
 		index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
 		if len(notes) != 1 || !bytes.Contains(index, []byte(`Pictures left out: "plan/a.png"`)) {
 			t.Error("bad picture not listed as missing")
@@ -206,106 +206,76 @@ func TestWorkerNotesProtocol(t *testing.T) {
 	}
 }
 
-func TestWorkerNotesMixedCountAndPictureBytes(t *testing.T) {
-	root := resolvedTempDir(t)
-	folder, err := openProjectsFolder(root)
-	if err != nil {
-		t.Fatal(err)
+// testNotebook makes a notebook for serveNotes in root with an old decision and an old picture, and returns its folder of
+// pages and pictures.
+func testNotebook(t *testing.T, root, alias string, decision int, picture []byte) string {
+	t.Helper()
+	pages := filepath.Join(root, alias, "pages")
+	old := time.Unix(1, 0)
+	for name, content := range map[string]string{"old.md": "---\ntype: decision\n---\n# Important\n" + strings.Repeat("b", decision), "old.png": string(picture)} {
+		mustWrite(t, filepath.Join(pages, name), content, 0o600)
+		if err := os.Chtimes(filepath.Join(pages, name), old, old); err != nil {
+			t.Fatal(err)
+		}
 	}
-	page := map[string]any{"path": "pages/old.md", "text": []byte("---\ntype: decision\n---\n# Important")}
-	data := testPNG(128, "picture")
-	picture := map[string]any{"file": "old.png", "updated_at": time.Unix(1, 0), "size": len(data), "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}
-	claim := mockNotesClaim(t, map[string]any{"pages": []any{page}, "pictures": []any{picture}}, data)
+	return pages
+}
+
+// The limits count the pages and pictures of all notebooks together.
+func TestWorkerNotesLimitsCountEveryNotebook(t *testing.T) {
+	root := resolvedTempDir(t)
+	claim := notesClaim("widget", 1, remoteWorkerNotebook{"plan", "Plan"})
+	testNotebook(t, root, "plan", 0, testPNG(128, "picture"))
 	for n, count := range []int{200, 200, 100} {
-		alias, err := folder.NewNotebook(t.Context(), fmt.Sprintf("Local %d", n), "blank")
-		if err != nil {
-			t.Fatal(err)
-		}
-		pages := filepath.Join(root, alias, "pages")
-		if err := os.RemoveAll(pages); err != nil {
-			t.Fatal(err)
-		}
+		alias := fmt.Sprintf("local-%d", n)
 		for i := range count {
 			writeNote(t, root, alias, fmt.Sprintf("p%d.md", i), "# Page", i)
 		}
 		if n == 0 {
 			for i := range 4 {
-				mustWrite(t, filepath.Join(pages, fmt.Sprintf("%d.png", i)), string(testPNG(8<<20, "local")), 0600)
+				mustWrite(t, filepath.Join(root, alias, "pages", fmt.Sprintf("%d.png", i)), string(testPNG(8<<20, "local")), 0o600)
 			}
 		}
-		claim.ProjectNotes = append(claim.ProjectNotes, remoteWorkerNotebook{alias, "Local"})
+		claim.DatabaseNotes = append(claim.DatabaseNotes, remoteWorkerNotebook{alias, "Local"})
 	}
-	dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{ProjectsFolder: root}, *claim, resolvedTempDir(t), false)
+	serveNotes(t, root, &claim)
+	dir, _, notes := notesForAgent(t.Context(), claim, resolvedTempDir(t), false)
 	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
 	if len(notes) != 500 || notes[499].File != "old.md" || !bytes.Contains(index, []byte("Pages left out: 1")) || !bytes.Contains(index, []byte(`Pictures left out: "plan/old.png"`)) {
-		t.Fatalf("mixed limits: got %d notes, missing omissions or decision", len(notes))
+		t.Fatalf("got %d notes, missing omissions or decision", len(notes))
 	}
 }
 
-func TestWorkerNotesMixed(t *testing.T) {
+func TestWorkerNotesLimitBytesAndPictures(t *testing.T) {
 	root := resolvedTempDir(t)
-	folder, err := openProjectsFolder(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	alias, err := folder.NewNotebook(t.Context(), "Local", "blank")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages := filepath.Join(root, alias, "pages")
-	if err := os.RemoveAll(pages); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 32 {
-		writeNote(t, root, alias, fmt.Sprintf("%02d.md", i), strings.Repeat("a", (256<<10)-64), i)
-	}
 	data := []byte("\x89PNG\r\n\x1a\n")
-	for i := range 100 {
-		mustWrite(t, filepath.Join(pages, fmt.Sprintf("%02d.png", i)), string(data), 0600)
+	testNotebook(t, root, "plan", 4096, data)
+	for i := range 32 {
+		writeNote(t, root, "local", fmt.Sprintf("%02d.md", i), strings.Repeat("a", (256<<10)-64), i)
 	}
-	batch := map[string]any{"pages": []any{map[string]any{"path": "pages/old.md", "text": []byte("---\ntype: decision\n---\n# Important\n" + strings.Repeat("b", 4096))}}, "pictures": []any{map[string]any{"file": "old.png", "updated_at": time.Unix(1, 0), "size": len(data), "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}}}
-	claim := mockNotesClaim(t, batch, data)
-	claim.ProjectNotes = []remoteWorkerNotebook{{alias, "Local"}}
-	dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{ProjectsFolder: root}, *claim, resolvedTempDir(t), false)
+	for i := range 100 {
+		mustWrite(t, filepath.Join(root, "local", "pages", fmt.Sprintf("%02d.png", i)), string(data), 0o600)
+	}
+	claim := notesClaim("widget", 1, remoteWorkerNotebook{"plan", "Plan"}, remoteWorkerNotebook{"local", "Local"})
+	serveNotes(t, root, &claim)
+	dir, _, notes := notesForAgent(t.Context(), claim, resolvedTempDir(t), false)
 	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
 	if len(notes) != 32 || notes[31].File != "old.md" || !bytes.Contains(index, []byte("Pages left out: 1")) || !bytes.Contains(index, []byte(`Pictures left out: "plan/old.png"`)) {
-		t.Fatalf("mixed limits: got %d notes, missing omissions or decision", len(notes))
+		t.Fatalf("got %d notes, missing omissions or decision", len(notes))
 	}
 }
 
 func TestWorkerNotesRefusedNotebookKeepsTheOthers(t *testing.T) {
 	root := resolvedTempDir(t)
-	folder, err := openProjectsFolder(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	alias, err := folder.NewNotebook(t.Context(), "Local", "blank")
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeNote(t, root, alias, "Kept.md", "still here", 1)
-	claim := mockNotesClaim(t, nil, nil)
-	claim.ProjectNotes = []remoteWorkerNotebook{{alias, "Local"}}
-	claim.DatabaseNotes[0].Title = "Private now"
-	dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{ProjectsFolder: root}, *claim, resolvedTempDir(t), false)
+	writeNote(t, root, "local", "Kept.md", "still here", 1)
+	claim := notesClaim("widget", 1, remoteWorkerNotebook{"plan", "Private now"}, remoteWorkerNotebook{"local", "Local"})
+	serveNotes(t, root, &claim)
+	dir, _, notes := notesForAgent(t.Context(), claim, resolvedTempDir(t), false)
 	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
 	if !slices.ContainsFunc(notes, func(n restjobs.RunNote) bool { return n.File == "Kept.md" }) {
 		t.Errorf("notes = %v, want the ones of the other notebook", notes)
 	}
 	if !bytes.Contains(index, []byte("could not copy one of the project's notebooks")) || bytes.Contains(index, []byte("Private now")) {
 		t.Errorf("index = %s", index)
-	}
-}
-
-func TestWorkerNotesWithoutTheProjectsFolder(t *testing.T) {
-	batch := map[string]any{"pages": []any{map[string]any{"path": "pages/Kept.md", "text": []byte("# Kept")}}}
-	claim := mockNotesClaim(t, batch, nil)
-	claim.ProjectNotes = []remoteWorkerNotebook{{"local", "Local"}}
-	gone := filepath.Join(resolvedTempDir(t), "gone")
-	mustWrite(t, gone, "not a folder", 0o600)
-	dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{ProjectsFolder: gone}, *claim, resolvedTempDir(t), false)
-	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
-	if len(notes) != 1 || notes[0].File != "Kept.md" || !bytes.Contains(index, []byte("could not copy some of the project's notes")) {
-		t.Errorf("notes = %v, index = %s", notes, index)
 	}
 }

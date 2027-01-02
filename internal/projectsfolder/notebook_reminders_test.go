@@ -1,32 +1,21 @@
 package projectsfolder
 
 import (
-	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
 
-// reminderPageFor saves one page into a new notebook and returns the notebook's name.
-func reminderPageFor(t *testing.T, folder *Folder, file, content string) string {
-	t.Helper()
-	name := newNotebookForTest(t, folder, "Renovation", "blank")
-	if _, err := folder.SavePage(context.Background(), name, "pages/"+file, content, "", ActorYou, ""); err != nil {
-		t.Fatalf("SavePage(%s): %v", file, err)
-	}
-	return name
+// reminderPageFor makes the list of a notebook with one page.
+func reminderPageFor(file, content string) notesOf {
+	return pagesOf(map[string]string{"pages/" + file: content})
 }
 
 // reminderLinesOf returns each reminder's line and text, in order.
-func reminderLinesOf(t *testing.T, folder *Folder, name string) (PageReminderList, []string) {
+func reminderLinesOf(t *testing.T, notes notesOf) (PageReminderList, []string) {
 	t.Helper()
-	list, err := folder.PageReminders(context.Background(), name)
-	if err != nil {
-		t.Fatalf("PageReminders: %v", err)
-	}
+	list := notes.list.PageReminders(notes.contents)
 	var lines []string
 	for _, reminder := range list.Reminders {
 		lines = append(lines, fmt.Sprintf("%d %s %s", reminder.Line, reminder.Date, reminder.Text))
@@ -35,8 +24,7 @@ func reminderLinesOf(t *testing.T, folder *Folder, name string) (PageReminderLis
 }
 
 func TestPageRemindersReadBulletsTasksParagraphsAndTableRows(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
-	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+	name := reminderPageFor("plan.md", strings.Join([]string{
 		"# Plan",
 		"",
 		"Plumber arrives @2026-12-18",
@@ -49,7 +37,7 @@ func TestPageRemindersReadBulletsTasksParagraphsAndTableRows(t *testing.T) {
 		"| Hang door | @2026-12-21 |",
 		"",
 	}, "\n"))
-	list, lines := reminderLinesOf(t, folder, name)
+	list, lines := reminderLinesOf(t, name)
 	want := []string{
 		"3 2026-12-18 Plumber arrives",
 		"5 2026-12-18 Pay deposit",
@@ -71,8 +59,7 @@ func TestPageRemindersReadBulletsTasksParagraphsAndTableRows(t *testing.T) {
 }
 
 func TestPageRemindersSkipCheckedTasksFencesAndInvalidDates(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
-	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+	name := reminderPageFor("plan.md", strings.Join([]string{
 		"- [x] Done thing @2026-12-18",
 		"- [X] Also done @2026-12-18",
 		"- [ ] Open thing @2026-12-18",
@@ -87,7 +74,7 @@ func TestPageRemindersSkipCheckedTasksFencesAndInvalidDates(t *testing.T) {
 		"Short @2026-1-5",
 		"Real @2026-12-18",
 	}, "\n"))
-	_, lines := reminderLinesOf(t, folder, name)
+	_, lines := reminderLinesOf(t, name)
 	want := []string{"3 2026-12-18 Open thing", "13 2026-12-18 Real"}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("reminders = %v, want %v", lines, want)
@@ -95,8 +82,7 @@ func TestPageRemindersSkipCheckedTasksFencesAndInvalidDates(t *testing.T) {
 }
 
 func TestPageRemindersSkipCheckedQuotedTasksAndCloseFencesWithTheirOwnMarker(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
-	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+	name := reminderPageFor("plan.md", strings.Join([]string{
 		"> - [x] Quoted done @2026-12-18",
 		"> - [ ] Quoted open @2026-12-19",
 		"~~~",
@@ -112,7 +98,7 @@ func TestPageRemindersSkipCheckedQuotedTasksAndCloseFencesWithTheirOwnMarker(t *
 		"```",
 		"After backtick fence @2026-12-24",
 	}, "\n"))
-	_, lines := reminderLinesOf(t, folder, name)
+	_, lines := reminderLinesOf(t, name)
 	want := []string{"2 2026-12-19 Quoted open", "8 2026-12-21 After tilde fence", "14 2026-12-24 After backtick fence"}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("reminders = %v, want %v", lines, want)
@@ -120,29 +106,27 @@ func TestPageRemindersSkipCheckedQuotedTasksAndCloseFencesWithTheirOwnMarker(t *
 }
 
 func TestPageRemindersIgnoreEmailLikeAndGluedText(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
-	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+	name := reminderPageFor("plan.md", strings.Join([]string{
 		"Write to ana@2026-12-18.example",
 		"mail@2026-12-18",
 		"Ticket #12@2026-12-18",
 		"Due @2026-12-18x",
 		"Due @2026-12-18_later",
 	}, "\n"))
-	_, lines := reminderLinesOf(t, folder, name)
+	_, lines := reminderLinesOf(t, name)
 	if len(lines) != 0 {
 		t.Fatalf("reminders = %v, want none", lines)
 	}
 }
 
 func TestPageRemindersCutLongTextAndCapTheList(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
 	long := strings.Repeat("a", 130) + " @2026-12-18"
 	var rows []string
 	for i := 0; i < MaxPageReminders+5; i++ {
 		rows = append(rows, fmt.Sprintf("Item %03d @2026-12-18", i))
 	}
-	name := reminderPageFor(t, folder, "long.md", long+"\n")
-	list, _ := reminderLinesOf(t, folder, name)
+	name := reminderPageFor("long.md", long+"\n")
+	list, _ := reminderLinesOf(t, name)
 	if len(list.Reminders) != 1 {
 		t.Fatalf("reminders = %d, want 1", len(list.Reminders))
 	}
@@ -151,37 +135,15 @@ func TestPageRemindersCutLongTextAndCapTheList(t *testing.T) {
 		t.Fatalf("text = %q (%d runes), want 120 runes ending in an ellipsis and no marker", text, utf8.RuneCountInString(text))
 	}
 
-	many := reminderPageFor(t, folder, "many.md", strings.Join(rows, "\n")+"\n")
-	capped, _ := reminderLinesOf(t, folder, many)
+	many := reminderPageFor("many.md", strings.Join(rows, "\n")+"\n")
+	capped, _ := reminderLinesOf(t, many)
 	if len(capped.Reminders) != MaxPageReminders || !capped.Truncated {
 		t.Fatalf("reminders = %d truncated = %v, want %d and true", len(capped.Reminders), capped.Truncated, MaxPageReminders)
 	}
 }
 
-func TestPageRemindersSkipPagesTheListSkips(t *testing.T) {
-	root := t.TempDir()
-	folder := openFolder(t, root, plentyLimits())
-	name := reminderPageFor(t, folder, "plan.md", "Good @2026-12-18\n")
-	pages := filepath.Join(root, name, "pages")
-	if err := os.WriteFile(filepath.Join(pages, "bad.md"), []byte("Bad @2026-12-18\xff\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pages, "upper?.md"), []byte("Upper @2026-12-18\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(pages, "plan.md"), filepath.Join(pages, "link.md")); err != nil {
-		t.Fatal(err)
-	}
-	_, lines := reminderLinesOf(t, folder, name)
-	want := []string{"1 2026-12-18 Good"}
-	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("reminders = %v, want %v", lines, want)
-	}
-}
-
 func TestPageRemindersReadAnOptionalTimeAfterTheDate(t *testing.T) {
-	folder := openFolder(t, t.TempDir(), plentyLimits())
-	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+	name := reminderPageFor("plan.md", strings.Join([]string{
 		"- [ ] Call the lender @2026-12-18 14:30",
 		"Plumber arrives @2026-12-18",
 		"Midnight @2026-12-18 00:00 sharp",
@@ -194,10 +156,7 @@ func TestPageRemindersReadAnOptionalTimeAfterTheDate(t *testing.T) {
 		"Glued @2026-12-18 14:305",
 		"Write to ana@2026-12-18.example 14:30",
 	}, "\n"))
-	list, err := folder.PageReminders(context.Background(), name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	list, _ := reminderLinesOf(t, name)
 	var got []string
 	for _, reminder := range list.Reminders {
 		got = append(got, fmt.Sprintf("%d %s [%s] %s", reminder.Line, reminder.Date, reminder.Time, reminder.Text))

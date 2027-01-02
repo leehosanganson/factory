@@ -20,7 +20,6 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	"github.com/leehosanganson/factory/internal/sandbox"
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // A run gets a copy of the pages and pictures of its project's other notebooks and of the project's finished tickets. The copy is in the output folder of the workspace,
@@ -62,8 +61,8 @@ func (p projectPicture) path() string { return path.Join(p.alias, p.File) }
 
 // notesForAgent gives an agent its copy of the notes and past tickets the claim names, in outputDir. It returns that
 // folder, the words about it that go before the prompt, and the pages in it. All are empty when there are none.
-func notesForAgent(ctx context.Context, config restserver.RemoteWorkerConfig, claim remoteWorkerClaim, outputDir string, sandboxed bool) (string, string, []restjobs.RunNote) {
-	dir, notes, err := prepareProjectNotes(ctx, config.ProjectsFolder, claim, outputDir)
+func notesForAgent(ctx context.Context, claim remoteWorkerClaim, outputDir string, sandboxed bool) (string, string, []restjobs.RunNote) {
+	dir, notes, err := prepareProjectNotes(ctx, claim, outputDir)
 	if err != nil {
 		// Notes help, but the ticket can be done without them. The error can name a notebook, which its people may keep
 		// to themselves.
@@ -80,33 +79,11 @@ func notesForAgent(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 }
 
 // prepareProjectNotes writes the notes and past tickets the claim names to a new folder in outputDir. It returns that
-// folder and the pages in it, or nothing when there are none. The error can come with a folder: the notes could not be
-// read, and it holds the tickets.
-func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remoteWorkerClaim, outputDir string) (string, []restjobs.RunNote, error) {
-	var folder *projectsfolder.Folder
-	var notes []projectNote
-	var pictures []projectPicture
-	var leftOut []string
-	var notesErr error
-	if len(claim.ProjectNotes) > 0 {
-		if folder, notesErr = openProjectsFolder(projectsFolder); notesErr != nil {
-			claim.ProjectNotes = nil // The notes that the server keeps do not need the folder.
-		}
-	}
-	if len(claim.ProjectNotes)+len(claim.DatabaseNotes) > 0 {
-		var err error
-		notes, pictures, leftOut, err = readProjectNotes(ctx, folder, claim)
-		notesErr = cmp.Or(notesErr, err)
-	}
+// folder and the pages in it, or nothing when there are none.
+func prepareProjectNotes(ctx context.Context, claim remoteWorkerClaim, outputDir string) (string, []restjobs.RunNote, error) {
+	notes, pictures, leftOut := readProjectNotes(ctx, claim)
 	if len(notes) == 0 && len(claim.PastTickets) == 0 || ctx.Err() != nil {
-		return "", nil, notesErr
-	}
-	if notesErr != nil {
-		missing := "Factory could not copy the project's notes."
-		if len(notes) > 0 {
-			missing = "Factory could not copy some of the project's notes."
-		}
-		leftOut = append(leftOut, missing)
+		return "", nil, ctx.Err()
 	}
 	if len(notes) == 0 {
 		pictures = nil
@@ -139,11 +116,7 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	for _, picture := range pictures {
 		content, err := []byte(nil), projectsfolder.ErrPicturesNoRoom
 		if len(copied) < maxProjectNotesPictures && size+picture.Size <= maxProjectNotesPictureBytes {
-			if picture.checksum != "" {
-				content, err = claim.databasePicture(ctx, picture, "")
-			} else {
-				content, err = folder.PictureFile(ctx, picture.alias, picture.File)
-			}
+			content, err = claim.databasePicture(ctx, picture, "")
 		}
 		if ctx.Err() != nil {
 			return "", nil, ctx.Err()
@@ -168,7 +141,7 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	if err := write(projectNotesIndex, []byte(index)); err != nil {
 		return "", nil, err
 	}
-	return dir, runNotes(notes), notesErr
+	return dir, runNotes(notes), nil
 }
 
 // runNotes lists the pages of the copy as the run records them.
@@ -228,36 +201,27 @@ func removeProjectNotes(outputDir string) error {
 // readProjectNotes reads the current pages of the notebooks the claim names, the newest change first and only as many
 // as the limits allow, where decisions go before other pages. pictures are all the pictures beside those pages, the newest first. leftOut says in plain words
 // what the agent does not get.
-func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim remoteWorkerClaim) (notes []projectNote, pictures []projectPicture, leftOut []string, err error) {
+func readProjectNotes(ctx context.Context, claim remoteWorkerClaim) (notes []projectNote, pictures []projectPicture, leftOut []string) {
 	missing := 0
 	newest := func(a, b projectNote) int {
 		return cmp.Or(b.changed.Compare(a.changed), cmp.Compare(a.file, b.file))
 	}
-	for i, notebook := range slices.Concat(claim.ProjectNotes, claim.DatabaseNotes) {
+	for _, notebook := range claim.DatabaseNotes {
 		if notebook.Alias == claim.Job.Request.Repository {
 			continue
 		}
-		var list projectsfolder.PageList
-		var contents, checksums map[string]string
-		if i < len(claim.ProjectNotes) {
-			list, contents, err = folder.PagesWithText(ctx, notebook.Alias)
-		} else {
-			list, contents, checksums, err = claim.databasePages(ctx, notebook.Alias)
-		}
+		list, contents, checksums, err := claim.databasePages(ctx, notebook.Alias)
 		if ctx.Err() != nil {
-			return nil, nil, nil, ctx.Err()
+			return nil, nil, nil
 		}
-		if err != nil && i >= len(claim.ProjectNotes) {
+		if err != nil {
 			// Not by name: a refusal can mean that the notebook is private now.
 			log.Printf("job %s: a notebook of its project could not be copied from the server", claim.Job.ID)
 			leftOut = append(leftOut, "Factory could not copy one of the project's notebooks.")
 			continue
 		}
-		if errors.Is(err, projectsfolder.ErrNotFound) || errors.Is(err, projectsfolder.ErrNotReady) || errors.Is(err, projectsfolder.ErrNotNotebook) {
-			continue // This machine does not hold the notebook.
-		}
 		title := noteTitle(cmp.Or(notebook.Title, notebook.Alias))
-		if err != nil || list.Truncated || len(list.Skipped) > 0 {
+		if list.Truncated || len(list.Skipped) > 0 {
 			log.Printf("job %s: some pages or pictures of its project's notebooks could not be read", claim.Job.ID)
 			leftOut = append(leftOut, "Factory could not copy every page and picture of the notebook \""+title+"\".")
 		}
@@ -293,7 +257,7 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 	slices.SortFunc(pictures, func(a, b projectPicture) int {
 		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.path(), b.path()))
 	})
-	return notes, pictures, leftOut, nil
+	return notes, pictures, leftOut
 }
 
 func projectNotesIndexText(notes []projectNote, pictures []projectPicture, leftOut []string) string {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
@@ -134,4 +135,12 @@ func (claim remoteWorkerClaim) keepWebPage(ctx context.Context, number int, data
 		WebPage page `json:"web_page"`
 	}{liveAttemptRequest(claim.Attempt), page{number, data}}, nil)
 	return err
+}
+
+func webPageSource(page webresearch.Page) []byte {
+	title := strings.Join(strings.Fields(page.Title), " ")
+	if title == "" {
+		title = "Web page"
+	}
+	return []byte(fmt.Sprintf("# %s\n\nURL: %s\n\nRetrieved: %s\n\n%s\n", title, page.URL, page.Retrieved.UTC().Format(time.RFC3339), page.Text))
 }

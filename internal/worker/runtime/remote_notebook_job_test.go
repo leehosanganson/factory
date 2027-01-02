@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -32,8 +34,29 @@ func (r *notebookPromptRunner) Run(ctx context.Context, task harness.Task) (harn
 	return harness.Reply{Text: "done"}, nil
 }
 
-// notebookTestFolder returns a projects folder holding one notebook and one
-// plain versioned project, both ready.
+// folderNotebookForTest makes a notebook kept in the projects folder, as an older Factory made them, and returns its
+// name.
+func folderNotebookForTest(t *testing.T, root, title string) string {
+	t.Helper()
+	folder, err := projectsfolder.Open(root, projectsfolder.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := strings.ReplaceAll(strings.ToLower(title), " ", "-")
+	if err := folder.NewEmpty(t.Context(), alias); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := json.Marshal(map[string]any{"kind": projectsfolder.NotebookKind, "title": title, "template": "blank", "version": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(root, alias, ".factory", "notebook.json"), string(meta), 0o644)
+	newNotesFolder(t, root, title)
+	return alias
+}
+
+// notebookTestFolder returns a projects folder holding one old folder notebook and one
+// ready plain versioned project.
 func notebookTestFolder(t *testing.T) (string, string, string) {
 	t.Helper()
 	root := resolvedTempDir(t)
@@ -41,10 +64,7 @@ func notebookTestFolder(t *testing.T) (string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notebook, err := folder.NewNotebook(context.Background(), "Renovation plan", "blank")
-	if err != nil {
-		t.Fatal(err)
-	}
+	notebook := folderNotebookForTest(t, root, "Renovation plan")
 	if err := folder.NewEmpty(context.Background(), "site"); err != nil {
 		t.Fatal(err)
 	}
@@ -98,59 +118,76 @@ func TestNotebookPageRuleMatchesSlice(t *testing.T) {
 	}
 }
 
-func TestNotebookJobPromptCarriesPreambleAndShortID(t *testing.T) {
-	root, notebook, _ := notebookTestFolder(t)
-	runner := &notebookPromptRunner{}
-	finished := runFolderTestJob(t, root, notebook, notebookTestJobID, "", 0, restserver.RemoteWorkerConfig{}, "", runner, resolvedTempDir(t))
-	if finished.Status != restjobs.StatusSucceeded {
-		t.Fatalf("status = %s, want succeeded", finished.Status)
-	}
-	if len(runner.prompts) != 1 {
-		t.Fatalf("prompts = %d, want 1", len(runner.prompts))
-	}
-	prompt := runner.prompts[0]
-	if prompt != notebookTaskPrompt(notebookTestJobID, "Draft the kitchen section", nil) {
-		t.Fatalf("prompt is not the notebook preamble plus the task:\n%s", prompt)
-	}
-	if !strings.Contains(prompt, "pages/0000000a-<short-name>.md") || !strings.Contains(prompt, "at most 60 characters") {
-		t.Fatalf("preamble omits the page-name rule:\n%s", prompt)
-	}
-	if !strings.HasSuffix(prompt, "Draft the kitchen section") {
-		t.Fatalf("prompt does not end with the person's request:\n%s", prompt)
+// Only an older Controller hands out a notebook kept in the projects folder, or a combine. The Worker ends it at the start,
+// and nothing in the projects folder changes.
+func TestAFolderNotebookIsNeverRun(t *testing.T) {
+	for name, combine := range map[string]bool{"notebook": false, "combine": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
+			root, alias, site := notebookTestFolder(t)
+			if combine {
+				alias = site
+			}
+			before, refs := folderSnapshot(t, root), gitOutput(t, filepath.Join(root, alias), "show-ref")
+			var controller agentGitController
+			client := folderTestClient(&controller)
+			claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: alias}, Job: remoteWorkerJob{ID: notebookTestJobID}, Attempt: remoteWorkerAttempt{JobID: notebookTestJobID, Generation: 1, OwnerToken: strings.Repeat("bb", 32), WorkerID: client.workerID, BootID: client.bootID}}
+			if combine {
+				claim.NotebookCombine = json.RawMessage(`{"source":"` + notebookTestJobID + `","request":"Draft"}`)
+			}
+			claim.Job.Request.Repository, claim.Job.Request.Task = alias, "Draft the kitchen section"
+			ran := filepath.Join(resolvedTempDir(t), "ran")
+			agent := filepath.Join(resolvedTempDir(t), "agent")
+			mustWrite(t, agent, "#!/bin/sh\ntouch "+ran+"\n", 0o700)
+			config := restserver.RemoteWorkerConfig{ProjectsFolder: root, CommitName: folderCommitName, CommitEmail: folderCommitEmail, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "pi", Executable: agent}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+			if err := runRemoteWorkerAttempt(t.Context(), config, client, claim); err != nil {
+				t.Fatal(err)
+			}
+			if controller.finished.Status != restjobs.StatusFailed || controller.finished.Evidence.Failure != restjobs.FailureStart {
+				t.Errorf("finished %+v, want a failure at the start", controller.finished)
+			}
+			if _, err := os.Stat(ran); err == nil {
+				t.Error("the agent ran")
+			}
+			if folderSnapshot(t, root) != before || gitOutput(t, filepath.Join(root, alias), "show-ref") != refs {
+				t.Error("the projects folder changed")
+			}
+		})
 	}
 }
 
-func TestNotebookFollowUpKeepsPreamble(t *testing.T) {
+// The dashboard's folder actions never set up, apply to or undo in an old folder notebook.
+func TestFolderActionsNeverChangeAFolderNotebook(t *testing.T) {
 	root, notebook, _ := notebookTestFolder(t)
-	runner := &notebookPromptRunner{}
-	results := resolvedTempDir(t)
-	first := runFolderTestJob(t, root, notebook, notebookTestJobID, notebookTestThreadID, 1, restserver.RemoteWorkerConfig{}, "", runner, results)
-	second := runFolderTestJob(t, root, notebook, "0000000b-0000-4000-8000-000000000013", notebookTestThreadID, 2, restserver.RemoteWorkerConfig{}, "", runner, results)
-	if len(runner.prompts) != 2 {
-		t.Fatalf("statuses = %s, %s; prompts = %d, want 2", first.Status, second.Status, len(runner.prompts))
-	}
-	if !strings.Contains(runner.prompts[1], "You are a colleague working in this person's notebook.") || !strings.Contains(runner.prompts[1], "pages/0000000b-<short-name>.md") {
-		t.Fatalf("follow-up prompt lost the notebook preamble or used the wrong job short ID:\n%s", runner.prompts[1])
-	}
-}
-
-func TestNotebookJobSkipsChecksWithReason(t *testing.T) {
-	root, notebook, _ := notebookTestFolder(t)
-	config := restserver.RemoteWorkerConfig{VerificationChecks: [][]string{{"false"}}}
-	finished := runFolderTestJob(t, root, notebook, notebookTestJobID, "", 0, config, restjobs.ProjectChecksWebsite, &notebookPromptRunner{}, resolvedTempDir(t))
-	if finished.Status != restjobs.StatusSucceeded {
-		t.Fatalf("status = %s, want succeeded: checks must not run", finished.Status)
-	}
-	if len(finished.Evidence.Checks) != 0 {
-		t.Fatalf("notebook recorded checks: %+v", finished.Evidence.Checks)
-	}
-	if !containsLimitation(finished.Evidence.Limitations, restjobs.LimitationNotebookChecksSkipped) {
-		t.Fatalf("limitations = %v, want the notebook skip reason", finished.Evidence.Limitations)
-	}
-	for _, limitation := range finished.Evidence.Limitations {
-		if limitation == restjobs.LimitationNoProjectChecksFound || limitation == restjobs.LimitationNoChecksConfigured || limitation == skippedUnchanged {
-			t.Fatalf("notebook reported a missing check run: %v", finished.Evidence.Limitations)
+	before := folderSnapshot(t, root)
+	for _, kind := range []string{"setup", "apply", "undo"} {
+		_, err := runFolderAction(t.Context(), root, folderActionDelivery{ID: kind, Kind: kind, Name: notebook, ShortID: "ab12cd34", ConfirmedBranch: "main"})
+		if !errors.Is(err, projectsfolder.ErrFolderNotebook) {
+			t.Errorf("%s: %v, want %v", kind, err, projectsfolder.ErrFolderNotebook)
 		}
+	}
+	if folderSnapshot(t, root) != before {
+		t.Error("the projects folder changed")
+	}
+}
+
+// Notebook metadata that cannot be read counts as a notebook, so the claim is never run.
+func TestUnreadableNotebookMetadataIsNeverRun(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	root, _, plain := notebookTestFolder(t)
+	marker := filepath.Join(root, plain, ".factory")
+	mustWrite(t, filepath.Join(marker, "notebook.json"), `{"kind":"notebook","title":"Site","template":"blank","version":1}`, 0o644)
+	if err := os.Chmod(marker, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(marker, 0o755) })
+	if !folderNotebook(root, plain) {
+		t.Fatal("unreadable notebook metadata was taken for a plain project")
+	}
+	if folderNotebook(root, "missing") {
+		t.Fatal("a missing folder was taken for a notebook")
 	}
 }
 
@@ -177,7 +214,7 @@ func TestLookalikeProjectIsNotTreatedAsNotebook(t *testing.T) {
 	}
 	folderTestGit(t, project, "add", "--all")
 	folderTestGit(t, project, "commit", "-q", "-m", "Looks like a notebook")
-	if notebookFolderProject(root, plain) {
+	if folderNotebook(root, plain) {
 		t.Fatal("a project with malformed notebook metadata was treated as a notebook")
 	}
 	runner := &notebookPromptRunner{}
@@ -192,13 +229,13 @@ func TestLookalikeProjectIsNotTreatedAsNotebook(t *testing.T) {
 
 func TestNotebookDetectionReadsOnlyTheProjectMetadata(t *testing.T) {
 	root, notebook, plain := notebookTestFolder(t)
-	if !notebookFolderProject(root, notebook) {
+	if !folderNotebook(root, notebook) {
 		t.Fatal("a ready notebook was not detected")
 	}
-	if notebookFolderProject(root, plain) {
+	if folderNotebook(root, plain) {
 		t.Fatal("a plain project was detected as a notebook")
 	}
-	if notebookFolderProject(root, "missing") || notebookFolderProject(filepath.Join(root, "absent"), notebook) {
+	if folderNotebook(root, "missing") || folderNotebook(filepath.Join(root, "absent"), notebook) {
 		t.Fatal("a missing project or folder was detected as a notebook")
 	}
 }

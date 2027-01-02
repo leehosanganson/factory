@@ -139,10 +139,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	thread := job.ThreadID != ""
 	id := job.ID
 	directory := "tasks"
-	// A notebook follow-up starts from the notebook's current version in a workspace of its own.
-	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
-	files := claim.ticketStart(notebook).Source()
-	followup := thread && files == restjobs.NotebookFollowupFiles
+	files := claim.ticketStart().Source()
 	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
 	if thread {
 		if !remoteWorkerJobIDPattern.MatchString(job.ThreadID) || job.ThreadPosition < 1 {
@@ -157,9 +154,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		} else {
 			lock.RLock()
 			defer lock.RUnlock()
-		}
-		if followup {
-			id = job.ID
 		}
 		directory = "threads"
 	}
@@ -342,7 +336,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	const saved = "refs/factory/published"
 	// Ordinary downloads include all ticket changes, even drafts already committed for recovery.
 	since := ws.SourceRevision.Commit
-	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
+	if thread && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
 		since = saved
 		if continuing {
 			if remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, reviewHead).Run() != nil {
@@ -369,60 +363,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		checkDir, checkBase = reviewSource, reviewBase
 		claim.Attempt.steps.review("checking")
 	}
-	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
-	// A combine job runs only when the Controller's claim names it, and never from the request text.
-	combine := claim.NotebookCombine
-	if combine != nil && !notebook {
+	if job.Request.WebResearch || len(job.Request.Sources) > 0 {
+		// Only a run on notes has sources.
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 	}
-	// Sources are only for the first job of a notebook hand-off; the Controller admits them nowhere else.
-	sources := job.Request.Sources
-	research := job.Request.WebResearch
-	if research && (!config.WebResearch.On() || client.research == nil) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
-	}
-	if (len(sources) > 0 || research) && (!notebook || combine != nil || followup) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
-	}
-	var webSources []string
-	var ownsSources bool
-	task := job.Request.Task
-	switch {
-	case combine != nil:
-		if err := prepareNotebookCombine(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, combine); err != nil {
-			return workspaceFailure(restjobs.FailureWorkspace, nil)
-		}
-		task = notebookCombinePrompt(task)
-	case followup && claim.NotebookFollowup != nil:
-		missing, err := prepareNotebookFollowup(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, claim.NotebookFollowup.Previous)
-		if err != nil {
-			return workspaceFailure(restjobs.FailureWorkspace, nil)
-		}
-		if missing {
-			task = notebookFreshFollowupPrompt(job.ID, task)
-		} else {
-			task = notebookFollowupPrompt(job.ID, task)
-		}
-	case notebook:
-		if len(sources) > 0 {
-			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources, research); err != nil {
-				return workspaceFailure(restjobs.FailureWorkspace, nil)
-			}
-		}
-		ownsSources = len(sources) > 0
-		if research {
-			var created bool
-			webSources, created = client.prepareWebSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, job.ID, task, ownsSources)
-			ownsSources = ownsSources || created
-		}
-		if ownsSources {
-			defer func() { removeNotebookSources(ws.WorktreePath) }()
-		}
-		task = notebookTaskPrompt(job.ID, task, sources, webSources...)
-	}
-	// A notebook run asks only through its report. Other ticket runs also have the ask line, which needs no file.
-	askOwner := thread && !notebook
-	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
+	askOwner := thread
+	prompt, nonce := job.Comments.Prompt(job.Request.Task)+claim.AgentPrompt, ""
 	// For a clean merge, its verified second parent is already the common ancestor.
 	if !merging && (baseBranch != "" || resume || folder != nil) {
 		base, baseErr := checkMergeBase(ctx, root, ws.WorktreePath, baseBranch)
@@ -483,13 +429,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	dropNotes()
 	defer dropNotes()
-	notesDir, notesPrompt, notes := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
+	notesDir, notesPrompt, notes := notesForAgent(ctx, claim, ws.OutputPath, sandboxed)
 	var handIn *handInFolder
 	if !merging {
 		handIn = prepareHandIn(claim, stateDir, sandboxed)
 		defer handIn.drop(claim)
 	}
-	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
+	prompt = briefPrompt(claim) + handIn.prompt(false) + notesPrompt + prompt
 	harnessTask := harness.Task{
 		Usage:   &harness.UsageLog{},
 		OnStep:  claim.Attempt.steps.record,
@@ -502,17 +448,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// Pin the starting commit before the agent runs. A retained draft or an
 	// uncertain comparison must not let the sandbox omit its commands.
 	var checkStart string
-	if !notebook && !merging && maySkipChecks(config, claim.ChecksPreset) {
+	if !merging && maySkipChecks(config, claim.ChecksPreset) {
 		checkStart = restworker.CleanProjectCommit(ctx, ws.WorktreePath, since)
 	}
-	live := liveNotesFor(client, claim, thread && !notebook)
+	live := liveNotesFor(client, claim, thread)
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
 		// planned from the project as it was before the agent ran.
-		plan = attemptCheckPlan(config, checkDir, claim.ChecksPreset, notebook)
-		// Only a ticket's next run continues in this workspace. A notebook's
-		// starts in a new one, so there is nothing to keep the work for.
-		if thread && !notebook && !merging {
+		plan = planRemoteChecks(config, checkDir, claim.ChecksPreset)
+		// Only a ticket's next run continues in this workspace.
+		if thread && !merging {
 			agent.keep = &keepOnStop{parent: parent, attempt: ctx, confirmLease: func() error {
 				ctx, cancel := context.WithTimeout(parent, sandboxLeaseTimeout)
 				defer cancel()
@@ -556,17 +501,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		turnReport = handIn.turnReport(redact)
 		proof = readProof(ctx, handIn, &pullRequest, &reply.Text, redact)
 		left = handIn.read(func(text string) string { return redactWholeSecrets(text, client, claim) })
-	}
-	if combine != nil {
-		// The helper files are not part of the result, so they go before checks and the result commit.
-		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.CombineDirName))
-	}
-	if followup {
-		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.FollowupDirName))
-	}
-	if ownsSources {
-		// The source copies are not part of the result either.
-		removeNotebookSources(ws.WorktreePath)
 	}
 	// sandboxFailed records that the sandbox, Docker, or the gateway failed the
 	// job, so the Controller can say the agent did not.
@@ -628,12 +562,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		plan.redact = redact
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
-		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, checkDir, claim.ChecksPreset, notebook), checkDir)
+		plan = sandboxHostCheckPlan(plan, planRemoteChecks(config, checkDir, claim.ChecksPreset), checkDir)
 		plan.redact = redact
 		plan.since = checkBase
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, checkDir, plan, cacheRoot)
 	default:
-		plan = attemptCheckPlan(config, checkDir, claim.ChecksPreset, notebook)
+		plan = planRemoteChecks(config, checkDir, claim.ChecksPreset)
 		plan.redact = redact
 		plan.since = checkBase
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, checkDir, plan, cacheRoot)
@@ -650,9 +584,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	evidence.Run = runSummary(harnessTask, sandboxed, redact)
 	evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
-	if research && len(webSources) == 0 {
-		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationWebResearchEmpty)
-	}
 	// Changes are computed after checks, so advisory checks have already removed
 	// what they created and the evidence matches the commit. A projects-folder
 	// ticket offers the changes a run lists for approval, so a run that saved no
@@ -865,13 +796,6 @@ func makeAgentStateDir(statePath, agent string) error {
 		return err
 	}
 	return opened.Close()
-}
-
-func attemptCheckPlan(config restserver.RemoteWorkerConfig, worktree, preset string, notebook bool) remoteCheckPlan {
-	if notebook {
-		return notebookCheckPlan()
-	}
-	return planRemoteChecks(config, worktree, preset)
 }
 
 // commandChecks reports whether plan runs programs, which a sandboxed Worker
