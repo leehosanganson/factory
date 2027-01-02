@@ -1766,15 +1766,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
-	// Task edits take the admission lock before canceling a job. Match that order.
-	var taskRun bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_task_runs WHERE job_id=$1)`, a.JobID).Scan(&taskRun); err != nil {
+	taskRun, err := lockTaskAdmission(ctx, tx, a.JobID)
+	if err != nil {
 		return err
-	}
-	if taskRun {
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
-			return err
-		}
 	}
 	// Match beginAttempt's job-then-ownership lock order, but do not require a
 	// live lease yet: an exact retry arrives after the first result releases it.
@@ -2169,6 +2163,17 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 	return tx.Commit()
 }
 
+// Stop holds admission and the ticket before canceling the job. Never wait
+// for either while holding a task job. Other finishes still lock the job first.
+func lockTaskAdmission(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	var task bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_task_runs WHERE job_id=$1)`, id).Scan(&task)
+	if err == nil && task {
+		_, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1)
+	}
+	return task, err
+}
+
 func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return Snapshot{}, err
@@ -2180,6 +2185,9 @@ func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 		return Snapshot{}, errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
+	if _, err := lockTaskAdmission(ctx, tx, id); err != nil {
+		return Snapshot{}, err
+	}
 	if err := s.cancelTx(ctx, tx, id); err != nil {
 		return Snapshot{}, err
 	}

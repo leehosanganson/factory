@@ -442,6 +442,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 		// A steer note reads the announcement under the Job lock, which close and take also hold, so a
 		// note cannot become waiting just after its attempt closed.
 		if c.Stop || c.SteerJobID != "" {
+			if _, err = lockTaskAdmission(ctx, tx, c.SteerJobID); err != nil {
+				return ThreadEntry{}, err
+			}
 			if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_jobs WHERE id=$1 FOR UPDATE`, c.SteerJobID); err != nil {
 				return ThreadEntry{}, err
 			}

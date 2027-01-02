@@ -1,8 +1,10 @@
 package restjobs
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func taskRunBook(t *testing.T) (*PostgresStore, *taskBook) {
@@ -110,6 +112,50 @@ func TestPostgresTaskRunRetry(t *testing.T) {
 	must(t, s.FinishRemoteAttempt(c.Attempt, StatusCanceled, VerificationEvidence{}))
 	b.want("first ready", "dependent waiting: first", "independent done")
 }
+func TestPostgresTaskRunFinishSteer(t *testing.T) {
+	s, b := taskRunBook(t)
+	for i := range 12 {
+		b.agentTask(strconv.Itoa(i), "builder", nil)
+	}
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	wait := func(n int) {
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			var count int
+			must(t, s.db.QueryRow(`SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`).Scan(&count))
+			if count >= n {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("missing admission waiter")
+	}
+	for i := range 12 {
+		key := strconv.Itoa(i)
+		c := b.claim("worker", "builder", key)
+		// Queue finish first. A steer holding the job while it waits for
+		// admission will deadlock when the gate opens.
+		gate, err := s.db.Begin()
+		must(t, err)
+		defer gate.Rollback()
+		_, err = gate.Exec(`SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1)
+		must(t, err)
+		finish, steer := make(chan error, 1), make(chan error, 1)
+		go func() { finish <- s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}) }()
+		wait(1)
+		go func() {
+			_, err := s.AddComment(t.Context(), Comment{Author: "alice", ThreadID: b.id, Key: key, Body: "note", SteerJobID: c.Job.ID})
+			steer <- err
+		}()
+		wait(2)
+		must(t, gate.Commit())
+		a, z := <-finish, <-steer
+		if a != nil || z != ErrInvalidTransition {
+			t.Fatalf("finish: %v, steer: %v", a, z)
+		}
+	}
+}
+
 func TestPostgresTaskRunStop(t *testing.T) {
 	for _, order := range []string{"before", "after"} {
 		t.Run(order, func(t *testing.T) {
