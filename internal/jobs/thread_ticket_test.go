@@ -3,11 +3,12 @@ package restjobs
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func runThreadTicketStore(t *testing.T, store ThreadStore) {
@@ -357,13 +358,7 @@ func postgresTicketStore(t *testing.T) *PostgresStore {
 
 func postgresTicketStoreWithConfig(t *testing.T, config Config) *PostgresStore {
 	t.Helper()
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL ticket coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

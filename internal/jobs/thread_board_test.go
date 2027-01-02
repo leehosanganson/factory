@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // latestVersion is the schema version a store has once every embedded migration ran.
@@ -571,7 +572,7 @@ func postgresStorePair(t *testing.T) (*PostgresStore, *PostgresStore) {
 	if err := first.db.QueryRow(`SELECT current_schema()`).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
-	second, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), testConfig())
+	second, err := NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), schema), testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

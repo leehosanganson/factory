@@ -32,7 +32,7 @@ func initialDelivery(t *testing.T) (*PostgresStore, AttemptClaim, string) {
 	return s, a, ticket.Thread.ID
 }
 
-func TestAutomaticCorrectionCheck(t *testing.T) {
+func TestPostgresAutomaticCorrectionCheck(t *testing.T) {
 	s, first, thread := initialDelivery(t)
 	ctx := t.Context()
 	out := testDelivery(first.Job.ID)
@@ -63,7 +63,7 @@ func TestAutomaticCorrectionCheck(t *testing.T) {
 	}
 }
 
-func TestMovedCorrectionCheck(t *testing.T) {
+func TestPostgresMovedCorrectionCheck(t *testing.T) {
 	w := newFilesWorld(t)
 	s, ctx := w.store, t.Context()
 	thread, first := w.ticket("widget")
@@ -106,7 +106,7 @@ func TestMovedCorrectionCheck(t *testing.T) {
 	}
 }
 
-func TestAutomaticDeliveryChecks(t *testing.T) {
+func TestPostgresAutomaticDeliveryChecks(t *testing.T) {
 	for _, end := range []string{"confirmed", "no answer", "lost acknowledgement", "absent", "manual"} {
 		t.Run(end, func(t *testing.T) {
 			s, a, _ := initialDelivery(t)
@@ -186,7 +186,7 @@ func TestAutomaticDeliveryChecks(t *testing.T) {
 	}
 }
 
-func TestDeliveryDescriptionRefused(t *testing.T) {
+func TestPostgresDeliveryDescriptionRefused(t *testing.T) {
 	for _, reason := range []Failure{FailureDescriptionPermission, FailureDescriptionMissing, FailureDescriptionInvalid} {
 		t.Run(string(reason), func(t *testing.T) { checkDescriptionRefused(t, reason) })
 	}
@@ -214,7 +214,7 @@ func checkDescriptionRefused(t *testing.T, reason Failure) {
 	}
 }
 
-func TestCanceledBeforeDispatch(t *testing.T) {
+func TestPostgresCanceledBeforeDispatch(t *testing.T) {
 	s, a, _ := initialDelivery(t)
 	if _, err := s.Cancel(a.Job.ID); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestCanceledBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestExpiredInitialDelivery(t *testing.T) {
+func TestPostgresExpiredInitialDelivery(t *testing.T) {
 	s, a, thread := initialDelivery(t)
 	id, ctx := a.Job.ID, t.Context()
 	if _, err := s.db.Exec("UPDATE factory_rest_worker_ownership SET lease_until=now()-interval '1 minute'"); err != nil {
@@ -269,7 +269,7 @@ func TestExpiredInitialDelivery(t *testing.T) {
 	}
 }
 
-func TestQueuedDelivery(t *testing.T) {
+func TestPostgresQueuedDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
 		check, complete, race bool
@@ -330,7 +330,7 @@ func TestQueuedDelivery(t *testing.T) {
 	}
 }
 
-func TestClosedDelivery(t *testing.T) {
+func TestPostgresClosedDelivery(t *testing.T) {
 	s, a, thread := initialDelivery(t)
 	if err := s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePushRefused}, RemotePublicationResult{}); err != nil {
 		t.Fatal(err)
@@ -343,7 +343,7 @@ func TestClosedDelivery(t *testing.T) {
 	}
 }
 
-func TestRetryChecksSecrets(t *testing.T) {
+func TestPostgresRetryChecksSecrets(t *testing.T) {
 	for _, approve := range []bool{false, true} {
 		s, a, thread := initialDelivery(t)
 		ctx := t.Context()
@@ -409,7 +409,7 @@ func TestRetryChecksSecrets(t *testing.T) {
 	}
 }
 
-func TestDeliveryRefused(t *testing.T) {
+func TestPostgresDeliveryRefused(t *testing.T) {
 	s, a, thread := initialDelivery(t)
 	id, worker, ctx := a.Job.ID, a.Attempt.WorkerID, t.Context()
 	commit := strings.Repeat("a", 40)

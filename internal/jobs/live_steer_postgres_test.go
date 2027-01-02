@@ -1,21 +1,16 @@
 package restjobs
 
 import (
-	"os"
 	"slices"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // A PostgreSQL store reopened while a batch is sending under an expired lease reads it uncertain, the
 // same as SQLite does after a restart.
 func TestPostgresLiveSteerBatchSentBeforeRestartReadsUncertain(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL live steer restart coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -53,13 +48,7 @@ func TestPostgresLiveSteerBatchSentBeforeRestartReadsUncertain(t *testing.T) {
 // Migration 0046 adds the live steer columns to a PostgreSQL database that already has comments, a
 // Thread and a Worker lease. The rows keep their values and the new columns start empty or zero.
 func TestPostgresLiveSteerMigrationKeepsExistingRows(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL live steer migration coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

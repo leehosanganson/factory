@@ -3,9 +3,10 @@ package restjobs
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func checkWebResearchRequest(t *testing.T, store sourcesStore, admit func(string, string, Request) (ThreadSnapshot, bool, error)) string {
@@ -55,13 +56,7 @@ func TestSQLiteWebResearchRequest(t *testing.T) {
 }
 
 func TestPostgresWebResearchRequestAndClaim(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL for PostgreSQL coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

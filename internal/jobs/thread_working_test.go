@@ -2,10 +2,11 @@ package restjobs
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestPersonWorking(t *testing.T) { forEachWorkStore(t, runPersonWorking) }
@@ -149,7 +150,7 @@ func TestPostgresPersonWorkingRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkPersonRestart(t, first, func() ThreadStore {
-		second, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), testConfig())
+		second, err := NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), schema), testConfig())
 		if err != nil {
 			t.Fatal(err)
 		}

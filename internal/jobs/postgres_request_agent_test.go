@@ -5,20 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // A remote claim runs only the Jobs whose requested agent it reports ready, and the
 // retry of a claim ID keeps the agent set it was first made with.
 func TestPostgresRemoteClaimRunsOnlyTheRequestedAgent(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL requested-agent claim coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -106,13 +101,7 @@ func TestPostgresRemoteClaimRunsOnlyTheRequestedAgent(t *testing.T) {
 // One Worker offers several agents of one program. Its claim gets work for each under that agent's own name, and work
 // that names no agent goes to the first.
 func TestPostgresRemoteClaimKeepsAgentsOfOneProgramApart(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL requested-agent claim coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

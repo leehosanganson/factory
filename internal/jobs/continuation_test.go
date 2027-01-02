@@ -43,7 +43,7 @@ func TestPostgresReviewUpdate(t *testing.T) {
 	}
 }
 
-func TestTicketContinuesGitHubReview(t *testing.T) {
+func TestPostgresTicketContinuesGitHubReview(t *testing.T) {
 	s, first, thread := initialDelivery(t)
 	out := ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 3, URL: "https://github.com/acme/widget/pull/3", Branch: "factory/job/" + first.Job.ID, Commit: strings.Repeat("a", 40), State: "open"}
 	if err := s.FinishRemotePublicationAttempt(first.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}); err != nil {

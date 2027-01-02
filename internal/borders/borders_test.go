@@ -51,6 +51,7 @@ var allowed = map[string][]string{
 	"localstack":         {"server", "web"},
 	"modelusage":         {},
 	"netguard":           {},
+	"postgrestest":       {},
 	"projectsfolder":     {},
 	"provider":           {"jobs", "netguard"},
 	"sandbox":            {"harness", "jobs"},
@@ -63,7 +64,7 @@ var allowed = map[string][]string{
 	"webresearch":        {"netguard"},
 	"worker":             {"checkoutput", "harness", "jobs", "provider", "secretscan", "server", "workflow", "workspace"},
 	"worker/runtime":     {"api", "checkoutput", "gateway", "harness", "harness/a2api", "harness/claude", "harness/codex", "harness/gemini", "harness/opencode", "harness/pi", "hostsandbox", "jobs", "projectsfolder", "provider", "sandbox", "secretscan", "server", "webresearch", "worker", "workflow", "workspace"},
-	"worker/runtimetest": {"jobs", "server", "worker"},
+	"worker/runtimetest": {"jobs", "postgrestest", "server", "worker"},
 	"workflow":           {"hostsandbox"},
 	"workspace":          {},
 }

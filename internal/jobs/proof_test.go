@@ -13,7 +13,7 @@ func TestProofTypes(t *testing.T) {
 	}
 }
 
-func TestProofStores(t *testing.T) {
+func TestPostgresProofStores(t *testing.T) {
 	t.Run("memory", func(t *testing.T) {
 		m, err := NewManager(testConfig())
 		if err != nil {

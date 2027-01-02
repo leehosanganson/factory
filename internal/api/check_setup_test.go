@@ -24,7 +24,7 @@ func TestCheckSetupRejectsUnsafeWorkerEvidence(t *testing.T) {
 	}
 }
 
-func TestCheckSetupFromWorkerToTicketAndCompute(t *testing.T) {
+func TestPostgresCheckSetupFromWorkerToTicketAndCompute(t *testing.T) {
 	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 	ticket, _, err := store.AdmitThreadAs("setup-ticket", "admin", restjobs.Request{Repository: "widget", Task: "Check this"})
 	if err != nil {

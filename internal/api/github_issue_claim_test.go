@@ -46,7 +46,7 @@ type issueClaimStore interface {
 	AddComment(context.Context, restjobs.Comment) (restjobs.ThreadEntry, error)
 }
 
-func TestGitHubIssueWorkerRequest(t *testing.T) {
+func TestPostgresGitHubIssueWorkerRequest(t *testing.T) {
 	cfg := restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 128, MaxEventsPerJob: 16, MaxTaskBytes: 65536}
 	t.Run("memory", func(t *testing.T) { checkIssueClaims(t, newTestManager(t, cfg)) })
 	t.Run("SQLite", func(t *testing.T) {

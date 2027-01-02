@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,16 +13,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestPostgresIssueAdmissionCreatesOneThreadAtomically(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL issue-poller integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	adminConfig, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)

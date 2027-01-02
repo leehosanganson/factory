@@ -779,7 +779,7 @@ func TestNotebooksStayWithTheWorkerInMemoryAndSQLite(t *testing.T) {
 }
 
 // The limited notebook moves to the database. Nobody who may not open it learns that from any answer.
-func TestLimitedNotebooksOfTheDatabase(t *testing.T) {
+func TestPostgresLimitedNotebooksOfTheDatabase(t *testing.T) {
 	w := newLeakWorld(t)
 	notes, ok := w.store.leakDatabase.(restjobs.NoteStore)
 	if !ok {

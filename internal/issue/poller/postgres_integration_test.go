@@ -3,7 +3,6 @@ package poller
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,16 +12,11 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 
 	issuepkg "github.com/leehosanganson/factory/internal/issue"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestPostgresProvenanceConflictQuarantinesAndAdvancesScan(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL issue-poller integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	adminConfig, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)

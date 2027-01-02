@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func liveStep(rev int) json.RawMessage { return json.RawMessage(fmt.Sprintf(`{"rev":%d}`, rev)) }
@@ -220,13 +221,7 @@ func TestLivePageStoreSQLiteSurvivesReopening(t *testing.T) {
 }
 
 func TestLivePageStorePostgres(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL live page coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

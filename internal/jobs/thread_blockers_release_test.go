@@ -39,7 +39,7 @@ func readyBlocker(t *testing.T, s blockerTestStore) (PendingStart, string) {
 	return ready[0], b
 }
 
-func TestBlockerAdmissionAccess(t *testing.T) {
+func TestPostgresBlockerAdmissionAccess(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		people, ok := s.(interface{ SetProjectPeople(ProjectPeople) })
 		if !ok {
@@ -79,7 +79,7 @@ func TestBlockerAdmissionAccess(t *testing.T) {
 	})
 }
 
-func TestBlockerReopenConcurrency(t *testing.T) {
+func TestPostgresBlockerReopenConcurrency(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		for _, mode := range []string{"before", "after", "manual", "working", "concurrent"} {
 			t.Run(mode, func(t *testing.T) {
@@ -139,7 +139,7 @@ func TestBlockerReopenConcurrency(t *testing.T) {
 	})
 }
 
-func TestBlockerHandInFullQueue(t *testing.T) {
+func TestPostgresBlockerHandInFullQueue(t *testing.T) {
 	for _, steps := range []int{0, 5} {
 		t.Run(map[int]string{0: "refused", 5: "human"}[steps], func(t *testing.T) {
 			cfg := testConfig()
@@ -190,7 +190,7 @@ func TestBlockerHandInFullQueue(t *testing.T) {
 }
 
 // A waiting ticket shows its blockers on the Board, so the Board must hear when one finishes or opens again.
-func TestBlockerCompletionIsReported(t *testing.T) {
+func TestPostgresBlockerCompletionIsReported(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		id, b := boardTicket(t, s, "waits"), boardTicket(t, s, "blocker")
 		if err := s.SetBlockerAs(id, b, "alice", false, true); err != nil {
@@ -211,7 +211,7 @@ func TestBlockerCompletionIsReported(t *testing.T) {
 }
 
 // A release waits for a change of access that has begun, and the other way round.
-func TestBlockerReleaseAndRevocation(t *testing.T) {
+func TestPostgresBlockerReleaseAndRevocation(t *testing.T) {
 	change := ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}
 	setup := func(t *testing.T) (*PostgresStore, PendingStart) {
 		s := postgresTicketStoreWithConfig(t, testConfig())
@@ -307,7 +307,7 @@ func TestBlockerReleaseAndRevocation(t *testing.T) {
 }
 
 // An older Controller that sets the same agent without a start knows nothing about the waiting one.
-func TestBlockerLegacySameAgent(t *testing.T) {
+func TestPostgresBlockerLegacySameAgent(t *testing.T) {
 	s := postgresTicketStoreWithConfig(t, testConfig())
 	p, b := readyBlocker(t, s)
 	pending := func() bool {
@@ -348,7 +348,7 @@ func TestBlockerLegacySameAgent(t *testing.T) {
 	}
 }
 
-func TestBlockerLimit(t *testing.T) {
+func TestPostgresBlockerLimit(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		id := boardTicket(t, s, "waits")
 		var first string
@@ -378,7 +378,7 @@ func TestBlockerLimit(t *testing.T) {
 }
 
 // One completion releases many tickets, and leaves alone those that wait for something else too.
-func TestBlockerManyDependents(t *testing.T) {
+func TestPostgresBlockerManyDependents(t *testing.T) {
 	const many = 200
 	cfg := testConfig()
 	cfg.MaxRecords = 300
@@ -436,7 +436,7 @@ func TestBlockerManyDependents(t *testing.T) {
 }
 
 // A finished blocker makes room for a new one, and undoing it then holds the ticket no more.
-func TestBlockerLimitAndUndo(t *testing.T) {
+func TestPostgresBlockerLimitAndUndo(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		id := boardTicket(t, s, "waits")
 		blockers := make([]string, 21)
@@ -469,7 +469,7 @@ func TestBlockerLimitAndUndo(t *testing.T) {
 	})
 }
 
-func TestBlockerLimitRace(t *testing.T) {
+func TestPostgresBlockerLimitRace(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
 		id := boardTicket(t, s, "waits")
 		for i := range 19 {
@@ -489,7 +489,7 @@ func TestBlockerLimitRace(t *testing.T) {
 }
 
 // Several links go in one change, which the Board hears about once.
-func TestBlockerRemoveSeveral(t *testing.T) {
+func TestPostgresBlockerRemoveSeveral(t *testing.T) {
 	cfg := testConfig()
 	cfg.MaxEventsPerJob = 50
 	eachBlockerStoreWith(t, cfg, func(t *testing.T, s blockerTestStore) {

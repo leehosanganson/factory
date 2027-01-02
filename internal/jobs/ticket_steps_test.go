@@ -94,7 +94,7 @@ func TestTicketStepDuplicateFields(t *testing.T) {
 	}
 }
 
-func TestTicketStepUpgrade(t *testing.T) {
+func TestPostgresTicketStepUpgrade(t *testing.T) {
 	check := func(t *testing.T, s discussionStore, db *sql.DB, ledger string, migrate func(context.Context) error) {
 		id := boardTicket(t, s, "existing")
 		for _, stmt := range append(rewindTicketSteps(ledger == "factory_rest_schema_migrations"), `DELETE FROM `+ledger+` WHERE name LIKE '%ticket_steps.sql'`) {
@@ -120,7 +120,7 @@ func TestTicketStepUpgrade(t *testing.T) {
 	})
 }
 
-func TestTicketStepQueuedPairs(t *testing.T) {
+func TestPostgresTicketStepQueuedPairs(t *testing.T) {
 	for _, build := range []string{strings.Repeat("a", 64), OwnerStep, SkipStep} {
 		for _, check := range []string{"tester", OwnerStep, SkipStep} {
 			for _, order := range [][2]string{{"build", "check"}, {"check", "build"}} {
