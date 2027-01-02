@@ -92,7 +92,7 @@ func TestNewNotebooksStartInTheDatabase(t *testing.T) {
 	w, notes := newNotesWorld(t)
 	seen := map[string]bool{}
 	for _, test := range []struct{ title, name string }{
-		{"Garden", "garden"}, {"Garden", "garden"}, {" Open notes ", "open-notes"}, {"Ünïcode 🌱", "n-code"}, {"🌱", "notebook"},
+		{"Garden", "garden"}, {"GARDEN", "garden"}, {" Open notes ", "open-notes"}, {"Ünïcode 🌱", "n-code"}, {"🌱", "notebook"},
 		{strings.Repeat("Long ", 12), "long-long-long-long-long-long-lo"}, {"widget", "widget"},
 	} {
 		name := w.made(bobAsks, test.title)
