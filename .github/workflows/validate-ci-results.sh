@@ -33,6 +33,12 @@ expect() {
   fi
 }
 expect true CLASSIFY_RESULT
+expect true QUICK_RESULT
+# The quick answer decides by itself what to run. It must not skip its checks when the change needs them.
+if [[ $BUILD == true && ${QUICK_CHECKED:-} != true ]]; then
+  echo 'the quick answer skipped its checks' >&2
+  exit 1
+fi
 expect true ATTRIBUTION_RESULT
 expect true VULNERABILITY_RESULT
 expect "$BUILD" BUILD_RESULT

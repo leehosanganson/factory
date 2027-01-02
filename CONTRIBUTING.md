@@ -181,6 +181,8 @@ Keep each pull request scoped and reviewable; split unrelated work into separate
 
 The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
 
+**Quick answer** comes first, about two minutes after a push when GitHub has a free computer: format, vet, the web app's rules and dashboard build, and at most one minute of `make test-changed`. A review can start then; only **CI result** allows the merge.
+
 A pull request runs the tests its files can affect and publishes nothing:
 
 | Changed files | Checks |

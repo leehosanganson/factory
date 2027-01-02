@@ -32,6 +32,53 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: .github/workflows/classify-ci-changes.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
 
+  # The first answer to a pull request. It waits for no other job, so it gets a computer before the long ones ask for one.
+  # It finds out by itself what changed. Everything it tests is tested again in full, but only it checks format, vet and
+  # the rules of the web app.
+  quick-answer:
+    name: Quick answer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      checked: ${{ steps.checks.outputs.checked }}
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Find out what changed
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: .github/workflows/classify-ci-changes.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Set up Node.js and pnpm
+        if: steps.changes.outputs.build != 'false'
+        uses: ./.github/actions/node
+
+      - name: Set up Go
+        if: steps.changes.outputs.build != 'false'
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Check format, types, lint and the dashboard build
+        id: checks
+        if: steps.changes.outputs.build != 'false'
+        run: |
+          make --jobs=3 --output-sync=target --no-print-directory fmt-check vet frontend-check
+          echo 'checked=true' >> "$GITHUB_OUTPUT"
+
+      - name: Run the tests nearest to the change, for a minute at most
+        if: steps.changes.outputs.build != 'false' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/workflows/quick-tests.sh "$BASE_SHA" "$HEAD_SHA"
+
   commit-attribution:
     name: Commit attribution
     runs-on: ubuntu-latest
@@ -69,7 +116,7 @@ jobs:
         run: go test ./internal/docscheck
 
   linux-build:
-    name: Linux build, lint, and vet
+    name: Linux build and staticcheck
     runs-on: ubuntu-latest
     needs: [classify]
     if: "!cancelled() && needs.classify.outputs.build != 'false'"
@@ -83,16 +130,10 @@ jobs:
       - name: Set up Node.js and pnpm
         uses: ./.github/actions/node
 
-      - name: Lint the dashboard and check its build
-        run: make frontend-check
-
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.12'
-
-      - name: Check Go formatting
-        run: make fmt-check
 
       - name: Build
         run: make build
@@ -105,9 +146,6 @@ jobs:
 
       - name: Check Kubernetes manifests
         run: make kubernetes-check
-
-      - name: Vet
-        run: make vet
 
       - name: Staticcheck
         run: make lint
@@ -520,6 +558,7 @@ jobs:
       newest: ${{ steps.main.outputs.newest }}
     needs:
       - classify
+      - quick-answer
       - commit-attribution
       - dependency-vulnerabilities
       - linux-build
@@ -543,6 +582,8 @@ jobs:
           BUILD: ${{ needs.classify.outputs.build }}
           SERVER: ${{ needs.classify.outputs.server }}
           WEB: ${{ needs.classify.outputs.web }}
+          QUICK_RESULT: ${{ needs.quick-answer.result }}
+          QUICK_CHECKED: ${{ needs.quick-answer.outputs.checked }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
           VULNERABILITY_RESULT: ${{ needs.dependency-vulnerabilities.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}

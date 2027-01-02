@@ -290,7 +290,7 @@ result() {
   result_of() { if [[ $1 == true ]]; then echo success; else echo skipped; fi; }
   [[ $server$web == *true* ]] && either=success
   [[ $server == true && $web == false ]] && real=success
-  env EVENT_NAME=pull_request BUILD="$build" SERVER="$server" WEB="$web" CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
+  env EVENT_NAME=pull_request BUILD="$build" SERVER="$server" WEB="$web" CLASSIFY_RESULT=success QUICK_RESULT=success QUICK_CHECKED="${build/false/}" ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
     BUILD_RESULT="$(result_of "$build")" GO_TESTS_RESULT="$(result_of "$server")" POSTGRES_RESULT="$(result_of "$server")" \
     SANDBOX_RESULT="$(result_of "$server")" E2E_SANDBOX_RESULT="$(result_of "$server")" E2E_RESULT="$either" JOURNEYS_RESULT="$either" \
     DASHBOARD_E2E_RESULT="$(result_of "$web")" CHANGED_TESTS_RESULT="$(result_of "$web")" REAL_SERVER_RESULT="$real" "$@" "$validator" 2>/dev/null
@@ -298,7 +298,7 @@ result() {
 refuses() {
   if result "$@"; then fail "aggregate accepted invalid job results: $*"; fi
 }
-jobs=(CLASSIFY ATTRIBUTION VULNERABILITY BUILD GO_TESTS POSTGRES SANDBOX E2E_SANDBOX E2E JOURNEYS DASHBOARD_E2E CHANGED_TESTS REAL_SERVER)
+jobs=(CLASSIFY QUICK ATTRIBUTION VULNERABILITY BUILD GO_TESTS POSTGRES SANDBOX E2E_SANDBOX E2E JOURNEYS DASHBOARD_E2E CHANGED_TESTS REAL_SERVER)
 for kind in 'true true true' 'true true false' 'true false true' 'true false false' 'false false false'; do
   read -r -a flags <<< "$kind"
   result "${flags[@]}" || fail "aggregate refused the right results of $kind"
@@ -313,6 +313,8 @@ done
 for job in GO_TESTS POSTGRES SANDBOX E2E_SANDBOX; do refuses true false true "${job}_RESULT=success"; done
 for job in DASHBOARD_E2E CHANGED_TESTS; do refuses true true false "${job}_RESULT=success"; done
 refuses true true false REAL_SERVER_RESULT=skipped
+# The quick answer passed, but it left its checks out although the change needs them.
+for bad in '' false; do refuses true false false QUICK_CHECKED="$bad"; done
 refuses '' true true
 refuses true '' true
 refuses true true maybe
@@ -322,6 +324,26 @@ refuses true true true EVENT_NAME=push
 refuses true true false EVENT_NAME=push CHANGED_TESTS_RESULT=skipped
 refuses true false true EVENT_NAME=push CHANGED_TESTS_RESULT=skipped
 refuses false false false EVENT_NAME=push
+
+# The quick tests: a failure fails the check, also when the time ends after it. Only the end of the time does not.
+quick_tests() {
+  local wanted=$1 code=0
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$tmp_root/bin/make"
+  (cd "$TEST_REPO" && PATH="$tmp_root/bin:$PATH" QUICK_TESTS_SECONDS=1 "$repo_root/.github/workflows/quick-tests.sh" HEAD~1 HEAD) > "$tmp_root/quick.log" 2>&1 || code=$?
+  [[ $code == "$wanted" ]] || fail "quick tests ended with $code, expected $wanted: $2"
+}
+mkdir -p "$tmp_root/bin"
+touch "$tmp_root/bin/make"
+chmod +x "$tmp_root/bin/make"
+new_repo quick-tests
+add_and_commit internal/api/change.go
+quick_tests 0 'echo ok'
+quick_tests 2 'echo "Failed: TestChange"; exit 2'
+grep -Fq 'make test-changed' "$tmp_root/quick.log" || fail 'a failed quick test must name the command that repeats it'
+quick_tests 0 'echo ok; sleep 5'
+grep -Fq 'Time is up' "$tmp_root/quick.log" || fail 'the quick tests must say when they did not finish'
+quick_tests 1 'echo "Failed: TestChange"; sleep 5'
+quick_tests 0 '[[ $* == *test-changed && -n $FACTORY_CHECK_SKIPPED && $(tr "\0" " " < "$FACTORY_CHANGED_FILES") == "internal/api/change.go " ]]'
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
 if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v[0-9]+/{found=1} END{exit !found}' "$workflow"; then
@@ -341,6 +363,7 @@ for required in \
   '            run: make test-without-coverage' \
   '        run: ${{ matrix.run }}' \
   '        run: make lint' \
+  '          make --jobs=3 --output-sync=target --no-print-directory fmt-check vet frontend-check' \
   "run: go test ./internal/localstack -run '^TestStartGuideMatchesTheComposeFile\$'" \
   '  dashboard-browser-e2e:' \
   'run: make test-dashboard-e2e' \
@@ -369,6 +392,20 @@ fi
 if grep -A4 '^  dependency-vulnerabilities:' "$workflow" | grep -Fq 'if:'; then
   fail 'the dependency vulnerability scan must run unconditionally'
 fi
+# The quick answer comes first only when it waits for no other job.
+if sed -n '/^  quick-answer:$/,/^    steps:/p' "$workflow" | grep -qE '^    (needs|if):'; then
+  fail 'the quick answer must not wait for another job or be skipped'
+fi
+# CI result waits for every other job except the images that are published after it, and hands each result to the validator.
+waits=$(sed -n '/^  ci-result:$/,/^    steps:/s/^      - //p' "$workflow" | sort)
+all_jobs=$(sed -n '/^jobs:$/,$s/^  \([a-z0-9-]*\):$/\1/p' "$workflow" | grep -vxE 'ci-result|dev-images' | sort)
+[[ $waits == "$all_jobs" ]] || fail "CI result must wait for every job: $(diff <(echo "$waits") <(echo "$all_jobs"))"
+for job in $all_jobs; do
+  name=$(sed -nE "s/^          ([A-Z0-9_]+_RESULT): \\$\{\{ needs\.$job\.result \}\}\$/\1/p" "$workflow")
+  [[ -n $name ]] || fail "CI result does not look at $job"
+  grep -qE "^expect .* $name\$" "$validator" || fail "the validator does not check $name"
+done
+
 # Each job runs with its group, and the aggregate looks at every job.
 either="needs.classify.outputs.server != 'false' || needs.classify.outputs.web != 'false'"
 while IFS='|' read -r job condition; do
