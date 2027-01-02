@@ -2787,24 +2787,6 @@ func lockSQLiteWrites(t *testing.T, path string) func() {
 	}
 }
 
-func initE2ERepository(t *testing.T, root string) {
-	t.Helper()
-	// Without maintenance.auto Git tidies the repository in the background, while a test compares its files.
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "maintenance.auto", "false"}, {"config", "user.name", "E2E"}, {"config", "user.email", "e2e@localhost"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("baseline\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "README.md"}, {"commit", "-q", "-m", "baseline"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-}
-
 func waitForProcessURL(t *testing.T, childDone <-chan error, readyPath, logPath string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

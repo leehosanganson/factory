@@ -33,15 +33,6 @@ import (
 	"github.com/leehosanganson/factory/internal/workspace"
 )
 
-type runtimeExecutor func(context.Context, restjobs.Snapshot) error
-
-func (f runtimeExecutor) Execute(ctx context.Context, request restjobs.Snapshot, _ restjobs.AttemptHandle) restworker.ExecutionResult {
-	return restworker.ExecutionResult{Err: f(ctx, request)}
-}
-func (runtimeExecutor) Complete(context.Context, restjobs.Snapshot, restjobs.AttemptHandle, restworker.ExecutionResult) error {
-	return nil
-}
-
 type scheduleDispatchProbe struct {
 	calls  atomic.Int32
 	errors atomic.Int32
@@ -332,10 +323,6 @@ func TestRunWorkerBootIDEntropyFailureStopsBeforeControllerOrStore(t *testing.T)
 		t.Fatalf("runWorker() error = %v, want sanitized entropy failure before controller setup", err)
 	}
 }
-
-type errorReader struct{}
-
-func (errorReader) Read([]byte) (int, error) { return 0, errors.New("private entropy failure detail") }
 
 func TestRunWorkersDisabledListenerFailureClosesStoreAndSanitizesError(t *testing.T) {
 	for _, backend := range []string{restserver.PersistenceBackendSQLite, restserver.PersistenceBackendPostgres} {
@@ -2086,61 +2073,6 @@ func testResultsBase(t *testing.T) string {
 
 func intPointer(value int) *int { return &value }
 
-func runtimeFixture(t *testing.T) (restserver.Config, string) {
-	t.Helper()
-	base, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(base, "repo")
-	if err := os.Mkdir(root, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "REST server test"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(root, "tracked"), []byte("baseline\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "tracked"}, {"commit", "-q", "-m", "baseline"}} {
-		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-	key := "runtime-test-key"
-	keyPath := filepath.Join(t.TempDir(), "key")
-	if err := os.WriteFile(keyPath, []byte(key), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	config := restserver.DefaultConfig()
-	config.Repositories = map[string]string{"trusted": root}
-	config.Harness = restserver.HarnessConfig{Executable: "pi", Args: []string{"{system_prompt}", "{task}"}}
-	config.APIKeyFile = keyPath
-	const operatorToken = "runtime-named-operator-token"
-	digest := sha256.Sum256([]byte(operatorToken))
-	verifierPath := filepath.Join(t.TempDir(), "operator-verifier.json")
-	verifier, err := json.Marshal(struct {
-		Version    int `json:"version"`
-		Principals []struct {
-			ID          string `json:"id"`
-			TokenSHA256 string `json:"token_sha256"`
-		} `json:"principals"`
-	}{Version: 1, Principals: []struct {
-		ID          string `json:"id"`
-		TokenSHA256 string `json:"token_sha256"`
-	}{{ID: "runtime-operator", TokenSHA256: hex.EncodeToString(digest[:])}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(verifierPath, verifier, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	config.Principals = []restserver.PrincipalConfig{{ID: "runtime-operator", Role: "operator", TokenFile: verifierPath, Enabled: true}}
-	return config, key
-}
-
 func waitForStatus(t *testing.T, url string, status int) {
 	t.Helper()
 	deadline := time.Now().Add(serverWait)
@@ -2161,8 +2093,3 @@ func waitForStatus(t *testing.T, url string, status int) {
 // second connection that never sends a request, and http.Server.Shutdown waits on that connection
 // for up to five seconds, so a shutdown deadline shorter than that would fail at random.
 var runtimeTestClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-
-// serverWait bounds how long a test waits for a server to start or stop.
-// http.Server.Shutdown may wait up to five seconds for a keep-alive
-// connection that never sent a request, so the bound must exceed that.
-const serverWait = 15 * time.Second

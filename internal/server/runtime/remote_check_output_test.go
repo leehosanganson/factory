@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,15 +16,6 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
-
-// untimed copies checks without how long they took, which no test can know.
-func untimed(checks []restjobs.VerificationCheck) []restjobs.VerificationCheck {
-	checks = slices.Clone(checks)
-	for i := range checks {
-		checks[i].DurationMS = 0
-	}
-	return checks
-}
 
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()

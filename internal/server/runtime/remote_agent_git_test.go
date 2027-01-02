@@ -6,7 +6,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,8 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -2654,64 +2650,6 @@ func TestPostgresAnswerAfterUncertainPublication(t *testing.T) {
 			t.Fatalf("answer after uncertain=%t: %s %+v %v", uncertain, got.Status, got.Verification, err)
 		}
 	}
-}
-
-// runtimePostgresStore is a store in a schema of its own in the test database.
-func runtimePostgresStore(t *testing.T) *restjobs.PostgresStore {
-	t.Helper()
-	store, _ := runtimePostgresStoreWithExpiry(t)
-	return store
-}
-
-func runtimePostgresStoreWithExpiry(t *testing.T) (*restjobs.PostgresStore, func(string)) {
-	t.Helper()
-	store, db := runtimePostgresStoreWithDB(t)
-	return store, func(id string) {
-		t.Helper()
-		if _, err := db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func runtimePostgresStoreWithDB(t *testing.T) (*restjobs.PostgresStore, *sql.DB) {
-	t.Helper()
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to let a real store decide")
-	}
-	config, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal("invalid test PostgreSQL URL")
-	}
-	scoped, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal("invalid test PostgreSQL URL")
-	}
-	admin := stdlib.OpenDB(*config)
-	t.Cleanup(func() { _ = admin.Close() })
-	schema := fmt.Sprintf("factory_agent_git_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(`CREATE SCHEMA ` + schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _, _ = admin.Exec(`DROP SCHEMA ` + schema + ` CASCADE`) })
-	query := scoped.Query()
-	query.Set("search_path", schema)
-	scoped.RawQuery = query.Encode()
-	store, err := restjobs.OpenPostgresStore(scoped.String(), restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 8, MaxEventsPerJob: 8})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.CloseStore() })
-	db, err := sql.Open("pgx", scoped.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return store, db
 }
 
 func TestStartAgainAfterRefusedPush(t *testing.T) {

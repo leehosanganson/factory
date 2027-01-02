@@ -16,8 +16,6 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-const skippedUnchanged = "No project files changed. Checks skipped."
-
 func TestForceAddedIgnoredFileRunsChecksBeforePublication(t *testing.T) {
 	checkPublishedPage(t, "*.html\n", `git add -f index.html`)
 }
@@ -270,13 +268,4 @@ func TestConfiguredChecksBeatAutoChecksAndOptOutReportsMissingConfiguration(t *t
 	if !containsLimitation(finished.Evidence.Limitations, restjobs.LimitationNoChecksConfigured) {
 		t.Fatalf("opt-out limitation: %+v", finished.Evidence.Limitations)
 	}
-}
-
-func containsLimitation(limitations []string, want string) bool {
-	for _, limitation := range limitations {
-		if limitation == want {
-			return true
-		}
-	}
-	return false
 }
