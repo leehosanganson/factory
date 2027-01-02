@@ -403,12 +403,47 @@ export class Factory {
       { cwd: resolve(import.meta.dirname, '../..'), encoding: 'utf8' });
   }
 
-  async workerCall(path: string, body: object) {
-    const response = await fetch(this.controller + '/v1/worker/' + path, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + this.workerKey, 'Content-Type': 'application/json', 'Factory-Working-Notes': '1', 'Factory-No-Publish': '1' }, body: JSON.stringify(body),
+  expireWorkerCode() {
+    this.sql("UPDATE factory_worker_codes SET expires_at=clock_timestamp()-interval '1 second' WHERE used_at IS NULL");
+  }
+
+  private readonly joined = new Map<string, string>();
+
+  async joinComputer(name: string, code: string) {
+    const key = 'fwk_' + randomBytes(32).toString('hex');
+    const response = await fetch(this.controller + '/v1/worker/join', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, code, key }),
     });
-    if (!response.ok || response.status === 204 && path === 'claims') throw new Error(path + ': ' + response.status);
+    if (!response.ok || (await response.json()).worker_id !== name) throw new Error('Join failed: ' + response.status);
+    this.joined.set(name, key);
+  }
+
+  async probeComputer(name: string) {
+    const response = await fetch(this.controller + '/v1/worker/probe', { method: 'POST', headers: { Authorization: 'Bearer ' + this.joined.get(name) } });
+    return response.status;
+  }
+
+  async workerCall(path: string, body: object, key = this.workerKey) {
+    const response = await fetch(this.controller + '/v1/worker/' + path, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Factory-Working-Notes': '1', 'Factory-No-Publish': '1' }, body: JSON.stringify(body),
+    });
+    if (!response.ok || response.status === 204 && path === 'claims' && key === this.workerKey) throw new Error(path + ': ' + response.status);
     return response;
+  }
+
+  async reportAgents(name: string) {
+    const key = this.joined.get(name)!;
+    const worker = { worker_id: name, boot_id: 'boot-one' };
+    const agents = ['claude', 'pi'].map(adapter => ({ name: adapter, adapter, result: 'idle', revision: 0, validation: 0 }));
+    const reply = await (await this.workerCall('harness', { ...worker, created_agents: true, agents }, key)).json();
+    for (const agent of agents) {
+      const asked = reply.agents[agent.name];
+      agent.revision = asked.revision;
+      agent.validation = asked.validation;
+      if (asked.status === 'pending') agent.result = 'passed';
+    }
+    await this.workerCall('harness', { ...worker, created_agents: true, agents }, key);
+    await this.workerCall('claims', { ...worker, claim_id: 'join', ready_agents: ['claude'], repositories: ['local'], agent_briefs: true, execution_ready: true }, key);
   }
 
   private front(port: number): Promise<string> {

@@ -5718,8 +5718,12 @@
         }
       },
       "JoinedComputerList": {
-        "type": "object", "required": ["computers"],
-        "properties": { "computers": { "type": "array", "items": { "$ref": "#/components/schemas/JoinedComputer" } } }
+        "type": "object", "required": ["computers", "can_join", "local_only"],
+        "properties": {
+          "computers": { "type": "array", "items": { "$ref": "#/components/schemas/JoinedComputer" } },
+          "can_join": { "type": "boolean", "description": "The server supports Worker codes and offers the local repository." },
+          "local_only": { "type": "boolean", "description": "The address used for this request is a loopback address, unreachable from other computers." }
+        }
       },
       "JoinedComputer": {
         "type": "object", "required": ["id", "name", "joined_at", "online"],

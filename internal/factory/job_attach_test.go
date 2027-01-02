@@ -31,7 +31,10 @@ func TestAttachCancellationDetachesAndWorkerCanBeReattached(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := filepath.Join(t.TempDir(), "fake-agent")
-	body := "#!/bin/sh\nsleep 0.3\ncase \"$2\" in *'Stage completed'*) echo PASS ;; *) echo agent-output ;; esac\n"
+	body := `#!/bin/sh
+while [ ! -f "$0.release" ]; do sleep 0.01; done
+case "$2" in *'Stage completed'*) echo PASS ;; *) echo agent-output ;; esac
+`
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +49,19 @@ func TestAttachCancellationDetachesAndWorkerCanBeReattached(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(configDir))
 
 	workerDone := make(chan error, 1)
-	go func() { workerDone <- RunJobWorker("attach-cancel", store.Root()) }()
+	go func() {
+		workerDone <- RunJobWorker("attach-cancel", store.Root())
+		close(workerDone)
+	}()
+	release := func() {
+		if err := os.WriteFile(script+".release", nil, 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() {
+		release()
+		<-workerDone
+	})
 	waitFor(t, 3*time.Second, func() bool {
 		job, err := store.GetJob("attach-cancel")
 		return err == nil && job.Status == "running"
@@ -77,6 +92,7 @@ func TestAttachCancellationDetachesAndWorkerCanBeReattached(t *testing.T) {
 	if err != nil || job.Status != "running" {
 		t.Fatalf("detaching changed worker lifecycle: status=%q err=%v", job.Status, err)
 	}
+	release()
 	select {
 	case err := <-workerDone:
 		if err != nil {

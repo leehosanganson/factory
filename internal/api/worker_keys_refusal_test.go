@@ -185,7 +185,7 @@ func TestAServerWithoutPostgreSQLTakesNoComputers(t *testing.T) {
 	wantAnswer(t, "join", tryJoin(h, "K7QM-2XPD-9HTV", testWorkerKey("a"), "desk"), http.StatusNotFound, "not_found")
 	wantAnswer(t, "a key", remoteRequest(h, "/v1/worker/probe", "", testWorkerKey("a")), http.StatusUnauthorized, "unauthenticated")
 	wantAnswer(t, "the shared secret", remoteRequest(h, "/v1/worker/probe", "", remoteTestSecret), http.StatusNoContent, "")
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"computers":[]}` {
+	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"computers":[],"local_only":false}` {
 		t.Errorf("list: %d %s", w.Code, w.Body)
 	}
 }
@@ -463,7 +463,7 @@ func TestARemovedComputerLosesItsKeyAndWhatItSaid(t *testing.T) {
 	wantAnswer(t, "remove", asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""), http.StatusNoContent, "")
 	wantAnswer(t, "its next report", remoteRequest(h, folderSyncPath, report, key), http.StatusUnauthorized, "unauthenticated")
 	wantAnswer(t, "remove again", asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""), http.StatusNotFound, "not_found")
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); strings.TrimSpace(w.Body.String()) != `{"computers":[]}` {
+	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); strings.TrimSpace(w.Body.String()) != `{"can_join":true,"computers":[],"local_only":false}` {
 		t.Errorf("still listed: %s", w.Body)
 	}
 	if h.folders.mu.Lock(); len(h.folders.projects) != 0 {

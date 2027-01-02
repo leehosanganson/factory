@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -383,4 +384,63 @@ func TestGitHubIssues(t *testing.T) {
 	call("POST", path, input, 429)
 	now = now.Add(30 * time.Minute)
 	call("GET", path, "", 200)
+}
+
+func TestGitHubReportReadSurvivesAReload(t *testing.T) {
+	var hold, edited atomic.Bool
+	entered, release := make(chan struct{}), make(chan struct{})
+	fake := newIntakeIssueFake(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/repos/octo/gadgets/issues") {
+			fake.server.Config.Handler.ServeHTTP(w, r)
+			return
+		}
+		if hold.CompareAndSwap(true, false) {
+			close(entered)
+			<-release
+		}
+		report := issueOneJSON
+		if edited.Load() {
+			report = strings.ReplaceAll(report, "Users see a blank page.", "Users see an error.")
+		}
+		_, _ = w.Write([]byte(report))
+	}))
+	defer server.Close()
+	h := newGitHubTestHandler(t, server.URL)
+	h.config.MaxTaskBytes = 65536
+	connectGitHub(t, h, githubTestToken)
+	if addGitHubProject(h, "octo/gadgets").Code != 201 {
+		t.Fatal("connect")
+	}
+	w := intakeCall(h, "POST", "/v1/projects/gadgets/github-issues", `{"repository":"octo/gadgets","id":101,"number":1}`)
+	var added struct{ Ticket string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &added) != nil {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	edited.Store(true)
+	hold.Store(true)
+	ctx, leave := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r := httptest.NewRequest("GET", "/v1/threads/"+added.Ticket, nil).WithContext(ctx)
+		h.getThread(httptest.NewRecorder(), r, added.Ticket, restserver.Principal{ID: "admin", Role: "operator"})
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("the ticket never read its report")
+	}
+	leave()
+	// Give a read that ends with its page the time to end.
+	select {
+	case <-done:
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	<-done
+	if got := intakeCall(h, "GET", "/v1/threads/"+added.Ticket, "").Body.String(); !strings.Contains(got, "Users see an error.") {
+		t.Fatalf("the reload still shows the old report: %s", got)
+	}
 }

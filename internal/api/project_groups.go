@@ -13,7 +13,7 @@ import (
 )
 
 // Projects that hold several folders. What a person sees of them, and so everything decided or answered here, comes
-// from ProjectGroups of access.go. No answer may tell that a project or folder exists which the person cannot open: it
+// from ProjectGroups of access_projects.go. No answer may tell that a project or folder exists which the person cannot open: it
 // answers like one that does not exist, and a folder in such a project like one that stands alone.
 
 // maxProjectGroupsPerPerson counts the projects a person made and still sees. A limit for the whole server would tell

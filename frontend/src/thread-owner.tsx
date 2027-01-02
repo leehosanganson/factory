@@ -14,6 +14,8 @@ export type OwnerFields = { owner?: string; owner_name?: string; owner_mine?: bo
 // People change their names while others have Factory open, so the list is read again this often and when the window is used again.
 const peopleRefreshMs = 30000;
 
+export type People = ReturnType<typeof usePeople>;
+
 // usePeople loads the people a request can be assigned to, once the session is signed in, and keeps their names fresh. A failed load leaves the list as it was. loaded is false until the first list is here, so an empty one is not taken for everyone being gone.
 export function usePeople(enabled: boolean, csrf: string, accountName?: string) {
   const [people, setPeople] = useState<Person[]>([]);

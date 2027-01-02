@@ -17,7 +17,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   // The server is reached over HTTPS with a certificate made for the run. The browser accepts it as a whole: when only the page
   // accepts it (ignoreHTTPSErrors), Playwright's Chromium 1208 crashes with SIGTRAP in about one invitation journey in ten.
-  use: { ignoreHTTPSErrors: true, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', launchOptions: { ...(process.env.JOURNEY_OUT ? { slowMo: 350 } : {}), args: ['--ignore-certificate-errors'], ...(executablePath ? { executablePath } : {}) } },
+  use: { ignoreHTTPSErrors: true, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', launchOptions: { ...(process.env.JOURNEY_OUT ? { slowMo: 350 } : {}), args: ['--ignore-certificate-errors', '--host-resolver-rules=MAP factory.test 127.0.0.1'], ...(executablePath ? { executablePath } : {}) } },
   projects: [
     { name: 'computer', use: devices['Desktop Chrome'] },
     { name: 'phone', grep: /@phone/, use: devices['Pixel 7'] },
