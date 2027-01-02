@@ -34,7 +34,7 @@ assignees: ''
 
 Editable OpenPencil design (fixed revision, for new or substantially changed screens):
 
-<!-- A rough draft made in the app itself, on a branch that is never merged, with sample data. CONTRIBUTING.md, "Write a journey down", has the command that makes everything below. Say in one line why this form was picked. Show the phone and the computer, and the iPad when its layout differs. Include the state that is hardest to get right: empty, crowded, waiting or failed. Show `journey.png` here in the issue, and `film.webp` when something moves: people understand the change by looking at them.
+<!-- A rough draft made in the app itself, on a branch that is never merged, with sample data. CONTRIBUTING.md, "Write a journey down", has the command that makes everything below. Say in one line why this form was picked. Show the phone and the computer, and the iPad when its layout differs. Start from the newest main. Show the way in, one picture for each check of the user stories, and the state that is hardest to get right: empty, crowded, waiting or failed. Show `journey.png` here in the issue, and `film.webp` when something moves: people understand the change by looking at them.
 A small change needs one picture only. No screen? Show the command and its output, the message, or the request and its answer in a code block, and remove the rest of this part. -->
 
 | Computer | Phone |
@@ -42,6 +42,8 @@ A small change needs one picture only. No screen? Show the command and its outpu
 | | |
 
 Agreed journey: <!-- link to the folder on the mock-ups branch by its commit, and the commit of main that the draft started from -->
+
+Design check: <!-- link to the comment that says "Design check: ready", by someone who did not draw it: .agents/skills/ui-design/references/design-check.md -->
 
 **What changes from today**
 
@@ -68,5 +70,5 @@ Agreed journey: <!-- link to the folder on the mock-ups branch by its commit, an
 
 - [ ] Every check above is true in the running app.
 - [ ] Each check has an automated test that stays: a user journey marked with this issue's number, or a browser test. This issue says why when a check cannot have one.
-- [ ] For a screen, the pull request compares the running app with the agreed journey, and every difference is repaired or explained.
+- [ ] For a screen, the pull request compares each agreed state with the running app under **Design compared**, and every difference is repaired or agreed here.
 - [ ] The documentation says what works now.

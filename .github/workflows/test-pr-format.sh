@@ -80,4 +80,45 @@ fails "$title" "$linked$header| X | Tried | Output | Maybe | Test |"
 if message=$(PR_TITLE=$title PR_BODY="${closed/TestRestart/}" PR_NUMBER=42 "$check" 2>&1) || ! grep -iq 'row 2' <<<"$message"; then
   echo 'FAIL: expected the missing test to name row 2' >&2; exit 1
 fi
+
+# A changed screen is compared with its agreed design.
+export PR_SCREENS=$'frontend/src/board.tsx\nfrontend/src/styles/board.css'
+commit=0123456789abcdef0123456789abcdef01234567
+attached=https://github.com/user-attachments/assets/1-2
+agreed="![Agreed](https://raw.githubusercontent.com/org/repo/$commit/7/phone.png)"
+built='![Built](https://example.org/b.png)'
+table=$'\n\n## Design compared\n\n| Screen and state | Agreed | Built | What differs and why |\n| --- | --- | --- | --- |\n'
+checked=$'\n\nDesign check: https://github.com/org/repo/issues/7#issuecomment-12\n'
+fails "$title" "$closed"
+passes "$title" "$closed$table| Phone, failed | $agreed | $built | none |$checked"
+passes "$title" "$closed$table| Phone, failed | $agreed | $built | Answer is grey: see the decision in #7 |"$'\n\nDesign check: [passed](https://github.com/org/repo/issues/7#issuecomment-12)'
+passes "$title" "$closed"$'\n\n## Design compared\n\nNo design: a repair, the screen looks as before.'
+for reason in '<reason>' 'TBD' 'N/A' ''; do
+  fails "$title" "$closed"$'\n\n## Design compared\n\nNo design: '"$reason"
+done
+passes "$title" "$closed$table| Label | ![New label]($attached) | ![Label]($attached) | none |"$'\n\nDesign check: https://github.com/org/repo/pull/42#issuecomment-12'
+fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\nNo design: a repair'"$checked"
+fails "$title" "$closed${table/| --- | --- | --- | --- |/not a table}| Phone | $agreed | $built | none |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |$table| Computer | | | |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\n'"${table##*compared}| Computer | | | |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |${table/| --- | --- | --- | --- |/not a table}| Computer | $agreed | $built | none |$checked"
+for picture in '<img width="300">' '![Built](x)' '![Built](https://example.org/README.md)' '[Demo](https://example.org/)'; do
+  fails "$title" "$closed$table| Phone | $agreed | $picture | none |$checked"
+done
+fails "$title" "$closed$table| Phone | https://github.com/org/repo/blob/$commit/README.md | $built | none |$checked"
+fails "$title" "$linked$header$first$(sed -n '/^## Design compared/,/^## End/p' "$(git rev-parse --show-toplevel)/.github/PULL_REQUEST_TEMPLATE.md" | sed '$d')"
+fails "$title" "$closed"$'\n\n## Design compared\n\nLooks the same.'
+fails "$title" "$closed$table$checked"
+fails "$title" "$closed$table| Phone, failed | $agreed | $built | none |"
+fails "$title" "$closed$table| Phone, failed | $agreed | $built | |$checked"
+fails "$title" "$closed$table| | $agreed | $built | none |$checked"
+fails "$title" "$closed$table| Phone, failed | $agreed | as agreed | none |$checked"
+fails "$title" "$closed$table| Phone, failed | ${agreed/$commit/mock-ups} | $built | none |$checked"
+fails "$title" "$closed$table| Phone, failed | $agreed | none |$checked"
+fails "$title" "$closed$table| Phone, failed | $agreed | $built | none |"$'\n'"| Phone, empty | | $built | none |$checked"
+for title in 'refactor(web): split the board #42' 'docs(web): describe the board #42'; do
+  passes "$title" "$closed"
+done
+passes 'build(deps): bump something' 'Bumps x.' 'dependabot[bot]'
+unset PR_SCREENS
 echo 'All pull request format tests passed.'
