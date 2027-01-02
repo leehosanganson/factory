@@ -19,6 +19,7 @@ func TestAFalseDescriptionIsNamed(t *testing.T) {
 		want   string
 	}{
 		"agent version": {func(d *description) { d.Agents["Claude Code"] = "1.0.0" }, `the version of Claude Code is "1.0.0" in worker.json and "`},
+		"image label":   {func(d *description) { d.Agents["Codex"] = "1.0.0" }, `the label factory.agents of factory-sandbox-agent is "claude=`},
 		"missing agent": {func(d *description) { delete(d.Agents, "Pi") }, `the version of Pi is "" in worker.json`},
 		"processor":     {func(d *description) { d.Processors = []string{"amd64"} }, `the list of processors is "amd64" in worker.json and "amd64 arm64"`},
 		"base":          {func(d *description) { d.Images[0].Base = "debian:13" }, `the base of factory-sandbox-agent is "debian:13" in worker.json`},

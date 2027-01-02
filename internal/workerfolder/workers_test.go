@@ -327,6 +327,18 @@ func compareFiles(worker description, from sources) []string {
 		base, packages, user := stage(from.dockerfile, image.Target)
 		differ("the base of "+image.Name, image.Base, base, "Dockerfile")
 		differ("the user of "+image.Name, image.User, user, "Dockerfile")
+		if image.Name == "factory-sandbox-agent" {
+			var agents []string
+			for _, agent := range workers.Agents {
+				agents = append(agents, agent.Command+"="+worker.Agents[agent.Name])
+			}
+			slices.Sort(agents)
+			label := ""
+			if match := regexp.MustCompile(`(?m)^LABEL factory\.agents="(.*)"$`).FindStringSubmatch(between(from.dockerfile, " AS "+image.Target+"\n", "\nFROM ")); match != nil {
+				label = match[1]
+			}
+			differ("the label factory.agents of "+image.Name, strings.Join(agents, " "), label, "Dockerfile")
+		}
 		said := slices.DeleteFunc(slices.Sorted(maps.Keys(image.Tools)), func(tool string) bool { return tool == "node" })
 		slices.Sort(packages)
 		differ("the list of tools of "+image.Name, strings.Join(said, " "), strings.Join(packages, " "), "Dockerfile")

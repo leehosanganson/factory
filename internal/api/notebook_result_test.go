@@ -45,8 +45,7 @@ func (m notebookReviewManager) Get(id string) (restjobs.Snapshot, error) {
 }
 
 func TestNotebookReviewRunDetails(t *testing.T) {
-	clock := time.Now()
-	handler := notebookTestHandler(t, &clock)
+	handler := sourcesTestHandler(t)
 	notebookWorkerSync(handler)
 	id := finishedNotebookJob(t, handler, "result-job", "plan", "Draft the plan")
 	job, err := handler.manager.Get(id)
@@ -56,7 +55,7 @@ func TestNotebookReviewRunDetails(t *testing.T) {
 	job.ClaimedAgent = "private-id"
 	handler.harness.agents = map[string]*agentHarness{job.ClaimedAgent: {adapter: "claude"}}
 	job.Verification = &restjobs.VerificationEvidence{
-		Run:         &restjobs.RunSummary{Service: "anthropic", Isolation: restjobs.IsolationSandbox},
+		Run:         &restjobs.RunSummary{Service: "anthropic", Isolation: restjobs.IsolationSandbox, RunFacts: restjobs.RunFacts{WorkerProfile: "Standard", Program: "Claude Code", ProgramVersion: "2.1.358"}},
 		Limitations: []string{restjobs.LimitationNotebookChecksSkipped},
 		Reply:       "private reply",
 	}
@@ -67,9 +66,16 @@ func TestNotebookReviewRunDetails(t *testing.T) {
 		response, _ := historyAnswer(t, handler, http.MethodGet, "/v1/folder/notebooks/plan/results/"+id, "", notebookResultDTO{OK: true, Data: json.RawMessage(`{"pages":[],"agent":"private-id","run":{"service":"anthropic"}}`)})
 		return strings.TrimSpace(response.Body.String())
 	}
-	if got := review(); got != `{"kept":false,"pages":[],"truncated":false,"agent":"Claude Code","run":{"service_label":"Anthropic","isolation":"sandbox"},"checks_skipped":true}` {
+	if got := review(); got != `{"kept":false,"pages":[],"truncated":false,"agent":"Claude Code","run":{"service_label":"Anthropic","isolation":"sandbox","worker_profile":"Standard","program":"Claude Code","program_version":"2.1.358"},"checks_skipped":true}` {
 		t.Fatalf("unexpected notebook review: %s", got)
 	}
+	// The operator did not start this job of alice. Another person who may open the notebook does not learn that it exists.
+	handler.manager = manager
+	got := teammateRequest(handler, "bob", http.MethodGet, "/v1/folder/notebooks/plan/results/"+id, "")
+	if job.Submitter != "alice" || got.Code != http.StatusNotFound {
+		t.Fatalf("bob reads the review of %s: %d %s", job.Submitter, got.Code, got.Body)
+	}
+	handler.manager = notebookReviewManager{manager, job}
 	_, call := historyAnswer(t, handler, http.MethodPost, "/v1/folder/notebooks/plan/results/"+id+"/keep", "", notebookResultDTO{OK: true, Data: json.RawMessage(`{"done":true}`)})
 	var args map[string]string
 	if err := json.Unmarshal(call.Args, &args); err != nil {

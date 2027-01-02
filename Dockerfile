@@ -101,6 +101,8 @@ ENTRYPOINT ["/factory-sandbox-helper"]
 # process; the helper itself stops what agents and checks leave running.
 FROM agent-tools AS sandbox-agent
 LABEL factory.working-notes="1"
+# The versions in agent-tools/package.json. A Worker tells them to the server with each run.
+LABEL factory.agents="claude=2.1.358 codex=0.180.0 gemini=0.74.1 opencode=1.19.6 pi=1.12.0"
 RUN apk add --no-cache bash git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
     && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp
 COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json

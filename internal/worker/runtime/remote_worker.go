@@ -122,6 +122,10 @@ type remoteWorkerClient struct {
 	sandbox *sandboxExecutor
 	// host runs every agent and check in the host sandbox when it is on.
 	host *hostsandbox.Sandbox
+	// profile is the name and version of this Worker, as Linux/1.0.0.
+	profile string
+	// versions is nil where this Worker starts no agent to ask it.
+	versions *agentVersions
 }
 
 // useHostSandbox makes every agent run and check in the host sandbox.
@@ -382,6 +386,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 		req.Header.Set("Factory-Database-Notes", "1")
+		c.setRunFacts(req.Header)
 		if c.offersWorkingNotes() {
 			req.Header.Set("Factory-Working-Notes", "1")
 			req.Header.Set("Factory-Note-Sources", "1")
@@ -1268,6 +1273,15 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	if len(configuredNativeHarnesses(config)) > 0 {
 		done := make(chan struct{})
 		go func() { defer close(done); client.cleanTickets(controlCtx, config) }()
+		defer func() { stopControl(); <-done }()
+	}
+	client.profile = workerProfile(config)
+	if client.sandbox == nil && client.hasNativeRuns() {
+		client.versions = newAgentVersions(client.agentPrograms(), func(ctx context.Context, path string) (string, error) {
+			return programVersion(ctx, client.host, path)
+		})
+		done := make(chan struct{})
+		go func() { defer close(done); client.versions.run(controlCtx) }()
 		defer func() { stopControl(); <-done }()
 	}
 	if config.ProjectsFolder != "" {

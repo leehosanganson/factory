@@ -3,6 +3,7 @@ package sandbox_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,6 +190,46 @@ func TestPreflightWorkingNotes(t *testing.T) {
 		report, err := sandbox.Preflight(t.Context(), cfg, sandbox.PreflightOptions{})
 		if err != nil || report.WorkingNotes != (mode == "notes") {
 			t.Fatal(mode, report.WorkingNotes, err)
+		}
+	}
+}
+
+// An image that someone built from Factory's has its label, and can have other agents.
+func TestPreflightBelievesOnlyThePublishedImage(t *testing.T) {
+	const label = "claude=2.1.358 pi=1.12.0"
+	published := "ghcr.io/leehosanganson/factory-sandbox-agent@sha256:" + strings.Repeat("a", 64)
+	for name, test := range map[string]struct {
+		origin string
+		want   map[string]string
+	}{
+		"published":           {label + "\n" + published, map[string]string{"claude": "2.1.358", "pi": "1.12.0"}},
+		"also pushed":         {label + "\nregistry.example/mine@sha256:1 " + published, map[string]string{"claude": "2.1.358", "pi": "1.12.0"}},
+		"built here":          {label + "\n", nil},
+		"pushed elsewhere":    {label + "\nregistry.example/factory-sandbox-agent@sha256:1", nil},
+		"similar name":        {label + "\nghcr.io/leehosanganson/factory-sandbox-agent-mine@sha256:1", nil},
+		"digest in the label": {label + "|" + published + " \n", nil},
+		"JSON in the label":   {label + `","digests":["` + published + `"],"x":"` + "\n", nil},
+		"before the label":    {"\n" + published, map[string]string{}},
+		"label with a flaw":   {"claude=2.1.358 pi=latest\n" + published, nil},
+	} {
+		cfg, dir := preflightSetup(t, "ok", hostInfo)
+		mustWrite(t, filepath.Join(dir, "image-origin"), test.origin+"\n", 0o600)
+		report, err := sandbox.Preflight(t.Context(), cfg, sandbox.PreflightOptions{})
+		if err != nil || !maps.Equal(report.AgentVersions, test.want) {
+			t.Errorf("%s: %v %v, want %v", name, report.AgentVersions, err, test.want)
+		}
+	}
+}
+
+// The name in this package must stay the one that the workflow publishes.
+func TestPublishedImageIsTheOneOfTheWorkflow(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/images.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"\n  REGISTRY: ghcr.io/leehosanganson\n", "\n          - name: factory-sandbox-agent\n"} {
+		if !strings.Contains(string(workflow), line) {
+			t.Errorf("images.yml has no line %q, so correct publishedImage in preflight.go", strings.TrimSpace(line))
 		}
 	}
 }
