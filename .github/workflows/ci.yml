@@ -182,7 +182,7 @@ jobs:
           - name: Dashboard browser E2E (1 of 6)
             script: test:e2e:main
             args: --shard=1/6
-            weights: &dashboard-weights '509:647:722:610:735:533'
+            weights: &dashboard-weights '489:700:604:622:750:591'
             report: dashboard-1
           - name: Dashboard browser E2E (2 of 6)
             script: test:e2e:main
