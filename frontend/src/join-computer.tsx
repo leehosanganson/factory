@@ -17,6 +17,9 @@ export function useJoinComputer(csrf: string) {
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState('');
   const pending = useRef<AbortController | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const opened = useRef(false);
   const waiting = typeof panel === 'object' && 'waiting' in panel ? panel.waiting : undefined;
   const connected = typeof panel === 'object' && 'connected' in panel ? panel.connected : undefined;
   useAnnounce(connected && `${connected} connected`);
@@ -37,6 +40,11 @@ export function useJoinComputer(csrf: string) {
   }, [attempt]);
 
   useEffect(() => () => pending.current?.abort(), []);
+  // The button that was pressed is gone by now, and the keyboard's place with it.
+  useEffect(() => {
+    if (document.activeElement === document.body && (panel || opened.current)) (panel ? section : add).current?.focus({ preventScroll: true });
+    opened.current = !!panel;
+  }, [panel]);
   function cancel() {
     pending.current?.abort();
     setPanel(undefined);
@@ -74,8 +82,10 @@ export function useJoinComputer(csrf: string) {
           setAttempt(n => n + 1);
         } else if (result.status === 'expired') setPanel('expired');
         else timer = window.setTimeout(check, 2000);
-      } catch {
-        if (!controller.signal.aborted) setError('Could not check the code.');
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        if ((cause as ApiError).status === 404) setPanel('expired');
+        else setError('Could not check the code.');
       }
     }
     function stop() { clearTimeout(timer); request?.abort(); }
@@ -89,8 +99,8 @@ export function useJoinComputer(csrf: string) {
   }, [waiting, error]);
 
   const tools = panel && !connected ? <IconButton icon="close" label="Cancel" onClick={cancel}/>
-    : joined?.can_join && <button className="page-create" onClick={() => void create()}>Add a computer</button>;
-  const content = panel && !connected && <section className="join-computer" aria-label="Add a computer">
+    : joined?.can_join && <button ref={add} className="page-create" onClick={() => void create()}>Add a computer</button>;
+  const content = panel && !connected && <section ref={section} tabIndex={-1} className="join-computer" aria-label="Add a computer">
     {panel === 'local' ? <><strong>Other computers can’t reach localhost.</strong><span>Set <code>FACTORY_UI_HOSTNAME</code> to a name they can reach.</span></>
       : panel === 'expired' ? <div className="agent-row"><strong className="join-expired">Code too old</strong><button className="secondary" onClick={() => void create()}>Get new code</button></div>
       : error ? <ListError message={error} retry={() => waiting ? setError('') : void create()}/>

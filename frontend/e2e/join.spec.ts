@@ -23,7 +23,7 @@ async function compute(page: Page, info: TestInfo) {
   });
   await page.route('**/ui/api/v1/worker-codes/one', route => {
     server.reads++;
-    return route.fulfill(server.status === 'failed' ? { status: 503 } : { json: { status: server.status, worker_id: 'mac-mini' } });
+    return route.fulfill(server.status === 'failed' ? { status: 503 } : server.status === 'lost' ? { status: 404 } : { json: { status: server.status, worker_id: 'mac-mini' } });
   });
   await openAgent(page, '#settings/compute', info);
   await expect(button(page, add)).toBeVisible();
@@ -116,6 +116,23 @@ test('retry reads the same code; hiding, cancelling and leaving stop checks', as
   await expect(button(page, 'Copy code')).toHaveCount(0);
   await page.clock.fastForward(10000);
   expect(server.reads).toBe(3);
+});
+
+test('the keyboard keeps its place, and a code the server lost can be replaced', async ({ page }, info) => {
+  const server = await compute(page, info);
+  await button(page, add).press('Enter');
+  const panel = page.getByRole('region', { name: add });
+  await expect(panel).toBeFocused();
+  await button(page, 'Cancel').press('Enter');
+  await expect(button(page, add)).toBeFocused();
+  server.status = 'lost';
+  await button(page, add).press('Enter');
+  await expect(panel.getByText('Code too old')).toBeVisible();
+  server.status = 'waiting';
+  await button(page, 'Get new code').press('Enter');
+  await expect(panel).toBeFocused();
+  await expect(panel.getByText('Waiting for the computer…')).toBeVisible();
+  expect(server.creates).toBe(3);
 });
 
 test('a used code stops checks and announces the connection once across Compute refreshes', async ({ page }, info) => {
