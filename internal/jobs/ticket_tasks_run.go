@@ -157,3 +157,59 @@ func taskClaimAllowed(ctx context.Context, tx *sql.Tx, rule *projectRule, job st
 	}
 	return rule.people.mayStart(starter, submitter, owner), nil
 }
+
+// RecoverTasks retries admission, never execution. Recheck the list under
+// the same locks as a finish, including after another Controller won.
+func (s *PostgresStore) RecoverTasks(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id FROM factory_threads t WHERE tasks_started_by<>'' AND NOT tasks_stopped AND completed_at IS NULL
+ AND EXISTS(SELECT FROM factory_ticket_tasks k WHERE k.thread_id=t.id AND k.state='open' AND k.agent<>''
+ AND NOT EXISTS(SELECT FROM factory_ticket_task_runs r WHERE r.task_id=k.id AND r.revision=k.revision)
+ AND NOT EXISTS(SELECT FROM factory_ticket_task_waits w JOIN factory_ticket_tasks p ON p.id=w.waits_for WHERE w.task_id=k.id AND p.state='open'))
+ AND NOT EXISTS(SELECT FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=t.id AND j.status IN ('queued','running'))`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var result error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := s.recoverTicketTasks(ctx, id); err != nil {
+			result = err
+		}
+	}
+	return result
+}
+func (s *PostgresStore) recoverTicketTasks(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, id); err != nil {
+		return err
+	}
+	tasks, err := readTasks(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err = s.advanceTasks(ctx, tx, id, tasks, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

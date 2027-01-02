@@ -227,3 +227,28 @@ func TestPostgresTaskRunWorkers(t *testing.T) {
 	}
 	b.want("build done", "extend done")
 }
+
+func TestPostgresTaskRunRecovery(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("second", "builder", nil)
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	c := b.claim("worker", "builder", "one")
+	recover := func() { must(t, s.RecoverTasks(t.Context())) }
+	recover()
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 1 {
+		t.Fatal("duplicated running task")
+	}
+	s.config.QueueCapacity = -s.config.MaxConcurrentJobs
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}))
+	s.config.QueueCapacity = 8
+	recover()
+	recover()
+	snap, err = s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 2 || snap.Jobs[1].Status != StatusQueued {
+		t.Fatal("expected one recovered run")
+	}
+}

@@ -294,6 +294,9 @@ func (f *startFailures) failed(ctx context.Context, what string) {
 }
 
 func (h *Handler) drainStarts(ctx context.Context) {
+	if tasks, ok := h.manager.(interface{ RecoverTasks(context.Context) error }); ok && tasks.RecoverTasks(ctx) != nil {
+		h.startLog.failed(ctx, "waiting tasks could not be started")
+	}
 	store, err := h.blockerStore()
 	if err != nil {
 		return
