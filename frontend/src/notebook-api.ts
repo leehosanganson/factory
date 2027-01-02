@@ -41,7 +41,7 @@ export const downloadFailure = "Factory couldn't prepare this download. Try agai
 
 export class NotebookError extends Error {
   code: string;
-  // pages names the pages a refusal is about, such as the pages that clash or changed since a Keep.
+  // pages names the pages a refusal is about, such as the notes that changed since they were read.
   pages: string[];
   constructor(code: string, message: string, pages: string[] = [], readonly result?: Receipt) {
     super(message);

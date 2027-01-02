@@ -269,21 +269,16 @@ Then('the note {string} in {string} still says {string}', async ({ page }, title
   await noteSays(page, words);
 });
 
-When('I keep what the agent did in {string}', async ({ page }, title: string) => {
-  await page.getByRole('main').getByRole('button', { name: title, exact: true }).click();
-  await page.getByRole('button', { name: 'Approve these changes', exact: true }).click();
-});
-When('I let the agent combine the changes', async ({ page }) => {
-  await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-});
-Then('the result says {string}', async ({ page }, words: string) => {
-  await page.getByRole('link', { name: 'Review the combined changes', exact: true }).click({ timeout: 45_000 });
-  await expect(page.getByRole('main').getByText(words, { exact: true })).toBeVisible();
-});
-Then('I can keep the combined changes', async ({ page }) => {
-  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Kept. These changes are now in your notes.')).toBeVisible();
+const changedNote = (page: Page, title: string) => page.getByRole('list', { name: 'Changed notes' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+async function chooseVersion(page: Page, title: string, version: RegExp) {
+  await page.getByRole('button', { name: `Choose version for ${title}`, exact: true }).click();
+  await changedNote(page, title).getByRole('radio', { name: version }).check();
+}
+When('I choose the agent’s version of {string}', ({ page }, title: string) => chooseVersion(page, title, /’s version$/));
+When('I keep my version of {string}', ({ page }, title: string) => chooseVersion(page, title, /^(Your version|Existing note)$/));
+Then('I choose again for {string}', async ({ page }, title: string) => {
+  await expect(changedNote(page, title)).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
 });
 
 Given('the trip notes are in the database', ({ factory }) => { factory.tripNotes(); });

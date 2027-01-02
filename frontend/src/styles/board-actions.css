@@ -95,17 +95,12 @@
 .frame-messages { margin-bottom: var(--space-4); }
 .peek-messages { padding: var(--space-3) var(--space-6) 0; }
 @media (max-width: 1199px) { .peek-messages { padding: var(--space-3) var(--space-4) 0; } }
-.review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */
 .undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the details row; the time caption gives way to it. A Backlog line has no chip, so it keeps its time. */
 .workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: calc(-1 * var(--space-1)); }
 .workbench .ticket-label:not(.backlog-list .ticket-label) > .undo-chip ~ .ticket-when { display: none; }
-/* On a notebook result the chip sits on its own row, lined up with the words above it, with its full 44px. */
-.review-state:has(> .undo-chip) { flex-direction: column; align-items: flex-start; gap: 0; }
-.review-state > .undo-chip { margin-block: 0; margin-inline-start: calc(-1 * var(--space-1)); }
 /* The card draws its title's focus ring around the whole card, so the action bar inside the card never covers it. */
 .workbench .request-card > .ticket-open:focus-visible { outline: none; box-shadow: none; }
 .workbench .request-card:has(> .ticket-open:focus-visible) {

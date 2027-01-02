@@ -73,7 +73,7 @@ export function namesPicture(text: string, file: string) {
 type Run = { kind: 'same' | 'added' | 'removed'; text: string };
 
 // For plain prose, match unchanged words even between edits. Bound the table for long notes;
-// larger edits and markup use the same before/after blocks as a folder review.
+// larger edits and markup use before/after blocks.
 export function wordChanges(before: string, after: string): Run[] | undefined {
   if (!before || !after || /[^\p{L}\p{M}\p{N}\s.,;:!?“”'’"()-]/u.test(before + after)) return;
   const words = (text: string) => text.match(/[\p{L}\p{M}\p{N}]+|\s+|./gu) ?? [];

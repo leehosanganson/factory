@@ -8,7 +8,7 @@ import { Picture, PictureFolder } from './picture';
 
 type Content = { path: string; text: string };
 export type NotePage = {
-  regions: []; path: string; title: string; status: string; id: string; seen: string; choice: boolean;
+  path: string; title: string; status: string; id: string; seen: string; choice: boolean;
   original: Content | null; current: Content | null; occupied?: Content;
   proposed: string | null; combined: string | null;
 };
@@ -16,7 +16,7 @@ type Props = { decision: NotebookDecision; folder: string; Heading: 'h2' | 'h3' 
 const priority = (page: NotePage) => page.choice ? 0 : page.status === 'added' ? 1 : page.status === 'removed' ? 3 : 2;
 const title = (note: Content) => note.path.replace(/^pages\//, '').replace(/\.md$/, '');
 
-export function DatabaseNotes({ review, ...props }: Props & { review: NonNullable<NotebookDecision['database']> }) {
+export function DatabaseNotes({ review, ...props }: Props & { review: NonNullable<NotebookDecision['review']> }) {
   const { name, busy, choose, picks } = props.decision;
   const count = review.pages.length;
   return <PageLinks name={name} pages={null}>
@@ -31,7 +31,7 @@ export function DatabaseNotes({ review, ...props }: Props & { review: NonNullabl
 }
 
 function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
-  const { database, busy, picks, choose, changed } = decision;
+  const { review, busy, picks, choose, changed } = decision;
   const occupied = takenName(page);
   const { current, original, proposed, combined, status, choice, id } = page;
   const [open, setOpen] = useState(false);
@@ -39,12 +39,12 @@ function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
   const pick = picks[id];
   const select = (value: Pick) => choose({ ...picks, [id]: value });
   const removed = status === 'removed';
-  const finished = database?.result;
+  const finished = review?.result;
   // The icon already says that a whole note is new or removed.
   const block = removed || status === 'added' ? 'review-block note-whole' : 'review-block';
   const recheck = !finished && changed?.includes(id);
   const mine = status === 'added' && current ? 'Existing note' : 'Your version';
-  const agent = `${database?.agent || 'Agent'}’s version`;
+  const agent = `${review?.agent || 'Agent'}’s version`;
   const action = pick === 'mine' ? mine : pick === 'agent' ? agent : 'Choose version';
   const currentPictures = current?.text === original?.text ? folder + '/before' : 'pictures';
   const showing = pick === 'mine' ? current?.text : proposed;
@@ -71,12 +71,12 @@ function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
   const keptText = choice ? proposed : combined;
   const shownText = choice ? proposed : after;
   const extraPictures = useMemo(() => {
-    if (!keptText || !database?.pictures.length) return [];
+    if (!keptText || !review?.pictures.length) return [];
     const labels = pictureLinks(keptText);
     const visible = pictureLinks(shownText ?? '', true);
-    return database.pictures.filter(({ file }) => namesPicture(keptText, file) && !visible.has(file))
+    return review.pictures.filter(({ file }) => namesPicture(keptText, file) && !visible.has(file))
       .map(({ file }) => <Picture key={file} address={encodeURIComponent(file)} alt={labels.get(file) ?? file} />);
-  }, [keptText, shownText, database?.pictures]);
+  }, [keptText, shownText, review?.pictures]);
   return <li className="review-page" data-recheck={recheck || undefined} tabIndex={recheck ? -1 : undefined}>
     <div className="review-page-head">
       <span className="review-page-mark" data-status={status}><Icon name={removed ? 'pageRemoved' : status === 'added' ? 'pageNew' : 'pageChanged'} /></span>

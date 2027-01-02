@@ -277,9 +277,9 @@ export function RequestReview(props: ReviewProps) {
   const notesRun = latest?.id ?? '';
   const decision = useNotebookReview({ name: notesJob?.specification?.repository ?? '', jobID: notesJob?.id ?? '', csrf: session.csrf || '',
     onUpdate: () => props.ticketChanged(thread.id),
-    ticket: { run: notesRun, about: JSON.stringify([thread.updated_at, thread.completed_at, notesRun]), done: !open } });
-  // An earlier result stands in the discussion only when it is known to wait, or was decided just now.
-  const notesShown = notesJob === latest || !!decision.refusal || open && !!decision.review && (!!decision.outcome || !decision.review.kept);
+    ticket: { about: JSON.stringify([thread.updated_at, thread.completed_at, notesRun]), done: !open } });
+  // An earlier result stands in the discussion while the ticket is open.
+  const notesShown = notesJob === latest || !!decision.refusal || open && !!decision.review;
   // Until it is read it may still wait, so the row is its own and Approve does not come before it.
   const notesUnread = !decision.review && decision.loadError !== 'missing';
   // A change to code that still waits takes the row once the notes are kept.

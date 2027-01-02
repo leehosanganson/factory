@@ -32,7 +32,12 @@ Every run on a project folder (code, GitHub/Git link, or notebook) — including
 
 Agent changes never overwrite shared notes automatically, and notebook runs skip automated checks. Review every change before keeping it.
 
-- **PostgreSQL notes** use atomic multi-note decisions (`POST .../results/{job}/decide`) with auto-merge when non-overlapping or manual `mine`/`agent` picks on conflict.
-- **Folder notebooks** support `keep`, partial `keep`, `discard`, `restore-before`, agent [combine](note-history.md#combining-clashing-folder-results), and [hand choice](note-history.md#choosing-by-hand).
+| Button | Effect |
+| --- | --- |
+| Keep / Drop, or Remove / Keep note | Takes or leaves one change. Every change starts as taken, merged with what people wrote meanwhile |
+| Choose version | Your version or the agent's, when both changed the same lines. Only yours can be chosen while another note has the name the agent wants. Confirm waits for this choice |
+| Confirm | Saves all choices together. If a note changed meanwhile, nothing is saved and the note is marked **Changed** to choose again. Dropping everything leaves the ticket open |
+
+The web app has no buttons for the older results of folder notebooks; those have only API routes.
 
 See [Note results](../reference/note-results.md) for routes, fields, limits, and errors, and [Note sources](../reference/note-sources.md) for attaching source files and web research.

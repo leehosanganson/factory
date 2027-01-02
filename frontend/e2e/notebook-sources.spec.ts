@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen } from './notebook-screens.js';
 
-// Choosing source files for a hand-off, and seeing them in the result's review, against mocked routes.
+// Choosing source files for a hand-off, against mocked routes.
 const pageText = '# Thesis notes\n\nChapter two needs the survey results.';
 const task = 'Summarise what the survey found about commute times.';
 const created = '2026-12-14T09:00:00Z';
@@ -29,19 +29,13 @@ function pageInfo() {
 }
 
 // serveFolder answers the notebook routes. listed is the sources list the hand-off form reads.
-function serveFolder(listed: { sources: object[]; skipped: object[] }, given: string[] = ['Survey 2026.pdf', 'Budget 2026.docx', 'interview-notes.txt', 'a.md']) {
+function serveFolder(listed: { sources: object[]; skipped: object[] }) {
   return (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
     if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'thesis', title: 'Thesis' }] } });
     if (path === '/working') return route.fulfill({ json: { hand_offs: [], more: false } });
     if (path === '/thesis/pages') return route.fulfill({ json: { pages: [pageInfo()], truncated: false, skipped: [] } });
     if (path === '/thesis/sources') return route.fulfill({ json: { ...listed, truncated: false, folder: folderPath } });
-    if (path === `/thesis/results/${jobID}`) {
-      return route.fulfill({ json: {
-        kept: false, truncated: false, sources: given,
-        pages: [{ path: 'pages/sources-j-commute.md', title: 'Commute times', status: 'added', regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 3, before: '', after: '# Commute times\n\nMost people commute under 30 minutes (Survey 2026.pdf, p. 4). A bus pass costs 80 a month (Budget 2026.docx, section 2). The table is in data.md.\n\n| Area | Minutes |\n| --- | ---: |\n| North | 25 (Survey 2026.pdf, pp. 7–8) |\n| South | 40 |\n\nAbout 12% cycle (Survey 2026.pdf). Most want a shorter trip (interview-notes.txt). See https://example.org/2026 for the 2025 figures.\n\n1. Read the survey first\n2. Most drive (Survey 2026.pdf p. 9)\n\n- [ ] Ask the council @2026-12-18' }] }],
-      } });
-    }
     return route.fulfill({ json: { page: pageInfo(), content: pageText } });
   };
 }
@@ -118,22 +112,6 @@ test('a hand-off without chosen sources sends no sources, and an empty folder sa
   await form.getByLabel('Describe the work').fill(task);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect.poll(() => posted).toEqual([{ repository: 'thesis', task }]);
-});
-
-test('the review names the sources the hand-off gave and which ones the changed text names', async ({ page }) => {
-  await signIn(page, { sources, skipped: [] });
-  await page.evaluate((hash) => { window.location.hash = hash; }, `#notebook/thesis/result/${jobID}`);
-  await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-  const list = page.getByRole('list', { name: 'Sources you gave the agent' });
-  // a.md is part of data.md in the changed text, which does not name it.
-  await expect(list.getByRole('listitem')).toHaveText(['Survey 2026.pdf (named in these changes: p. 4, pp. 7–8, p. 9)', 'Budget 2026.docx (named in these changes: section 2)', 'interview-notes.txt (named in these changes, with no page or section)', 'a.md (not named in these changes)']);
-  // Only the South row states a number with no source: the cited lines, the web link line, the table rule, the
-  // numbered step and the dated task are left out.
-  const unsourced = page.locator('.review-unsourced');
-  await expect(unsourced.locator('summary')).toHaveText('1 added line with a number names no source');
-  await unsourced.locator('summary').click();
-  await expect(page.getByRole('list', { name: 'Added lines with no source' }).getByRole('listitem')).toHaveText(['South · 40']);
-  await checkScreen(page, 'review-sources', { dark: true, tap: false });
 });
 
 const existsMessage = (file: string) => `You already have a file called ${file}. Rename your copy and add it again.`;
