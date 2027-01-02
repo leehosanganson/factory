@@ -6,6 +6,7 @@ import { Sheet } from './layer';
 import { ListError, LoadingRows } from './page';
 
 export const joinedPath = '/v1/joined-computers';
+const sharingGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/compose-local-control-plane.md#share-factory-with-others';
 type Joined = { can_join: boolean; local_only: boolean; computers: { id: string; name: string; online: boolean; last_seen_at?: string }[] };
 type Code = { id: string; command: string; code: string };
 type Status = { status: 'waiting' | 'expired' } | { status: 'used'; worker_id: string };
@@ -17,6 +18,7 @@ export function useJoinComputer(csrf: string) {
   const [attempt, setAttempt] = useState(0);
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState('');
+  const [coded, setCoded] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const pending = useRef<AbortController | null>(null);
   const waiting = typeof panel === 'object' && 'waiting' in panel ? panel.waiting : undefined;
@@ -29,15 +31,18 @@ export function useJoinComputer(csrf: string) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<Joined>(joinedPath, { signal: controller.signal }).then(data => {
+    const load = () => api<Joined>(joinedPath, { signal: controller.signal }).then(data => {
       if (!controller.signal.aborted) { setJoined(data); setFailed(false); }
     }).catch((cause: ApiError) => {
       if (controller.signal.aborted) return;
       if (cause.status === 404) setJoined({ can_join: false, local_only: false, computers: [] });
       setFailed(cause.status !== 404);
     });
-    return () => controller.abort();
-  }, [attempt]);
+    void load();
+    // A code still works after the window is closed, so its computer can join at any time.
+    const timer = coded ? window.setInterval(() => { if (!document.hidden) void load(); }, 5000) : undefined;
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [attempt, coded]);
 
   useEffect(() => () => pending.current?.abort(), []);
   function cancel() {
@@ -53,7 +58,9 @@ export function useJoinComputer(csrf: string) {
     setPanel('creating');
     try {
       const code = await api<Code>('/v1/worker-codes', { method: 'POST', signal: controller.signal }, csrf);
-      if (!controller.signal.aborted) setPanel({ waiting: code });
+      if (controller.signal.aborted) return;
+      setCoded(true);
+      setPanel({ waiting: code });
     } catch (cause) {
       if (controller.signal.aborted) return;
       const failure = cause as ApiError;
@@ -96,7 +103,7 @@ export function useJoinComputer(csrf: string) {
   // A button that was pressed can be gone in the next step. Without this the keyboard would lose its place.
   useEffect(() => {
     if (panel && document.activeElement === document.body) title.current?.focus();
-  }, [panel]);
+  }, [panel, error]);
 
   const tools = joined?.can_join && <button className="page-create" aria-haspopup="dialog" onClick={() => void create()}>Add a computer</button>;
   const code = waiting || expired;
@@ -104,13 +111,14 @@ export function useJoinComputer(csrf: string) {
   const sheet = (guide: string, arrived: (id: string) => ReactNode) => panel && <Sheet open className="request-composer join-sheet" labelledBy="join-title" onClose={cancel}>
     <div className="join-heading"><h2 id="join-title" ref={title} tabIndex={-1}>Add a computer</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
     {connected ? arrived(connected)
-      : panel === 'local' ? <p><strong>Other computers can’t reach localhost.</strong> Set <code>FACTORY_UI_HOSTNAME</code> to a name they can reach.</p>
+      : panel === 'local' ? <p><strong>Other computers can’t reach localhost.</strong> <a href={sharingGuide} target="_blank" rel="noopener noreferrer">Share this server</a> under a name they can reach.</p>
       : error ? <ListError message={error} retry={() => waiting ? setError('') : void create()}/>
       : code ? <>
         <p>Do this on the computer where agents should work.</p>
         <ol className="join-steps">
           <li><a href={guide} target="_blank" rel="noopener noreferrer">Install Factory</a></li>
-          <li><span>Run this command to connect it</span><CopyLine label="Command" value={code.command}/></li>
+          <li><span>Run this command to connect it</span><CopyLine label="Command" value={code.command}/>
+            <p className="join-note">On a Mac, add <code>--no-sandbox</code>. Agents can then change everything your account can.</p></li>
           <li><span>Enter this code when it asks</span>{expired
             ? <div className="join-old"><strong>Code too old</strong><button className="secondary" onClick={() => void create()}>Get new code</button></div>
             : <CopyLine label="Code" value={code.code}/>}</li>

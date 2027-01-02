@@ -26,7 +26,7 @@ cd factory
 go build -o bin/factory ./cmd/factory
 ```
 
-4. **Join**, or go on with step 5 to write the settings yourself. After you update [every server process](rest-worker.md#a-key-for-each-computer), sign in as an admin at an address the new computer can reach. Open **Settings → Compute → Add a computer**. Copy the command to the new computer. If you built Factory in step 3, replace `factory` at the start with `./bin/factory`. Run it, then copy the code separately when it asks. Other accounts can read a command line. The code works once, for 15 minutes. If it expires, select **Get new code**.
+4. **Join**, or go on with step 5 to write the settings yourself. After you update [every server process](rest-worker.md#a-key-for-each-computer), sign in as an admin at an address the new computer can reach. Open **Settings → Compute → Add a computer**. Copy the command to the new computer. If you built Factory in step 3, replace `factory` at the start with `./bin/factory`. On a Mac, add `--no-sandbox`. Run it, then copy the code separately when it asks. Other accounts can read a command line. The code works once, for 15 minutes. If it expires, select **Get new code**.
 
 Keep the window open. It names the computer by itself. Once you start the Worker, it shows which agents are ready and what the others need. To disconnect just this computer, open its page and confirm **Remove computer**. Its key stops working immediately.
 

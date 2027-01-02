@@ -9,14 +9,14 @@ const command = 'factory worker join https://factory.example.com';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function compute(page: Page, info: TestInfo) {
-  const server = { localOnly: false, status: 'waiting', reads: 0, creates: 0, command, available: true };
+  const server = { localOnly: false, joined: [] as { id: string; name: string; online: boolean }[], status: 'waiting', reads: 0, creates: 0, command, available: true };
   await mockAgents(page, []);
   await page.route('**/ui/api/v1/compute', route => route.fulfill({ json: { compute: server.status !== 'used' ? [] : [{
     id: 'mac-mini', online: true, agents: [], harnesses: [
       { name: 'claude', program: 'Claude Code', ready: true }, { name: 'pi', program: 'Pi', ready: false, reason: 'credentials_unavailable' },
     ],
   }] } }));
-  await page.route('**/ui/api/v1/joined-computers', route => route.fulfill({ json: { can_join: server.available, local_only: server.localOnly, computers: [] } }));
+  await page.route('**/ui/api/v1/joined-computers', route => route.fulfill({ json: { can_join: server.available, local_only: server.localOnly, computers: server.joined } }));
   await page.route('**/ui/api/v1/worker-codes', route => {
     server.creates++;
     return route.fulfill({ json: { id: 'one', command: server.command, code: 'example-code' } });
@@ -71,7 +71,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
   await page.reload();
   await button(page, add).click();
   await expect(page.getByRole('paragraph').getByText('Other computers can’t reach localhost.')).toBeVisible();
-  await expectSizes(page.getByText('FACTORY_UI_HOSTNAME'), { width: phone ? 169 : 157, height: phone ? 20 : 18, text });
+  await expect(page.getByRole('link', { name: 'Share this server' })).toHaveAttribute('href', /#share-factory-with-others$/);
   expect(server.creates).toBe(2);
 });
 
@@ -134,6 +134,26 @@ test('the keyboard keeps its place, and a code the server lost can be replaced',
   await expect(panel.getByRole('heading', { name: add })).toBeFocused();
   await expect(panel.getByText('Waiting for the computer…')).toBeVisible();
   expect(server.creates).toBe(3);
+  server.status = 'failed';
+  await button(page, 'Copy code').focus();
+  const again = button(page, 'Try again');
+  await expect(again).toBeVisible();
+  await expect(panel.getByRole('heading', { name: add })).toBeFocused();
+  server.status = 'waiting';
+  await again.press('Enter');
+  await expect(panel.getByText('Waiting for the computer…')).toBeVisible();
+  await expect(panel.getByRole('heading', { name: add })).toBeFocused();
+});
+
+test('a computer that joins after the window is closed appears in the list', async ({ page }, info) => {
+  const server = await compute(page, info);
+  await page.clock.install();
+  await button(page, add).click();
+  await expect(page.getByText('Waiting for the computer…')).toBeVisible();
+  await button(page, 'Close').click();
+  server.joined = [{ id: 'shelf', name: 'shelf', online: false }];
+  await page.clock.fastForward(5000);
+  await expect(page.getByRole('list', { name: 'Compute' }).getByText('shelf')).toBeVisible();
 });
 
 test('a used code stops checks and announces the connection once across Compute refreshes', async ({ page }, info) => {
