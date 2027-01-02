@@ -369,10 +369,8 @@ export class Factory {
     this.run('postgres', postgresBinary('postgres'), ['-D', database, '-k', socket, '-c', 'listen_addresses=', '-c', 'fsync=off']);
     const token = randomBytes(32).toString('hex');
     const repository = this.repository('controller-local');
-    const port = await freePort();
-    this.controller = `http://127.0.0.1:${port}`;
-    const config = this.file('server.json', JSON.stringify({
-      mode: 'local_process', execution: { mode: 'local' }, listen_address: `127.0.0.1:${port}`,
+    const settings = {
+      mode: 'local_process', execution: { mode: 'local' },
       repositories: { local: repository, ...(tags.includes('@tripNotes') && { trails: this.repository('trip-local') }) }, provider: this.provider,
       harness: { executable: '/bin/false', args: ['{system_prompt}', '{task}'] },
       api_key_file: this.file('api-key', randomBytes(32).toString('hex')),
@@ -382,9 +380,23 @@ export class Factory {
       workers_enabled: false,
       remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', this.workerKey) },
       web_ui: { enabled: true, sign_in_providers: signIn, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
-    }));
-    this.server = this.run('server', binary, ['server', '--config', config], { ...github, FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
-    await until('Factory did not start.', async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).ok, () => this.log('server') + this.log('postgres'));
+    };
+    const environment = { ...github, FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) };
+    // A free port can be taken by another journey before the server binds it; then the server starts again on another.
+    let port: number;
+    for (let attempt = 1; ; attempt++) {
+      port = await freePort();
+      this.controller = `http://127.0.0.1:${port}`;
+      const config = this.file('server.json', JSON.stringify({ ...settings, listen_address: `127.0.0.1:${port}` }));
+      this.server = this.run('server', binary, ['server', '--config', config], environment);
+      const server = this.server;
+      const ended = () => server.exitCode !== null || server.signalCode !== null;
+      const log = () => this.log('server') + this.log('postgres');
+      await until('Factory did not start.', async () => ended() || (await fetch(`${this.controller}/readyz`, { signal: AbortSignal.timeout(1000) })).ok, log);
+      if (!ended()) break;
+      this.running.splice(this.running.indexOf(server), 1);
+      if (attempt === 3 || !this.log('server').includes('address already in use')) throw new Error(['Factory did not start.', log()].join('\n'));
+    }
     this.url = await this.front(port);
   }
 
