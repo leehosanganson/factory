@@ -1,8 +1,8 @@
-Feature: Notes in a folder on a computer
+Feature: Notes in a folder on compute
   Notes that were started as a folder stay there. Agents suggest changes in their text.
 
   Background:
-    Given a computer with the notes folder "Garden"
+    Given compute with the notes folder "Garden"
     And a Factory that is ready for work
     And I am signed in
     And I can open the project "Garden"

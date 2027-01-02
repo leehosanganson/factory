@@ -767,7 +767,7 @@ export function ThreadBoard({ me, operator, imported, onImported, supportsBacklo
   // finds nothing, only what waits for me, and the board beside an open ticket.
   // An empty Todo shows only while a ticket is being added to it, or where a fourth lane fits for its add button.
   const showTodo = target === 'todo' || laneRows('todo').length > 0 || quick.open || quick.failed.length > 0 || (canAdd && wide && !selectedID && !waitingOnly);
-  // There an empty Needs you never shows, and the other empty lanes only beside an open ticket. On a computer an empty
+  // There an empty Needs you never shows, and the other empty lanes only beside an open ticket. On a desktop an empty
   // Working stays while there are drafts, because a draft is dragged there.
   const shownLanes = [...(showTodo ? [todoGroup] : []), ...boardLanes.filter(group => (!clear || group.id !== 'attention') && ((!waitingOnly && !phone && !noMatches) || laneRows(group.id).length > 0 || (group.id === 'work' && (drag?.from === 'todo' || (!phone && !!draftsTray)))))];
   if (phone && needsYou) shownLanes.sort((a, b) => Number(b.id === 'attention') - Number(a.id === 'attention'));

@@ -107,7 +107,7 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
 test('the other ways stay reachable: the secure-address note, the paste form, and the how-to button', async ({ page }) => {
   const { posted } = await openNotifications(page, () => ({ json: linkStatus }));
   const card = phoneCard(page);
-  await expect(card.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false })).toBeVisible();
+  await expect(card.getByText('This address only works on this device, so a phone cannot reach it for notifications.', { exact: false })).toBeVisible();
   await expect(card.getByText('Other ways')).toBeVisible();
   await expect(card.getByRole('button', { name: 'How to set this up' })).toBeVisible();
 

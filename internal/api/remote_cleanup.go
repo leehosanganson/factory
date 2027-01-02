@@ -17,7 +17,7 @@ type remoteCleanupStore interface {
 
 // remoteCleanup tells a Worker whether a ticket is finished, for the copy that is named by the ticket or by one of its
 // jobs. A merge and a completion by hand both finish it. Whether the copy may go is the Worker's decision: only it can
-// see work that never left the computer, so the answer names the commits that surely arrived. An unknown ticket is
+// see work that never left the compute, so the answer names the commits that surely arrived. An unknown ticket is
 // "not finished", so its copy stays.
 func remoteCleanup(h *Handler, c routeCall) {
 	var req struct {
@@ -66,7 +66,7 @@ func remoteCleanup(h *Handler, c routeCall) {
 			sent = append(sent, job.Provider.Commit)
 		}
 	}
-	// A computer with its own key hears only of a ticket that it worked on.
+	// Compute with its own key hears only of a ticket that it worked on.
 	ran, err := ranByCaller(c.r, ids)
 	if err != nil {
 		unavailable()

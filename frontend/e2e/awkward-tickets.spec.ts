@@ -5,7 +5,7 @@ import { card, mockTickets, signIn } from './tickets-mock.js';
 
 // SHOTS=<folder> saves the pictures for a visual review.
 const shots = process.env.SHOTS;
-const sizes = [['phone', 390, 844], ['iPad upright', 820, 1180], ['iPad sideways', 1180, 820], ['computer', 1440, 900]] as const;
+const sizes = [['phone', 390, 844], ['iPad upright', 820, 1180], ['iPad sideways', 1180, 820], ['desktop', 1440, 900]] as const;
 
 for (const [name, width, height] of sizes) test.describe(name, () => {
   test.use({ viewport: { width, height }, ...(width < 1200 ? { hasTouch: true } : {}) });

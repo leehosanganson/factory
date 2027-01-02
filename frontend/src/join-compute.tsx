@@ -5,14 +5,14 @@ import { IconButton } from './icons';
 import { Sheet } from './layer';
 import { ListError, LoadingRows } from './page';
 
-export const joinedPath = '/v1/joined-computers';
+export const joinedPath = '/v1/joined-compute';
 const sharingGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/share-factory.md';
-type Joined = { can_join: boolean; local_only: boolean; computers: { id: string; name: string; online: boolean; last_seen_at?: string }[] };
+type Joined = { can_join: boolean; local_only: boolean; compute: { id: string; name: string; online: boolean; last_seen_at?: string }[] };
 type Code = { id: string; command: string; code: string };
 type Status = { status: 'waiting' | 'expired' } | { status: 'used'; worker_id: string };
 type Panel = 'local' | 'creating' | { expired: Code } | { waiting: Code } | { connected: string };
 
-export function useJoinComputer(csrf: string) {
+export function useJoinCompute(csrf: string) {
   const [joined, setJoined] = useState<Joined>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -25,8 +25,8 @@ export function useJoinComputer(csrf: string) {
   const connected = typeof panel === 'object' && 'connected' in panel ? panel.connected : undefined;
   useAnnounce(connected && `${connected} joined`);
   useAnnounce(!!expired && 'Code too old');
-  useAnnounce(panel === 'local' && 'Other computers can’t reach localhost.');
-  useAnnounce(error || (failed && 'Could not load joined computers.'), 'assertive');
+  useAnnounce(panel === 'local' && 'Other compute can’t reach localhost.');
+  useAnnounce(error || (failed && 'Could not load compute.'), 'assertive');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,11 +42,11 @@ export function useJoinComputer(csrf: string) {
       } catch (cause) {
         if (controller.signal.aborted) return;
         const missing = (cause as ApiError).status === 404;
-        if (missing) setJoined({ can_join: false, local_only: false, computers: [] });
+        if (missing) setJoined({ can_join: false, local_only: false, compute: [] });
         setFailed(!missing);
         again = !missing;
       }
-      // A code works for a while after its window is closed, so a computer can join at any time.
+      // A code works for a while after its window is closed, so compute can join at any time.
       if (again) timer = window.setTimeout(load, 5000);
     }
     void load();
@@ -112,16 +112,16 @@ export function useJoinComputer(csrf: string) {
     if (panel && document.activeElement === document.body) title.current?.focus();
   }, [panel, error]);
 
-  const tools = joined?.can_join && <button className="page-create" aria-haspopup="dialog" onClick={() => void create()}>Add a computer</button>;
+  const tools = joined?.can_join && <button className="page-create" aria-haspopup="dialog" onClick={() => void create()}>Add compute</button>;
   const code = waiting || expired;
-  // The caller draws the computer that joined: its agents come from the list of the page.
+  // The caller draws the compute that joined: its agents come from the list of the page.
   const sheet = (guide: string, arrived: (id: string) => ReactNode) => panel && <Sheet open className="request-composer join-sheet" labelledBy="join-title" onClose={cancel}>
-    <div className="join-heading"><h2 id="join-title" ref={title} tabIndex={-1}>Add a computer</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
+    <div className="join-heading"><h2 id="join-title" ref={title} tabIndex={-1}>Add compute</h2><IconButton icon="close" label="Close" onClick={cancel}/></div>
     {connected ? arrived(connected)
-      : panel === 'local' ? <p><strong>Other computers can’t reach localhost.</strong> <a href={sharingGuide} target="_blank" rel="noopener noreferrer">Share this server</a> under a name they can reach.</p>
+      : panel === 'local' ? <p><strong>Other compute can’t reach localhost.</strong> <a href={sharingGuide} target="_blank" rel="noopener noreferrer">Share this server</a> under a name it can reach.</p>
       : error ? <ListError message={error} retry={() => waiting ? setError('') : void create()}/>
       : code ? <>
-        <p>Do this on the computer where agents should work.</p>
+        <p>Do this on the compute where agents should work.</p>
         <ol className="join-steps">
           <li><a href={guide} target="_blank" rel="noopener noreferrer">Install Factory</a></li>
           <li><span>Run this command to connect it</span><CopyLine label="Command" value={code.command}/></li>
@@ -129,10 +129,10 @@ export function useJoinComputer(csrf: string) {
             ? <div className="join-old"><strong>Code too old</strong><button className="secondary" onClick={() => void create()}>Get new code</button></div>
             : <CopyLine label="Code" value={code.code}/>}</li>
         </ol>
-        {waiting && <div className="join-wait"><span>Waiting for the computer…</span><span className="muted">Valid for 15 minutes</span></div>}
+        {waiting && <div className="join-wait"><span>Waiting for the compute…</span><span className="muted">Valid for 15 minutes</span></div>}
       </> : <LoadingRows/>}
   </Sheet>;
-  const failure = failed && <ListError message="Could not load joined computers." retry={() => setAttempt(n => n + 1)}/>;
+  const failure = failed && <ListError message="Could not load compute." retry={() => setAttempt(n => n + 1)}/>;
   return { joined, tools, sheet, connected, close: cancel, failure };
 }
 

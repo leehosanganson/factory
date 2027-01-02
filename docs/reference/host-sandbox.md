@@ -8,12 +8,12 @@ Confines each agent run and project check on Linux 5.4 or later with bubblewrap,
 
 | Resource | Access |
 | --- | --- |
-| Network | Internet, your LAN and **every service on this computer's localhost**. A database or Controller without a password is open to the agent |
+| Network | Internet, your LAN and **every service on this compute's localhost**. A database or Controller without a password is open to the agent |
 | Unix sockets | Any socket inside a visible folder. Abstract sockets are blocked with Linux 6.12 or later and Landlock. Otherwise the Worker logs a warning, and refuses to run while an X server is reachable |
 | Files it can change | Its own worktree and ticket state. Checks also write Go, npm and XDG caches, which later checks of the same project read |
 | Files it can read | The [read-only folders](#read-only-folders) |
 | Its own sign-in | The keys of its agent program, in its environment. See [Sign-in](#sign-in) |
-| Facts about the computer | Host and user names, kernel, resource use, network connections, and the names of sockets, kernel keys and mounted folders. A folder name can be a project name |
+| Facts about the compute | Host and user names, kernel, resource use, network connections, and the names of sockets, kernel keys and mounted folders. A folder name can be a project name |
 
 ## What is hidden
 
@@ -63,7 +63,7 @@ On GitHub and public Git projects agents can read the index, refs and objects, n
 
 ## Share skills in the host sandbox
 
-Agents do not see your own skills. Claude Code reads these files for every user of the computer, in and outside the sandbox, not in Docker. Put no secrets in them, and link only to visible folders.
+Agents do not see your own skills. Claude Code reads these files for every user of the compute, in and outside the sandbox, not in Docker. Put no secrets in them, and link only to visible folders.
 
 | Path | Content |
 | --- | --- |

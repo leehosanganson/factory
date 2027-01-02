@@ -313,7 +313,7 @@ type ownerSpecification struct {
 
 type submitterThreadJobResponse struct {
 	Proof     []restjobs.Proof `json:"proof,omitempty"`
-	Computer  string           `json:"computer,omitempty"`
+	Compute   string           `json:"compute,omitempty"`
 	Fresh     *freshChoice     `json:"fresh,omitempty"`
 	CanAccept bool             `json:"can_accept,omitempty"`
 	submitterDashboardJobResponse
@@ -604,7 +604,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
 			}
 			if delivery != nil && snapshot.Thread.CompletedAt != nil {
-				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
+				// The work is still on its compute, but a completed Thread sends nothing (see deliveryRoute).
 				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false
 			}
 		}
@@ -616,9 +616,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			if latest && job.Worker != nil && index > 0 && job.Request.Agent != "" {
 				h.harness.mu.Lock()
 				if a := h.harness.agents[job.Request.Agent]; a != nil && a.moved != 0 {
-					full.Computer = h.harness.compute[job.Worker.WorkerID].name
-					if full.Computer == "" {
-						full.Computer = job.Worker.WorkerID
+					full.Compute = h.harness.compute[job.Worker.WorkerID].name
+					if full.Compute == "" {
+						full.Compute = job.Worker.WorkerID
 					}
 				}
 				h.harness.mu.Unlock()
@@ -635,7 +635,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				// An operator keeps the check descriptions that the submitter projection removes.
 				full.Verification = operatorTerminalVerification(job)
 			}
-			h.showCheckComputer(full.Verification, job.Worker, caller.Role == "operator")
+			h.showCheckCompute(full.Verification, job.Worker, caller.Role == "operator")
 			full.Interrupted, full.Download = h.interrupted(job), downloads[job.ID]
 			info := copies[job.ID]
 			full.DownloadLeftOut = info.LeftOut
@@ -644,7 +644,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			projected, pullRequest = full, full.PullRequest
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
-			h.showCheckComputer(outcome.Verification, job.Worker, caller.Role == "operator")
+			h.showCheckCompute(outcome.Verification, job.Worker, caller.Role == "operator")
 			outcome.Proof = proof[job.ID]
 			outcome.Interrupted = h.interrupted(job)
 			if delivery != nil {
@@ -872,7 +872,7 @@ func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationE
 	return nil
 }
 
-func (h *Handler) showCheckComputer(evidence *restjobs.VerificationEvidence, worker *restjobs.WorkerSummary, operator bool) {
+func (h *Handler) showCheckCompute(evidence *restjobs.VerificationEvidence, worker *restjobs.WorkerSummary, operator bool) {
 	if evidence == nil || worker == nil {
 		return
 	}

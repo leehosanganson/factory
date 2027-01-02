@@ -49,7 +49,7 @@ func TestPostgresAWorkerCodeWorksOnceForFifteenMinutes(t *testing.T) {
 		t.Fatalf("join: %q, %v", id, err)
 	}
 	refused("used", joinAs("AAAA", testHash("a"), testHash("2"), "mini"))
-	// The answer got lost, so the same computer asks again.
+	// The answer got lost, so the same compute asks again.
 	if id, err := store.JoinWorker(ctx, joinAs("AAAA", testHash("a"), testHash("1"), "mini")); err != nil || id != "mini" {
 		t.Fatalf("again: %q, %v", id, err)
 	}
@@ -67,8 +67,8 @@ func TestPostgresAWorkerCodeWorksOnceForFifteenMinutes(t *testing.T) {
 	}
 }
 
-// Two server processes get the same code at the same moment: one computer joins.
-func TestPostgresOneOfManyComputersGetsACode(t *testing.T) {
+// Two server processes get the same code at the same moment: one compute joins.
+func TestPostgresOneOfManyGetsACode(t *testing.T) {
 	first, second := postgresStorePair(t)
 	keepWorkerCode(t, first, "AAAA", testHash("a"))
 	var wait sync.WaitGroup
@@ -78,7 +78,7 @@ func TestPostgresOneOfManyComputersGetsACode(t *testing.T) {
 		store := []*PostgresStore{first, second}[i%2]
 		wait.Go(func() {
 			join := joinAs("AAAA", testHash("a"), fmt.Sprintf("%064x", i), "mini")
-			join.Address = fmt.Sprint("computer ", i)
+			join.Address = fmt.Sprint("compute ", i)
 			_, err := store.JoinWorker(context.Background(), join)
 			lock.Lock()
 			defer lock.Unlock()
@@ -96,7 +96,7 @@ func TestPostgresOneOfManyComputersGetsACode(t *testing.T) {
 	}
 }
 
-func TestPostgresASecondComputerWithANameGetsANumber(t *testing.T) {
+func TestPostgresSecondComputeWithANameGetsANumber(t *testing.T) {
 	first, second := postgresStorePair(t)
 	const many = 8
 	names := make(chan string, many)
@@ -126,7 +126,7 @@ func TestPostgresASecondComputerWithANameGetsANumber(t *testing.T) {
 	}
 }
 
-func TestPostgresAJoinedComputerNeverGetsAUsedName(t *testing.T) {
+func TestPostgresJoinedComputeNeverGetsAUsedName(t *testing.T) {
 	store, ctx := postgresTicketStore(t), context.Background()
 	attempt := postgresHandIn(t, store)
 	used := strings.ToLower(attempt.WorkerID)
@@ -135,7 +135,7 @@ func TestPostgresAJoinedComputerNeverGetsAUsedName(t *testing.T) {
 	if err != nil || id != used+"-2" {
 		t.Fatalf("join as %q: %q, %v", used, id, err)
 	}
-	// Also the name of a computer that was removed stays its own.
+	// Also the name of compute that was removed stays its own.
 	if err := store.RemoveJoinedWorker(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -302,8 +302,8 @@ func TestPostgresAGuessCountsTheSameForACodeThatExists(t *testing.T) {
 	}
 }
 
-// A computer that joins and a Worker with the shared secret want the same name at the same moment, at two servers.
-func TestPostgresOneOfASharedAndAJoiningComputerGetsTheName(t *testing.T) {
+// Compute that joins and a Worker with the shared secret want the same name at the same moment, at two servers.
+func TestPostgresOneOfSharedAndJoiningComputeGetsTheName(t *testing.T) {
 	first, second := postgresStorePair(t)
 	ctx := context.Background()
 	shared := 0
@@ -321,7 +321,7 @@ func TestPostgresOneOfASharedAndAJoiningComputerGetsTheName(t *testing.T) {
 			t.Fatal(err)
 		}
 		if free == (got == name) {
-			t.Fatalf("%s: the shared Worker may use it: %v, and the joined computer got %q", name, free, got)
+			t.Fatalf("%s: the shared Worker may use it: %v, and the joined compute got %q", name, free, got)
 		}
 		if free {
 			shared++

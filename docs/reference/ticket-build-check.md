@@ -6,7 +6,7 @@ One agent builds and another checks the result against the ticket's success crit
 
 - A server with PostgreSQL and [separate Workers](worker.md).
 - A ticket that is open, idle and not waiting for another ticket, with at least one success criterion and no [tasks](ticket-assignment.md#tasks).
-- Two different agents. They may be on different Workers only when the change is published; unpublished files stay on the computer that made them.
+- Two different agents. They may be on different Workers only when the change is published; unpublished files stay on the compute that made them.
 
 ## Start
 

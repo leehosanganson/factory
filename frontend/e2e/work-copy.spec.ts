@@ -1,10 +1,10 @@
 import { expect, test, type Page } from './fixture.js';
 import { openReview, requestID, result, review } from './review-mock.js';
 
-const refused = { state: 'refused', provider: 'github', reason: 'permission', tries: 1, at: '2026-12-21T14:05:00Z', job_id: 'run-1', computer: { name: 'mac-mini', online: true }, can_retry: true, can_check: false };
+const refused = { state: 'refused', provider: 'github', reason: 'permission', tries: 1, at: '2026-12-21T14:05:00Z', job_id: 'run-1', compute: { name: 'mac-mini', online: true }, can_retry: true, can_check: false };
 const uncertain = { ...refused, state: 'uncertain', can_retry: false, can_check: true };
 const sending = { ...refused, state: 'sending', can_retry: false };
-const away = { ...refused, can_retry: false, computer: { name: 'mac-mini', online: false } };
+const away = { ...refused, can_retry: false, compute: { name: 'mac-mini', online: false } };
 const again = { ...refused, tries: 2 };
 const shots = process.env.WORK_COPY_SHOTS;
 
@@ -22,14 +22,14 @@ async function shot(page: Page, name: string) {
 
 for (const [name, delivery, words, action] of [
   ['refused', refused, 'GitHub refused it', 'Try again'], ['sending', sending, 'Sending to GitHub', ''],
-  ['waiting', { ...sending, queued: true, computer: away.computer }, 'Waiting for mac-mini', ''],
+  ['waiting', { ...sending, queued: true, compute: away.compute }, 'Waiting for mac-mini', ''],
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
   ['missing', { ...refused, reason: 'missing' }, 'No pull request found on GitHub', 'Try again'],
   ['missing correction', { ...refused, reason: 'change_missing' }, 'Factory could not confirm this change.', 'Try again'],
   ['workflows', { ...refused, reason: 'workflows' }, 'GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.', 'Try again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
-  ['older computer', { ...sending, queued: true, message: 'This computer needs an update.' }, 'This computer needs an update.', ''],
+  ['older compute', { ...sending, queued: true, message: 'This compute needs an update.' }, 'This compute needs an update.', ''],
   ['changed', { ...refused, message: 'The pull request changed. Review it on GitHub.' }, 'The pull request changed. Review it on GitHub.', 'Try again'],
 ] as const) test(`work copy: ${name}`, async ({ page }) => {
   await open(page, delivery, name === 'again', name === 'large');
@@ -229,7 +229,7 @@ for (const width of [1280, 390]) for (const [delivery, words] of [
 });
 
 test('completing a ticket whose send waits is not read out as a refusal', async ({ page }) => {
-  const mock = await open(page, { ...sending, queued: true, computer: away.computer });
+  const mock = await open(page, { ...sending, queued: true, compute: away.compute });
   const ticket = review(page);
   await expect(ticket.getByText('Waiting for mac-mini', { exact: true })).toBeVisible();
   await page.evaluate(() => {
@@ -279,7 +279,7 @@ test('the first delivery line clears the ticket divider', async ({ page }) => {
 for (const width of [1440, 390]) test(`the Board list row leaves recovery to the ticket at ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const mock = await open(page, refused);
-  // On a computer Done is rows only while a ticket is open.
+  // On a desktop Done is rows only while a ticket is open.
   mock.thread.completed_at = refused.at;
   if (width === 390) await page.evaluate(() => { location.hash = '#board'; });
   const card = page.locator('.ticket-rows .request-card');

@@ -448,12 +448,12 @@ func TestPostgresGoalPlanExample(t *testing.T) {
 assign: Research
 ---
 Time three everyday actions
-Open a ticket, move it and return to the Board. Use one fixed sample Board on a phone and computer. Record device, browser, network, ticket count and how to repeat the test. Time input to first visible response separately from time to settled state.
+Open a ticket, move it and return to the Board. Use one fixed sample Board on a phone and desktop. Record device, browser, network, ticket count and how to repeat the test. Time input to first visible response separately from time to settled state.
 
 Needs: None
 Context: A faster Board. We do not know which wait matters most.
 Done when:
-- The middle and slowest of ten tries per action are recorded on phone and computer.
+- The middle and slowest of ten tries per action are recorded on phone and desktop.
 - A recording shows the longest wait, or the report says no wait was reproduced.
 Result: Hand in Board timings as research and link the recording. Flag any action already under 100 ms on all tries. If neither proposed change addresses a measured wait, stop and send the plan back for review.`),
 		ticket("02.md", `---

@@ -422,7 +422,7 @@ func pageLink(origin string) string {
 }
 
 // phoneLink is the Factory address put in a message to a phone or chat. A
-// loopback address (localhost, 127.0.0.0/8, ::1) opens only on the computer
+// loopback address (localhost, 127.0.0.0/8, ::1) opens only on the device
 // running Factory, so such a message carries no link.
 func phoneLink(origin string) string {
 	if loopbackOrigin(origin) {

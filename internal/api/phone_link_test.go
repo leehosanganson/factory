@@ -40,9 +40,9 @@ func TestPhoneLinkOmitsLoopbackAddresses(t *testing.T) {
 	}
 }
 
-func TestPageLinkKeepsLoopbackForThisComputer(t *testing.T) {
+func TestPageLinkKeepsLoopbackForThisDevice(t *testing.T) {
 	if got := pageLink("https://localhost:8443"); got != "https://localhost:8443/ui/" {
-		t.Fatalf("pageLink(localhost) = %q; browser notifications on this computer keep the link", got)
+		t.Fatalf("pageLink(localhost) = %q; browser notifications on this device keep the link", got)
 	}
 	if got := pageLink(""); got != "" {
 		t.Fatalf("pageLink(empty) = %q; want no link", got)

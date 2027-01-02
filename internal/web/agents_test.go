@@ -638,7 +638,7 @@ func TestSQLiteAgentKeyWithSignInOff(t *testing.T) {
 			return ask(h, r).Code
 		}
 		if code := call("localhost:8443", proxyAddress, made.Key); code != http.StatusOK {
-			t.Errorf("this computer: %d", code)
+			t.Errorf("this device: %d", code)
 		}
 		if code := call("localhost:8443", proxyAddress, ""); code != http.StatusUnauthorized {
 			t.Errorf("without a key: %d", code)

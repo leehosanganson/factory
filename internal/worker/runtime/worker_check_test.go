@@ -18,7 +18,7 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// checkFixture is a computer with an empty home folder and a PATH that has only stand-ins.
+// checkFixture is compute with an empty home folder and a PATH that has only stand-ins.
 type checkFixture struct {
 	bin, home string
 	config    restserver.RemoteWorkerConfig
@@ -46,7 +46,7 @@ func newCheckFixture(t *testing.T) *checkFixture {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("s", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.config = restserver.RemoteWorkerConfig{SharedSecretFile: secret, RequireCredentials: true, WorkerID: "computer", HostSandbox: &restserver.RemoteHostSandboxConfig{Enabled: true}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{
+	f.config = restserver.RemoteWorkerConfig{SharedSecretFile: secret, RequireCredentials: true, WorkerID: "compute", HostSandbox: &restserver.RemoteHostSandboxConfig{Enabled: true}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{
 		"claude": {Adapter: "claude", Executable: "claude"}, "codex": {Adapter: "codex", Executable: "codex"},
 	}}
 	f.in = WorkerCheckInput{Config: &f.config, System: "linux", HostSandbox: openedSandbox}
@@ -118,7 +118,7 @@ func TestWorkerCheckNamesEachProblem(t *testing.T) {
 		"agent newer":       {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo codex-cli 9.1.2") }, "agents", "Codex", CheckOK, "version 9.1.2", "", true},
 		"no agents":         {func(_ *testing.T, f *checkFixture) { f.config.HarnessProfiles = nil }, "agents", "Agents", CheckProblem, "none found", "Install", false},
 		"sandbox fails":     {func(_ *testing.T, f *checkFixture) { f.in.HostSandbox = failedSandbox }, "sandbox", "Sandbox", CheckProblem, "not ready", "Install bubblewrap", false},
-		"sandbox on a Mac":  {func(_ *testing.T, f *checkFixture) { f.in.System, f.in.HostSandbox = "darwin", failedSandbox }, "sandbox", "Sandbox", CheckProblem, "not ready", "Linux computer", false},
+		"sandbox on a Mac":  {func(_ *testing.T, f *checkFixture) { f.in.System, f.in.HostSandbox = "darwin", failedSandbox }, "sandbox", "Sandbox", CheckProblem, "not ready", "Linux compute", false},
 		"no sandbox":        {func(_ *testing.T, f *checkFixture) { f.config.HostSandbox = nil }, "sandbox", "Sandbox", CheckWarning, "works without a sandbox. Agents can read and change everything that this account can, and personal skills and settings load", "host sandbox", true},
 		"no login":          {func(*testing.T, *checkFixture) {}, "sign-in", "Claude Code", CheckWarning, "needs a key from Factory", "Users > Agents", true},
 		"login":             {func(t *testing.T, _ *checkFixture) { t.Setenv("CODEX_API_KEY", "fake") }, "sign-in", "Codex", CheckOK, "has a login", "", true},

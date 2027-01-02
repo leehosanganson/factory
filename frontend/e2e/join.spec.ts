@@ -4,7 +4,7 @@ import { colour } from './colours.js';
 import { expect, test } from './fixture.js';
 import { expectGap, expectSizes } from './sizes.js';
 
-const add = 'Add a computer';
+const add = 'Add compute';
 const command = 'factory worker join https://factory.example.com';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
@@ -16,7 +16,7 @@ async function compute(page: Page, info: TestInfo) {
       { name: 'claude', program: 'Claude Code', ready: true }, { name: 'pi', program: 'Pi', ready: false, reason: 'credentials_unavailable' },
     ],
   }] } }));
-  await page.route('**/ui/api/v1/joined-computers', route => route.fulfill({ json: { can_join: server.available, local_only: server.localOnly, computers: server.joined } }));
+  await page.route('**/ui/api/v1/joined-compute', route => route.fulfill({ json: { can_join: server.available, local_only: server.localOnly, compute: server.joined } }));
   await page.route('**/ui/api/v1/worker-codes', route => {
     server.creates++;
     return route.fulfill({ json: { id: 'one', command: server.command, code: 'example-code' } });
@@ -30,7 +30,7 @@ async function compute(page: Page, info: TestInfo) {
   return server;
 }
 
-for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
+for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'desktop'}`, async ({ page }, info) => {
   await page.setViewportSize(phone ? { width: 412, height: 839 } : { width: 1280, height: 720 });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const server = await compute(page, info);
@@ -38,7 +38,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
   const control = { text, height: phone ? 44 : 30, radius: 7 };
   const icon = { ...control, width: control.height };
   const small = { text: text - 1, height: 18 };
-  await expectSizes(button(page, add), { ...control, width: phone ? 146 : 136 });
+  await expectSizes(button(page, add), { ...control, width: phone ? 127 : 117 });
   await expect(button(page, add)).toHaveCSS('color', await colour(page, 'accent'));
   await button(page, add).click();
   await expectSizes(button(page, 'Close'), icon);
@@ -52,7 +52,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
     await expectSizes(button(page, 'Copied'), icon);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(label === 'Command' ? command : 'example-code');
   }
-  await expectSizes(page.getByText('Waiting for the computer…'), { ...small, width: phone ? 170 : 163 });
+  await expectSizes(page.getByText('Waiting for the compute…'), { ...small, width: phone ? 166 : 159 });
   await expectSizes(page.getByText('Valid for 15 minutes'), { ...small, width: phone ? 124 : 120 });
   server.status = 'expired';
   await expectSizes(page.getByRole('listitem').getByText('Code too old'), { width: phone ? 92 : 89, height: 20, text });
@@ -69,7 +69,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
   server.localOnly = true;
   await page.reload();
   await button(page, add).click();
-  await expect(page.getByRole('paragraph').getByText('Other computers can’t reach localhost.')).toBeVisible();
+  await expect(page.getByRole('paragraph').getByText('Other compute can’t reach localhost.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Share this server' })).toHaveAttribute('href', /docs\/guides\/share-factory\.md$/);
   expect(server.creates).toBe(2);
 });
@@ -79,8 +79,8 @@ test('old servers and servers without Worker codes keep the guide', async ({ pag
   server.available = false;
   const guide = page.getByRole('link', { name: 'Add compute' });
   await page.reload();
-  await expect(guide).toHaveAttribute('href', /add-a-computer.md/);
-  await page.route('**/ui/api/v1/joined-computers', route => route.fulfill({ status: 404 }));
+  await expect(guide).toHaveAttribute('href', /add-compute.md/);
+  await page.route('**/ui/api/v1/joined-compute', route => route.fulfill({ status: 404 }));
   await page.reload();
   await expect(guide).toBeVisible();
   await expect(button(page, add)).toHaveCount(0);
@@ -111,7 +111,7 @@ test('retry reads the same code; hiding, cancelling and leaving stop checks', as
   await page.clock.fastForward(10000);
   expect(server.reads).toBe(3);
   await button(page, add).click();
-  await expect(page.getByText('Waiting for the computer…')).toBeVisible();
+  await expect(page.getByText('Waiting for the compute…')).toBeVisible();
   await page.evaluate(() => { location.hash = '#settings'; });
   await expect(button(page, 'Copy code')).toHaveCount(0);
   await page.clock.fastForward(10000);
@@ -131,7 +131,7 @@ test('the keyboard keeps its place, and a code the server lost can be replaced',
   server.status = 'waiting';
   await button(page, 'Get new code').press('Enter');
   await expect(panel.getByRole('heading', { name: add })).toBeFocused();
-  await expect(panel.getByText('Waiting for the computer…')).toBeVisible();
+  await expect(panel.getByText('Waiting for the compute…')).toBeVisible();
   expect(server.creates).toBe(3);
   server.status = 'failed';
   await button(page, 'Copy code').focus();
@@ -140,15 +140,15 @@ test('the keyboard keeps its place, and a code the server lost can be replaced',
   await expect(panel.getByRole('heading', { name: add })).toBeFocused();
   server.status = 'waiting';
   await again.press('Enter');
-  await expect(panel.getByText('Waiting for the computer…')).toBeVisible();
+  await expect(panel.getByText('Waiting for the compute…')).toBeVisible();
   await expect(panel.getByRole('heading', { name: add })).toBeFocused();
 });
 
-test('a computer that joins after the window is closed appears in the list', async ({ page }, info) => {
+test('compute that joins after the window is closed appears in the list', async ({ page }, info) => {
   const server = await compute(page, info);
   await page.clock.install();
   await button(page, add).click();
-  await expect(page.getByText('Waiting for the computer…')).toBeVisible();
+  await expect(page.getByText('Waiting for the compute…')).toBeVisible();
   await button(page, 'Close').click();
   await page.evaluate(() => { location.hash = '#settings'; });
   await expect(button(page, add)).toHaveCount(0);

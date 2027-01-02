@@ -58,7 +58,7 @@ export class Hand {
 const rate = 20;
 
 // film records what happens on the page and saves it as an animated WebP, which plays in a README. A film that took longer
-// than seconds, as on a busy computer, is played faster. The last picture stays for two seconds.
+// than seconds, as on a busy device, is played faster. The last picture stays for two seconds.
 // A lower quality leaves traces of earlier pictures behind.
 export async function film(page: Page, folder: string, file: string, seconds: number, act: () => Promise<void>) {
   rmSync(folder, { recursive: true, force: true });

@@ -3,7 +3,7 @@ Feature: The first day with Factory
 
   @phone
   Scenario: From the first sign-in to a finished ticket
-    Given a new Factory with a computer that is signed in to Claude Code
+    Given a new Factory with compute that is signed in to Claude Code
     When I sign in
     Then the next step is "Agent"
     When I press "Use Claude Code"
@@ -16,8 +16,8 @@ Feature: The first day with Factory
     Then the ticket is done
     And "Weekend" has the note "Hello"
 
-  Scenario: The computer has no login
-    Given a new Factory with a computer that is not signed in
+  Scenario: The compute has no login
+    Given a new Factory with compute that is not signed in
     When I sign in
     And I press "Use Claude Code"
     Then I read "Sign in on the compute."
@@ -26,8 +26,8 @@ Feature: The first day with Factory
     Then I can enter an API key for "Anthropic"
 
   @phone
-  Scenario: Make, rename and remove an agent on a connected computer
-    Given a new Factory with a computer that is signed in to Claude Code
+  Scenario: Make, rename and remove an agent on connected compute
+    Given a new Factory with compute that is signed in to Claude Code
     When I sign in
     And I open Users
     And I add the agent "Editor"
@@ -38,8 +38,8 @@ Feature: The first day with Factory
     And I press "Remove"
     Then the agent "Editor bot" is gone
 
-  Scenario: The login of the computer does not work any more
-    Given a new Factory with a computer whose login has expired
+  Scenario: The login of the compute does not work any more
+    Given a new Factory with compute whose login has expired
     When I sign in
     And I press "Use Claude Code"
     Then I read "Sign in again on the compute."

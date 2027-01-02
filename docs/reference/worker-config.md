@@ -1,13 +1,13 @@
 # Standalone Worker JSON
 
-Settings of `factory worker remote`. [Example](../guides/add-a-computer.md#manual-configuration-instead-of-joining). An unknown or repeated field stops the start. Restart the Worker after each change, also of a certificate or secret file.
+Settings of `factory worker remote`. [Example](../guides/add-compute.md#manual-configuration-instead-of-joining). An unknown or repeated field stops the start. Restart the Worker after each change, also of a certificate or secret file.
 
 ## Required fields
 
 | Field | Constraint |
 | --- | --- |
 | `controller_base_url`, `shared_secret_file` | [Transport and keys](worker-keys.md); absolute secret path. `server_certificate_file` pins HTTPS leaf instead of system trust |
-| `worker_id` | [1–128 characters](worker-protocol.md#assignment), different for each Worker. It belongs to the state folder with the files of open tickets: move both together, and never give the ID to a computer without that folder |
+| `worker_id` | [1–128 characters](worker-protocol.md#assignment), different for each Worker. It belongs to the state folder with the files of open tickets: move both together, and never give the ID to compute without that folder |
 | `repositories` | Alias to absolute canonical Git worktree root. Alias ≤64 ASCII alphanumeric or `_-`, first alphanumeric |
 | `harness_profiles` | [Adapters and repository permissions](agent-adapters.md) |
 | `limits.job_timeout` | More than 0, at most 24h. Join and install write 5m |

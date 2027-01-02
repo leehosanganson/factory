@@ -108,7 +108,7 @@ test('each setup command shows whole with a copy button, and is selected when th
   await expect(button).toHaveAccessibleName('Copied password file line');
   await expect(page.locator('[data-announcer="polite"]')).toHaveText('Copied.');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setting);
-  // A page opened over plain http from another computer has no clipboard at all.
+  // A page opened over plain http from another device has no clipboard at all.
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
   await button.click();
   await expect(page.getByText('Your browser did not allow copying. The text is selected, so you can copy it yourself.', { exact: true }).first()).toBeVisible();

@@ -31,7 +31,7 @@ const (
 	signInAccount  signInKind = "account"  // an account in the setup directory
 	signInPassword signInKind = "password" // an account in the server's password file
 	signInToken    signInKind = "token"    // an API token
-	signInOff      signInKind = "off"      // no sign-in, on the same computer only
+	signInOff      signInKind = "off"      // no sign-in, on the same device only
 )
 
 // completedSignIn is a completed sign-in that earns a session.

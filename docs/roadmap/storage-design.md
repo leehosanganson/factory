@@ -16,7 +16,7 @@ Target: a Worker may vanish at any moment, and only its running attempt is lost.
 | **File store** (`folder` default or `s3`, e.g. Garage/AWS) | Pictures, uploads, job downloads, unfinished ticket work copies | Large, immutable blobs |
 | **Code host** (GitHub, GitLab) | Code and line-by-line review | Existing source of truth; Factory does not replace it |
 
-Agreed, not built: new code projects need a code host; notes, files and tickets do not. Existing code projects without one stay on their Worker and say "Only on this computer".
+Agreed, not built: new code projects need a code host; notes, files and tickets do not. Existing code projects without one stay on their Worker and say "Only on this compute".
 
 ## Contracts
 

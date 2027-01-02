@@ -43,7 +43,7 @@ type Restored struct {
 	UID, GID int
 }
 
-// AdoptRestored fits a backup's settings to this computer: its paths and user,
+// AdoptRestored fits a backup's settings to this device: its paths and user,
 // and new names for what stacks sharing a Docker host must not share. The next
 // Init fills in the rest, such as the sandbox's network and the agent login.
 func AdoptRestored(restored Restored) error {
@@ -105,7 +105,7 @@ func AdoptRestored(restored Restored) error {
 			return err
 		}
 		values[envGatewayContainer] = name
-		// Both copies may run on one computer, and Docker refuses a network that is in use.
+		// Both copies may run on one device, and Docker refuses a network that is in use.
 		if values[envSandboxSubnet], err = randomSandboxSubnet(env[envSandboxSubnet]); err != nil {
 			return err
 		}

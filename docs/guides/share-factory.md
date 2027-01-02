@@ -2,7 +2,7 @@
 
 Let other people open a [stack from a checkout](checkout-stack.md), on a network you trust or on the internet.
 
-**A member with an account can start agents on this computer.** Until you [limit who can open a project](../reference/project-access.md), everyone can open every project. Add only people you trust.
+**A member with an account can start agents on this server.** Until you [limit who can open a project](../reference/project-access.md), everyone can open every project. Add only people you trust.
 
 ## On a network you trust
 
@@ -10,10 +10,10 @@ Let other people open a [stack from a checkout](checkout-stack.md), on a network
 make up SHARE=factory.home.arpa
 ```
 
-1. Use a lower-case DNS name that leads to this computer from each member's computer, such as a router's DNS name or a Tailscale name. An IP address, `localhost`, a port and a wildcard are refused. Factory runs no DNS.
+1. Use a lower-case DNS name that leads to this server from each member's device, such as a router's DNS name or a Tailscale name. An IP address, `localhost`, a port and a wildcard are refused. Factory runs no DNS.
 2. Allow the UI port, normally 8443, only from your members' network, never from the internet.
 3. Sign in at the printed address, normally `https://factory.home.arpa:8443/ui`. Without an account or admin settings, Factory makes `admin` with a random password in `.local/factory-runtime/setup/admin-password`.
-4. [Trust the certificate](#trust-the-certificate) on each computer.
+4. [Trust the certificate](#trust-the-certificate) on each device.
 5. At the shared address, make an invite link for each person in **Users → People**. It works once, for 7 days unless you choose 1 to 14 (a member: at most 7), and uses the address where you made it.
 
 Factory saves the name in `.env` and listens on `0.0.0.0`, unless `.env` already names another non-loopback address in `FACTORY_UI_BIND`. Variables in your shell override `.env`: unset those that conflict. Admin settings given only in the shell are not saved.

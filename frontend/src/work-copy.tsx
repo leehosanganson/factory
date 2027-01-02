@@ -14,22 +14,22 @@ export type Delivery = {
   message?: string;
   reason: 'update_worker' | `review_${string}` | `description_${string}` | 'secret' | 'workflows' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'change_missing' | 'behind' | 'other';
   tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean; queued?: boolean;
-  computer?: { name?: string; online: boolean; last_seen?: string };
+  compute?: { name?: string; online: boolean; last_seen?: string };
 };
 
 export const providerName = (delivery: Delivery) => delivery.provider === 'gitlab' ? 'GitLab' : 'GitHub';
-export const offline = (delivery: Pick<DeliveryFields, 'computer'>) => delivery.computer?.online === false;
+export const offline = (delivery: Pick<DeliveryFields, 'compute'>) => delivery.compute?.online === false;
 
 export function deliveryWords(delivery: Delivery) {
   if (delivery.message) return delivery.message;
   const host = providerName(delivery);
   if (delivery.state === 'sending') {
-    if (delivery.queued) return `Waiting for ${delivery.computer?.name || 'computer'}`;
+    if (delivery.queued) return `Waiting for ${delivery.compute?.name || 'compute'}`;
     return delivery.checking ? `Checking ${host}` : `Sending to ${host}`;
   }
   if (delivery.state === 'uncertain') return `May be on ${host} already`;
   if (delivery.state === 'held') return delivery.checked === false && !delivery.findings_total ? 'Check incomplete' : 'Possible secret';
-  if (offline(delivery)) return `${delivery.computer?.name || 'Computer'} is offline`;
+  if (offline(delivery)) return `${delivery.compute?.name || 'Compute'} is offline`;
   if (delivery.reason === 'missing' || delivery.reason === 'change_missing') return changeRequest(delivery.provider).missing(delivery.reason);
   const count = delivery.tries;
   return `${host} refused it` + (count > 2 ? ` ${count} times` : count === 2 ? ' twice' : '');
@@ -51,12 +51,12 @@ export function DeliveryLine({ delivery }: { delivery: Delivery }) {
       {more > 0 && <span className="muted">{more} more</span>}
       {delivery.checked === false && findings.length > 0 && <span>Factory could not check all of it.</span>}
       {delivery.message && <div className="copy-line">{delivery.message}</div>}
-      {!delivery.message && offline(delivery) && <div className="copy-line"><Icon name="monitor" className="state-needs_you"/>{delivery.computer?.name || 'Computer'} is offline</div>}
+      {!delivery.message && offline(delivery) && <div className="copy-line"><Icon name="monitor" className="state-needs_you"/>{delivery.compute?.name || 'Compute'} is offline</div>}
     </>;
   }
   const sending = delivery.state === 'sending';
   const away = delivery.state === 'refused' && offline(delivery);
-  const at = away ? delivery.computer?.last_seen : delivery.at;
+  const at = away ? delivery.compute?.last_seen : delivery.at;
   const date = at && new Date(at);
   return <div className="copy-line">
     <Icon name={sending ? 'progress' : away ? 'monitor' : delivery.state === 'uncertain' ? 'bubble' : 'warning'} className={sending ? 'state-working' : 'state-needs_you'}/>
@@ -91,7 +91,7 @@ const readAgainAfter = 2000;
 function failure(error: ApiError, delivery: Delivery) {
   switch (error.code) {
     case 'delivery_uncertain': return `Check ${providerName(delivery)} before trying again.`;
-    case 'computer_offline': return `${delivery.computer?.name || 'Computer'} is offline.`;
+    case 'compute_offline': return `${delivery.compute?.name || 'Compute'} is offline.`;
     case 'delivery_done': return `Already sent to ${providerName(delivery)}.`;
     default: return error.status === 409 ? 'The ticket changed.' : 'No answer from Factory.';
   }

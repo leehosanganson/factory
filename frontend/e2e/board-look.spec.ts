@@ -98,7 +98,7 @@ test('a failed ticket has the full width, so it keeps its time and weekday', asy
   await expect(failed.locator('.ticket-label')).not.toHaveAttribute('data-drop', /weekday/);
 });
 
-test('on a small computer every lane keeps its icon and its heading on one line', async ({ page }) => {
+test('on a small desktop every lane keeps its icon and its heading on one line', async ({ page }) => {
   await openBoard(page, Array.from({ length: 12 }, (_, i) => todoRow(`review-${i}`, `Check page ${i}`, { status: 'done', agent: 'Codex', assigned_agent: 'codex' })));
   await page.setViewportSize({ width: 1000, height: 700 });
   const heading = page.locator('.lane-heading').filter({ hasText: 'Ready to review' });
@@ -200,7 +200,7 @@ async function saveDraft(page: Page, words: string) {
 }
 
 for (const phone of [false, true]) {
-  test(`a card shows the question above the details and opens the ticket on a ${phone ? 'phone' : 'computer'}`, async ({ page }) => {
+  test(`a card shows the question above the details and opens the ticket on a ${phone ? 'phone' : 'desktop'}`, async ({ page }) => {
     await openBoard(page, rows(), phone);
     const request = card(page, 'ask');
     const asked = (await request.locator('.ticket-reason').boundingBox())!;
@@ -231,7 +231,7 @@ test('a card draws its due day, and an empty assignee, instead of spelling them 
   expect(await color('work')).not.toBe(bad);
 });
 
-test('on a computer the five open lanes share one height, and on a phone an empty lane is left out', async ({ page }) => {
+test('on a desktop the five open lanes share one height, and on a phone an empty lane is left out', async ({ page }) => {
   await openBoard(page, rows().slice(0, 2));
   await expect(page.locator('.ticket-lanes > .ticket-lane')).toHaveCount(5);
   const heights = await page.locator('.ticket-lanes > .ticket-lane').evaluateAll((lanes) => lanes.map((lane) => Math.round(lane.getBoundingClientRect().height)));
@@ -310,7 +310,7 @@ test('a ticket stacks its facts, with its priority named and coloured', async ({
 });
 
 for (const phone of [false, true]) {
-  test(`an Inbox row says what the ticket asks for on a ${phone ? 'phone' : 'computer'}`, async ({ page }) => {
+  test(`an Inbox row says what the ticket asks for on a ${phone ? 'phone' : 'desktop'}`, async ({ page }) => {
     await page.route('**/ui/api/v1/notifications**', (route) => route.request().method() === 'GET'
       ? route.fulfill({ json: { has_more: false, notifications: [
         { id: 3, thread_id: 'ask', status: 'needs_answer', title: 'Pick a colour', created_at: ago(1) },

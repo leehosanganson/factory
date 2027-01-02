@@ -1,10 +1,10 @@
 @phone @issue-1176
-Feature: Find the computer that stopped a project check
+Feature: Find the compute that stopped a project check
   Background:
     Given a Factory that is ready for work
     And I am signed in
 
-  Scenario: Follow a missing program to the computer and check the repair
+  Scenario: Follow a missing program to the compute and check the repair
     When I open a ticket where Spruce confirmed a missing program
     Then I see one setup problem and the original cmp log
     When I follow Spruce from the check

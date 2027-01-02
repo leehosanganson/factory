@@ -1,6 +1,6 @@
 # Tests and checks
 
-## On your computer
+## On your device
 
 | Command | Does |
 | --- | --- |
@@ -65,7 +65,7 @@ If the first command prints nothing, stop: the second would run every test. When
 
 ## Awkward samples
 
-[`awkward-samples.ts`](../../frontend/e2e/awkward-samples.ts) holds crowded examples of the Board and a ticket. Add each new mark, label or block to them. Draw them for phone, iPad and computer, light and dark, in `frontend/`:
+[`awkward-samples.ts`](../../frontend/e2e/awkward-samples.ts) holds crowded examples of the Board and a ticket. Add each new mark, label or block to them. Draw them for phone, iPad and desktop, light and dark, in `frontend/`:
 
 ```sh
 SHOTS=<folder> pnpm run test:e2e:main e2e/awkward-tickets.spec

@@ -167,7 +167,7 @@ func TestJoinReadsTheLineFromFactory(t *testing.T) {
 		t.Errorf("without the code: %+v, %v", got, err)
 	}
 	if got, err := parseWorkerJoin([]string{"http://127.0.0.1:8080", testJoinCode}); err != nil || got.address != "http://127.0.0.1:8080" {
-		t.Errorf("this computer without encryption: %+v, %v", got, err)
+		t.Errorf("this compute without encryption: %+v, %v", got, err)
 	}
 	for want, line := range map[string][]string{
 		"usage":                     {"--no-sandbox"},
@@ -227,7 +227,7 @@ func TestJoinWritesItsFilesAndChangesNothingTheSecondTime(t *testing.T) {
 	if err := f.workerService.join(f.join); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.output.String(); got != `This computer already joined `+f.join.address+` as "desk-2". Nothing was changed.`+"\n" {
+	if got := f.output.String(); got != `This compute already joined `+f.join.address+` as "desk-2". Nothing was changed.`+"\n" {
 		t.Errorf("the second time it says %q", got)
 	}
 	if f.files(t) != before || len(f.requests) != asked+1 || !strings.HasPrefix(f.requests[asked], "/v1/worker/probe") {
@@ -266,7 +266,7 @@ func TestJoinLeavesAllAsItWasWhenItFails(t *testing.T) {
 	}{
 		{"nobody at the address", func(_ *testing.T, f *joinFixture) { f.join.address = nobody }, nobody + " does not answer", false},
 		{"nobody, and no fingerprint", func(_ *testing.T, f *joinFixture) { f.join.address, f.join.certificate = nobody, "" }, nobody + " does not answer", false},
-		{"a certificate that nobody trusts", func(_ *testing.T, f *joinFixture) { f.join.certificate = "" }, "was refused: this computer does not trust it. The code was not sent", false},
+		{"a certificate that nobody trusts", func(_ *testing.T, f *joinFixture) { f.join.certificate = "" }, "was refused: this compute does not trust it. The code was not sent", false},
 		{"another certificate", func(_ *testing.T, f *joinFixture) { f.join.certificate = otherFingerprint }, "is not the one in the line from Factory", false},
 		{"the certificate of another address", func(_ *testing.T, f *joinFixture) {
 			f.join.address = strings.Replace(f.join.address, "127.0.0.1", "localhost", 1)
@@ -337,7 +337,7 @@ func TestJoinLeavesAllAsItWasWhenItFails(t *testing.T) {
 	}
 }
 
-func TestAJoinedComputerAsAService(t *testing.T) {
+func TestJoinedComputeAsAService(t *testing.T) {
 	f := newJoinFixture(t)
 	if err := f.workerService.join(f.join); err != nil {
 		t.Fatal(err)
@@ -358,13 +358,13 @@ func TestAJoinedComputerAsAService(t *testing.T) {
 	}
 	f.key = "" // An admin removed it.
 	if err := f.run([]string{"status"}); err == nil {
-		t.Error("the status of a removed computer is connected")
+		t.Error("the status of removed compute is connected")
 	}
 	f.output.Reset()
 	if err := f.run([]string{"uninstall"}); err != nil {
 		t.Fatal(err)
 	}
-	if left := f.files(t); left != "" || !strings.Contains(f.output.String(), "Ask an admin to remove the computer from Factory too.") {
+	if left := f.files(t); left != "" || !strings.Contains(f.output.String(), "Ask an admin to remove the compute from Factory too.") {
 		t.Errorf("after the uninstall: %q %s", left, f.output.String())
 	}
 }
@@ -478,7 +478,7 @@ func TestJoinKeepsTheKeyUntilTheServerAnswers(t *testing.T) {
 	}
 }
 
-// A computer joined, an admin removed it, and its next join was killed while the files were replaced. The old key is still
+// Compute joined, an admin removed it, and its next join was killed while the files were replaced. The old key is still
 // there, so the setup looks complete although it is made of two.
 func TestASecondJoinThatWasKilledTrapsNobody(t *testing.T) {
 	for _, before := range []int{3, 4, 5} { // The certificate, the config and the key.
@@ -530,7 +530,7 @@ func TestJoinAsksForTheCode(t *testing.T) {
 	if rest, _ := io.ReadAll(input); string(rest) != "the rest" || strings.Contains(f.output.String(), "Code from Factory") || strings.Contains(f.output.String(), testJoinCode) {
 		t.Errorf("left %q, said %s", rest, f.output.String())
 	}
-	// A computer that already joined needs no code.
+	// Compute that already joined needs no code.
 	f.in = strings.NewReader("")
 	if err := f.workerService.join(f.join); err != nil || !strings.Contains(f.output.String(), "Nothing was changed.") {
 		t.Errorf("again: %v", err)
@@ -722,7 +722,7 @@ func TestJoinTrustsOnlyTheCertificateOfTheServerItself(t *testing.T) {
 			t.Errorf("%v, sent %v", err, f.requests)
 		}
 	})
-	t.Run("another one after the computer joined", func(t *testing.T) {
+	t.Run("another one after the compute joined", func(t *testing.T) {
 		shown := &authority
 		f := serve(t, func() *tls.Certificate { return shown })
 		f.join.certificate = fingerprint(authority)

@@ -170,7 +170,7 @@ func (c *workerChecker) checkConfig() {
 	case c.in.Invalid:
 		point.Words, point.Fix = "cannot be read, or has a mistake", "Run factory worker remote --config <file> --check. It names the first mistake."
 	case c.in.Config == nil:
-		point.Words, point.Fix = "not found", "Connect this computer: factory worker join <address>. For a file in another place, add --config <file>."
+		point.Words, point.Fix = "not found", "Connect this compute: factory worker join <address>. For a file in another place, add --config <file>."
 		if c.in.Image {
 			point.Fix = "Mount it at /etc/factory/remote-worker.json."
 		}
@@ -183,7 +183,7 @@ func (c *workerChecker) checkConfig() {
 	}
 	point = CheckPoint{Part: "setup", Name: "Key for the server", State: CheckOK, Words: "found"}
 	if _, err := restserver.LoadRemoteWorkerSecret(c.config.SharedSecretFile); err != nil {
-		point.State, point.Words, point.Fix = CheckProblem, "cannot be read", "Correct the file that shared_secret_file names, or connect this computer again: factory worker join <address>."
+		point.State, point.Words, point.Fix = CheckProblem, "cannot be read", "Correct the file that shared_secret_file names, or connect this compute again: factory worker join <address>."
 	}
 	c.add(point)
 	// The same checks as at the start of the Worker. Their errors can hold a path, so they are not shown.
@@ -441,7 +441,7 @@ func (c *workerChecker) checkSandbox(ctx context.Context) bool {
 // hostSandboxProblem looks for the cause itself, because the error can hold what a program printed.
 func hostSandboxProblem(system string) (words, fix string) {
 	if system != "linux" {
-		return "not ready. The host sandbox needs Linux", "Use a Linux computer for this Worker."
+		return "not ready. The host sandbox needs Linux", "Use Linux compute for this Worker."
 	}
 	if os.Geteuid() == 0 {
 		return "not ready. It does not run as root", "Run the Worker as an ordinary user."
@@ -449,7 +449,7 @@ func hostSandboxProblem(system string) (words, fix string) {
 	if _, err := exec.LookPath("bwrap"); err != nil {
 		return "not ready. bubblewrap is not found", "Install bubblewrap, and put bwrap on PATH."
 	}
-	return "not ready. It cannot start on this computer", "Turn on the host sandbox: " + docsLink + "guides/host-sandbox.md"
+	return "not ready. It cannot start on this compute", "Turn on the host sandbox: " + docsLink + "guides/host-sandbox.md"
 }
 
 func dockerSandboxProblem(err error, image string) (words, fix string) {
@@ -475,7 +475,7 @@ func dockerSandboxProblem(err error, image string) (words, fix string) {
 	return "not ready. Its settings have a mistake", "Correct sandbox in the configuration: " + docsLink + "reference/docker-sandbox.md"
 }
 
-// checkSignIn says which agents can sign in, as far as this computer knows, by the rules of the running Worker: see
+// checkSignIn says which agents can sign in, as far as this compute knows, by the rules of the running Worker: see
 // credentialReadiness, readyAgents and newHarnessRuns. A key that an admin saved in Factory is not visible here, so a
 // login that is missing here is only a warning.
 func (c *workerChecker) checkSignIn(agents []*checkedAgent) {
@@ -489,11 +489,11 @@ func (c *workerChecker) checkSignIn(agents []*checkedAgent) {
 		case !isNativeAdapter(native.adapter) && !(nativeHarness{}).credentialsReady():
 			// Without a native agent the Worker looks at the login of Pi, whatever the program is.
 			agent.signedIn = false
-			point.Words, point.Fix = "gets no work, because require_harness_credentials asks for a login of Pi on this computer", piLoginFix()
+			point.Words, point.Fix = "gets no work, because require_harness_credentials asks for a login of Pi on this compute", piLoginFix()
 		case !isNativeAdapter(native.adapter):
-			point.State, point.Words = CheckOK, "the login of Pi that require_harness_credentials asks for is on this computer"
+			point.State, point.Words = CheckOK, "the login of Pi that require_harness_credentials asks for is on this compute"
 		case native.credentialsReady():
-			point.State, point.Words = CheckOK, "has a login on this computer"
+			point.State, point.Words = CheckOK, "has a login on this compute"
 		case native.hasOperatorLogin():
 			agent.signedIn = false
 			point.Words, point.Fix = "its login is missing, so it gets no work", "Give the Worker the variables of the login: "+docsLink+"guides/sandbox-login.md"
@@ -502,12 +502,12 @@ func (c *workerChecker) checkSignIn(agents []*checkedAgent) {
 		case c.docker:
 			point.State, point.Words = CheckOK, "uses a key from Factory. Look at it under Users > Agents"
 		case !required:
-			point.Words, point.Fix = "no login found on this computer. Keys from Factory are off, so it must bring its own", ownLoginFix(native.adapter)
+			point.Words, point.Fix = "no login found on this compute. Keys from Factory are off, so it must bring its own", ownLoginFix(native.adapter)
 		case len(native.apiKeyProviders()) > 0:
-			point.Words, point.Fix = "no login on this computer, so it needs a key from Factory", "Save a key in Factory under Users > Agents, if it has none."
+			point.Words, point.Fix = "no login on this compute, so it needs a key from Factory", "Save a key in Factory under Users > Agents, if it has none."
 		default:
 			agent.signedIn = false
-			point.Words, point.Fix = "no login on this computer, so it cannot work yet", piLoginFix()
+			point.Words, point.Fix = "no login on this compute, so it cannot work yet", piLoginFix()
 		}
 		c.add(point)
 	}
@@ -533,7 +533,7 @@ func piLoginFix() string {
 	if os.Getenv("PI_CODING_AGENT_DIR") == "" {
 		return "Set PI_CODING_AGENT_DIR for the Worker to the folder of Pi, such as ~/.pi/agent, and run pi and then /login."
 	}
-	return "Run pi and then /login on this computer."
+	return "Run pi and then /login on this compute."
 }
 
 func (c *workerChecker) checkCapabilities(ctx context.Context, agents []*checkedAgent) {

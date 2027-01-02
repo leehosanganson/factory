@@ -1,7 +1,7 @@
 @issue-1202 @phone
 Feature: Choose who checks an existing ticket
   Background:
-    Given a computer with two agent setups
+    Given compute with two agent setups
     And I am signed in
     When I open Users
     And I add the agent "Tester"

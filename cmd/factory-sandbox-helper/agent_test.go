@@ -161,7 +161,7 @@ func agentEnv(t *testing.T) {
 		t.Skipf("no /etc/passwd to stand in for the system settings: %v", err)
 	}
 	if info, err := os.Stat(passwd); err != nil || info.Sys().(*syscall.Stat_t).Uid != 0 {
-		t.Skip("no root-owned file to stand in for the Gemini system settings on this computer")
+		t.Skip("no root-owned file to stand in for the Gemini system settings on this device")
 	}
 	settings := geminiSystemSettings
 	geminiSystemSettings = passwd

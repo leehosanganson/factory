@@ -65,7 +65,7 @@ const (
 	maxHarnessReportBytes = maxHarnessAgents * 64 << 10
 	maxHarnessAgents      = restserver.MaxWorkerAgents
 	// maxHarnessFileBytes leaves room for every created and removed agent with the longest name, texts and Worker ID, and
-	// for every computer with a name. JSON uses at most six bytes for a character that it escapes.
+	// for every compute with a name. JSON uses at most six bytes for a character that it escapes.
 	maxHarnessFileBytes = 64<<10 + 6*maxAgentNames*(maxAgentRoleRunes+maxAgentInstructionsRunes) + 512*maxKeptWorkers
 	// A browser can send twelve bytes for one character of an agent's texts.
 	maxHarnessRequestBody = 4096 + 12*(maxAgentRoleRunes+maxAgentInstructionsRunes)
@@ -195,8 +195,8 @@ type harnessState struct {
 	contact time.Time
 	// isolation holds what each Worker said about itself, by worker ID.
 	isolation map[string]workerIsolation
-	// compute holds what the Controller keeps about each computer itself, by worker ID.
-	compute map[string]computeRecord
+	// compute holds what the Controller keeps about each compute itself, by worker ID.
+	compute map[string]computeEntry
 	// keyStore is nil when this server cannot store API keys.
 	keyStore *modelKeyStore
 	keys     map[string]modelKey
@@ -336,7 +336,7 @@ type harnessAgentView struct {
 	APIKeyProviders []string            `json:"api_key_providers"`
 	// SignedIn says that a connected Worker has its own login for this agent, so it needs no API key here.
 	SignedIn bool `json:"signed_in"`
-	// Worker and Harness are the computer and setup of an agent that an admin made.
+	// Worker and Harness are the compute and setup of an agent that an admin made.
 	Worker  string `json:"worker,omitempty"`
 	Harness string `json:"harness,omitempty"`
 	// ProfileRevision guards the name, responsibility and instructions; see agentName.revision.
@@ -355,7 +355,7 @@ type harnessFile struct {
 	Names json.RawMessage `json:"names,omitempty"`
 	// Records holds the agents that Agents cannot: a Controller from before records refuses an agent without a model.
 	Records json.RawMessage `json:"agent_records,omitempty"`
-	// Compute holds the computers an admin named or paused, by worker ID.
+	// Compute holds what an admin named or paused, by worker ID.
 	Compute json.RawMessage `json:"compute,omitempty"`
 }
 
@@ -800,8 +800,8 @@ func (h *Handler) filesWorkerLocked(id string) (found workerIsolation, paused, t
 	return found, paused, there
 }
 
-// filesWait says why a ticket's next run waits for the computer that has the ticket's files, while others may be there.
-// It is empty when any computer can take the run, and when the one with the files can. Ask it only about a run that is
+// filesWait says why a ticket's next run waits for the compute that has the ticket's files, while others may be there.
+// It is empty when any compute can take the run, and when the one with the files can. Ask it only about a run that is
 // already open to the person who reads the answer.
 func (h *Handler) filesWait(job, agent, project string) string {
 	id, err := h.filesOwner(job, project)
@@ -849,10 +849,10 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		}
 	}
 	worker, paused, there := h.filesWorker(id)
-	const place = " on the computer with this ticket's files. This starts when "
+	const place = " on the compute with this ticket's files. This starts when "
 	switch offer := worker.offer; {
 	case !there:
-		return "The computer with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
+		return "The compute with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
 	case !worker.sandboxed && h.sandboxOffered() && h.limitedProject(project):
 		return "This project's runs need the sandbox, which is not available" + place + "it is."
 	case offer == nil:
@@ -920,7 +920,7 @@ func (h *Handler) folderWorkers() (workers []string) {
 	return workers
 }
 
-// placeWait says why no computer takes a queued run now, although its agent is ready. read gives what the run asks for,
+// placeWait says why no compute takes a queued run now, although its agent is ready. read gives what the run asks for,
 // as far as the person may see it. It is called only for notes in the database, and nil leaves that out.
 func (h *Handler) placeWait(job, agent, project string, read func() (restjobs.Snapshot, error)) string {
 	switch h.refuseInDatabase(context.Background(), project) {
@@ -999,7 +999,7 @@ func (h *Handler) noPublishWait(agent string) string {
 			return ""
 		}
 	}
-	return "Waiting for a computer that can work without publishing."
+	return "Waiting for compute that can work without publishing."
 }
 
 // waitingRun adds placeWait to what waitingFor said about a run.
@@ -1772,7 +1772,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		Initials string `json:"initials,omitempty"`
 		// The responsibility and instructions belong to name and create.
 		agentTexts
-		// Worker and Harness belong to create and move: the computer, and the setup it offers.
+		// Worker and Harness belong to create and move: the compute, and the setup it offers.
 		Worker  string `json:"worker,omitempty"`
 		Harness string `json:"harness,omitempty"`
 	}
@@ -1843,7 +1843,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if !ownModel && agent.created.worker != "" {
 			h.harness.mu.Unlock()
-			writeError(w, 400, "invalid_request", "This agent uses the model its program is set up with on its computer.")
+			writeError(w, 400, "invalid_request", "This agent uses the model its program is set up with on its compute.")
 			return
 		}
 		saveFor := input.Provider
@@ -1858,7 +1858,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case changeKey && saveFor == "":
 			h.harness.mu.Unlock()
-			writeError(w, 400, "invalid_request", "Without a chosen model this program uses only the keys on its computer.")
+			writeError(w, 400, "invalid_request", "Without a chosen model this program uses only the keys on its compute.")
 			return
 		case changeKey && h.harness.keyStore == nil:
 			h.harness.mu.Unlock()

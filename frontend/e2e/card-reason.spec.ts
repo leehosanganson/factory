@@ -62,7 +62,7 @@ for (const width of [1440, 390]) test(`a stopped row carries no button and its r
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('on a computer a row\'s tools take their own place and never cover its face, project or time', async ({ page }, info) => {
+test('on a desktop a row\'s tools take their own place and never cover its face, project or time', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockTickets(page, rows());
   await signIn(page, info);

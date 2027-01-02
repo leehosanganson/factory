@@ -18,7 +18,7 @@ When('I delete the project {string}', async ({ page }, name: string) => {
   await expect(page.getByText(`Deleted ${name}`)).toBeVisible();
 });
 When('I add the folder {string} to the project', async ({ page }, name: string) => {
-  // The computer tells about a new folder after a moment.
+  // The compute tells about a new folder after a moment.
   await expect(async () => {
     await page.reload();
     await page.getByRole('button', { name: 'Add to project', exact: true }).click();

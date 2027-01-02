@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// A test that no computer runs would pass without being tried.
-func TestEveryTestRunsOnExactlyOneComputer(t *testing.T) {
+// A test that no runner runs would pass without being tried.
+func TestEveryTestRunsOnExactlyOneRunner(t *testing.T) {
 	for count := range 12 {
 		var tests []string
 		for i := range count {
@@ -31,7 +31,7 @@ func TestEveryTestRunsOnExactlyOneComputer(t *testing.T) {
 	}
 }
 
-// A computer with one name more in its list still has the same tests of the others.
+// A runner with one name more in its list still has the same tests of the others.
 func TestShareDependsOnTheNameAlone(t *testing.T) {
 	tests := []string{"TestA", "TestB", "TestC", "TestD", "TestE"}
 	for number := 1; number <= 2; number++ {

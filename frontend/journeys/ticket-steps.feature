@@ -1,8 +1,8 @@
 @issue-1140
 Feature: Build and check on one ticket
   Background:
-    Given a computer with the folder "kitchen" that Factory does not follow yet
-    And a computer with two agent setups
+    Given compute with the folder "kitchen" that Factory does not follow yet
+    And compute with two agent setups
     And I am signed in
     When I set up the folder "kitchen" in the settings
     And I press "Done"

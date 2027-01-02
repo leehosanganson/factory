@@ -96,7 +96,7 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOu
       <InstallApp place="sidebar" />
       {theme}
       {signInOff ? (
-        <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span>
+        <span className="sign-in-off" title="Factory can be opened only from this device, so it does not ask for a password.">Sign-in is off on this device</span>
       ) : <button className="quiet" onClick={onSignOut}>Sign out</button>}
     </div>}
   </div>;

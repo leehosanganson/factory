@@ -1,4 +1,4 @@
-// Loopback addresses reach only the computer that runs Factory, never a phone.
+// Loopback addresses reach only the device that runs Factory, never a phone.
 // This module has no DOM access so the Playwright tests can import it directly.
 export function isLoopbackHost(hostname: string) {
   const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '');
@@ -25,7 +25,7 @@ export function isPrivateHost(hostname: string) {
 export type PhoneWay = 'local' | 'ready' | 'home-screen' | 'no-push' | 'insecure';
 
 // phoneWay says what a phone can do with the address this page was opened at.
-// "local": only this computer can reach it. "insecure": the address is not a
+// "local": only this device can reach it. "insecure": the address is not a
 // secure page, so no browser can register push there. "ready": this browser
 // supports push, so the page can be opened on a phone and registered. "home-screen":
 // an iPhone or iPad needs the Home Screen step first. "no-push": the address is

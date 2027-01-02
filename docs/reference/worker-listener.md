@@ -1,6 +1,6 @@
 # Worker listener
 
-The `worker_listener` block opens a second port where a Worker registers a session with a client certificate (mTLS). Only the older `factory worker --config`, which connects to PostgreSQL itself, uses it. For a new computer, use [Add a computer](../guides/add-a-computer.md) instead.
+The `worker_listener` block opens a second port where a Worker registers a session with a client certificate (mTLS). Only the older `factory worker --config`, which connects to PostgreSQL itself, uses it. For new compute, use [Add compute](../guides/add-compute.md) instead.
 
 ## Settings of the server
 

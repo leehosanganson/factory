@@ -8,7 +8,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { pageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
 import { LiveMock } from './live-mock.js';
 
-// Two people type in one live page at the same time with real key presses, on a slow computer and an uneven network.
+// Two people type in one live page at the same time with real key presses, on a slow device and an uneven network.
 // Every letter must stay where its author typed it. The two never type at exactly the same place, so the right page is
 // one exact text however their keys interleave.
 const title = '# Renovation plan\n\n';
@@ -79,7 +79,7 @@ async function openPage(page: Page, mock: LiveMock, user: typeof ana, signIn: bo
   return editor;
 }
 
-// slow makes the page run as on a busy computer, where drawing falls behind the keys.
+// slow makes the page run as on a busy device, where drawing falls behind the keys.
 async function slow(page: Page, rate: number) {
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setCPUThrottlingRate', { rate });
@@ -118,7 +118,7 @@ for (const entry of cases) {
 }
 
 // afterDrawing lets a test act at the one moment these faults need: after React has drawn a change, and before it runs
-// the effects of that drawing, which it leaves to a later task when that task is over its 5 ms, as on a slow computer.
+// the effects of that drawing, which it leaves to a later task when that task is over its 5 ms, as on a slow device.
 // React tells its developer tools about each drawing. The clock then jumps, so React ends its task there, and
 // window.drawn is called between that task and the next one.
 async function afterDrawing(page: Page) {

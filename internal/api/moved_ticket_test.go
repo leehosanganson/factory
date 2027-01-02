@@ -75,7 +75,7 @@ func missingFilesChoice(t *testing.T, mode string) {
 	}
 	choice := h.freshChoice(t.Context(), ticket, "alice", nil)
 	if choice == nil || choice.Destination != "one" || h.freshChoice(t.Context(), ticket, "alice", choice) == nil {
-		t.Fatal("cannot confirm on the computer that reported no files")
+		t.Fatal("cannot confirm on the compute that reported no files")
 	}
 	if c := claim("confirmed", 200); !c.FreshCopy || c.Job.ID != f.next || c.TicketStart != position || claim("confirmed", 200).TicketStart != position {
 		t.Fatal("missing approved checkout")
@@ -89,8 +89,8 @@ func movedTicketFresh(t *testing.T, mode string) {
 	f.claims++
 	f.follow("widget", "codex")
 	h := f.h
-	h.harness.compute["one"] = computeRecord{name: "Birch", paused: true}
-	h.harness.compute["two"] = computeRecord{name: "Alder"}
+	h.harness.compute["one"] = computeEntry{name: "Birch", paused: true}
+	h.harness.compute["two"] = computeEntry{name: "Alder"}
 	a := h.harness.agents["codex"]
 	a.created = createdAgent{worker: "two", harness: "codex"}
 	a.moved = 2

@@ -99,9 +99,9 @@ done
 passes "$title" "$closed$table| Label | ![New label]($attached) | ![Label]($attached) | none |"$'\n\nDesign check: https://github.com/org/repo/pull/42#issuecomment-12'
 fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\nNo design: a repair'"$checked"
 fails "$title" "$closed${table/| --- | --- | --- | --- |/not a table}| Phone | $agreed | $built | none |$checked"
-fails "$title" "$closed$table| Phone | $agreed | $built | none |$table| Computer | | | |$checked"
-fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\n'"${table##*compared}| Computer | | | |$checked"
-fails "$title" "$closed$table| Phone | $agreed | $built | none |${table/| --- | --- | --- | --- |/not a table}| Computer | $agreed | $built | none |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |$table| Desktop | | | |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\n'"${table##*compared}| Desktop | | | |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |${table/| --- | --- | --- | --- |/not a table}| Desktop | $agreed | $built | none |$checked"
 for picture in '<img width="300">' '![Built](x)' '![Built](https://example.org/README.md)' '[Demo](https://example.org/)'; do
   fails "$title" "$closed$table| Phone | $agreed | $picture | none |$checked"
 done

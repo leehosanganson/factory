@@ -36,4 +36,4 @@ Open the repository and check that no pull request and no `factory/job/*` branch
 
 To stop using the test, remove the App's installation, delete its key and delete the environment.
 
-Do not set `FACTORY_LIVE_GITHUB_OPT_IN=true` on your own computer: it turns on writes to GitHub.
+Do not set `FACTORY_LIVE_GITHUB_OPT_IN=true` on your own device: it turns on writes to GitHub.

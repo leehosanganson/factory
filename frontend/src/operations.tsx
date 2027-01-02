@@ -273,7 +273,7 @@ export function JobDetail({ job, history, csrf, onRefresh, onResolved, onSaving 
   const interrupted = !!onResolved && job.recovery_state === 'needs_operator';
   async function finish(outcome: 'failed' | 'canceled') {
     const word = outcome === 'failed' ? 'failed' : 'stopped';
-    if (!onResolved || !await confirmLayer({ title: 'Mark this run as ' + word + '?', body: 'Check that work has stopped on the computer. This only records the result. It cannot be undone.', action: 'Mark as ' + word, danger: true }) || !mounted.current) return;
+    if (!onResolved || !await confirmLayer({ title: 'Mark this run as ' + word + '?', body: 'Check that work has stopped on the compute. This only records the result. It cannot be undone.', action: 'Mark as ' + word, danger: true }) || !mounted.current) return;
     onSaving(true);
     setBusy(true);
     setError('');
@@ -317,7 +317,7 @@ export function JobDetail({ job, history, csrf, onRefresh, onResolved, onSaving 
         {field('Created', date(job.created_at))}
         {field('Updated', date(job.updated_at))}
         {interrupted && field('Agent', job.agent)}
-        {interrupted ? field('Computer', job.worker?.worker_id) : job.worker && field("Factory's helper", job.worker.worker_id)}
+        {interrupted ? field('Compute', job.worker?.worker_id) : job.worker && field("Factory's helper", job.worker.worker_id)}
         {!interrupted && job.worker && field('Helper start ID', job.worker.boot_id)}
         {job.progress && field('Stage', `${job.progress.stage} · ${job.progress.state}`)}
         {job.provider && field(cr.title, `${job.provider.repository}${cr.prefix}${job.provider.number}`)}

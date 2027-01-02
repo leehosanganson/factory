@@ -57,7 +57,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   expect(posted[1]).toEqual({ action: 'test' });
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-on.png'), fullPage: false });
   if (shots) {
-    await checkScreen(page, 'reminder-line', { tap: false, scope: '.notify-choice[aria-labelledby="notify-computer"]', dir: shots, dark: true });
+    await checkScreen(page, 'reminder-line', { tap: false, scope: '.notify-choice[aria-labelledby="notify-device"]', dir: shots, dark: true });
     await cropScreen(page, page.locator('.phone-alerts-saved'), 'reminder-line', { dir: shots, dark: true });
   }
 

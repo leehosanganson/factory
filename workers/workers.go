@@ -31,7 +31,7 @@ type Description struct {
 	Roles []string `json:"roles"`
 	// Skills are the agent skills that come with it.
 	Skills []string `json:"skills"`
-	// Packages is "own" when agents and tools come from the computer and not from Factory.
+	// Packages is "own" when agents and tools come from the compute and not from Factory.
 	Packages string `json:"packages,omitempty"`
 	// Agents maps the name of each agent to its version. It is empty with your own packages.
 	Agents map[string]string `json:"agents,omitempty"`

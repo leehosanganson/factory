@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Provider sign-ins need browser-created accounts (FACTORY_E2E_SETUP_DIR=1) and the fixture's fake
-// provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google, GitHub and Authentik on this computer. It runs on its
+// provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google, GitHub and Authentik on this device. It runs on its
 // own fixture: its refused sign-ins count toward the same per-client limit as the other setup-directory tests.
 test.skip(process.env.FACTORY_E2E_SETUP_DIR !== '1' || process.env.FACTORY_E2E_SIGN_IN_PROVIDERS !== '1', 'Dedicated sign-in provider fixture');
 

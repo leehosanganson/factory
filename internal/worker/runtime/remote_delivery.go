@@ -132,7 +132,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	}
 }
 
-// heldDescription is the file that keeps the description on this computer, or
+// heldDescription is the file that keeps the description on this compute, or
 // empty when the description came with the task.
 func deliveryCommitAvailable(ctx context.Context, worktree, commit string, change restprovider.Change) bool {
 	head, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))

@@ -173,12 +173,12 @@ func TestProblemScreensShowAPlainMessageAndTheLogOnlyWhereItHelps(t *testing.T) 
 		{kind: problemDockerMissing, title: "Docker Desktop is needed", body: "Install it", wantLink: true},
 		{kind: problemDockerNotRunning, title: "Docker is not running", body: "Start Docker Desktop, then click Try again."},
 		{kind: problemDockerStopped, title: "Docker stopped while Factory was starting", body: "Docker stopped before Factory finished starting. Start Docker Desktop, then click Try again."},
-		{kind: problemPort, port: 8443, title: "Another program is using port 8443", body: "port 8443", wantInBody: "restart the computer"},
-		{kind: problemPort, port: 0, title: "No port is free for Factory", body: "Every port Factory tries is in use", wantInBody: "restart the computer"},
+		{kind: problemPort, port: 8443, title: "Another program is using port 8443", body: "port 8443", wantInBody: "restart the device"},
+		{kind: problemPort, port: 0, title: "No port is free for Factory", body: "Every port Factory tries is in use", wantInBody: "restart the device"},
 		{kind: problemDownload, title: "Download did not finish", body: "Check your internet connection, then click Try again.", wantLog: true},
-		{kind: problemDiskFull, title: "Docker is out of disk space", body: "Free some disk space on this computer, then click Try again.", wantLog: true},
+		{kind: problemDiskFull, title: "Docker is out of disk space", body: "Free some disk space on this device, then click Try again.", wantLog: true},
 		{kind: problemNotReady, title: "Factory did not become ready in time", body: "did not start in time", wantLog: true},
-		{kind: problemSettings, title: "Factory's settings cannot be used", body: "not valid on this computer", wantLog: true},
+		{kind: problemSettings, title: "Factory's settings cannot be used", body: "not valid on this device", wantLog: true},
 		{kind: problemFailed, title: "Factory did not start", body: "Something went wrong", wantLog: true},
 	}
 	for _, test := range tests {

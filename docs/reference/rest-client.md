@@ -1,6 +1,6 @@
 # REST client
 
-`factory rest` sends jobs to a Factory server and follows them from a terminal. For jobs on your own computer without a server, see [Detached jobs](jobs.md).
+`factory rest` sends jobs to a Factory server and follows them from a terminal. For jobs on your own device without a server, see [Detached jobs](jobs.md).
 
 ## Configuration
 

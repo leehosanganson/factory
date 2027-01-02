@@ -667,7 +667,7 @@ func TestMergeReviewMoved(t *testing.T) {
 				case "offline":
 					w.seen = time.Time{}
 				case "paused":
-					h.harness.compute["worker"] = computeRecord{paused: true}
+					h.harness.compute["worker"] = computeEntry{paused: true}
 				case "wrong project":
 					w.offer.projects = []string{"other"}
 				case "no ready agent":

@@ -44,4 +44,4 @@ Automatic checks are left out when Git shows that the run changed nothing and no
 | Hidden in the output | [What the Worker knows](worker.md#values-that-a-worker-removes). **Not hidden**: secrets of your project, TLS keys, and encoded or split values |
 | No output | A change held for a secret, an older Controller, or a lost Worker |
 
-When Factory warns that a tool is missing on a computer, install it there. The warning goes after a check that uses the tool passes. A restart does not clear it.
+When Factory warns that a tool is missing on compute, install it there. The warning goes after a check that uses the tool passes. A restart does not clear it.

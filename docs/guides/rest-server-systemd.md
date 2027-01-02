@@ -1,6 +1,6 @@
 # Run the server with systemd
 
-Keep one Factory server running on a Linux computer. First [run a server from the binary](rest-server.md) once by hand. On NixOS, use the [NixOS module](nixos-server.md) instead.
+Keep one Factory server running on Linux. First [run a server from the binary](rest-server.md) once by hand. On NixOS, use the [NixOS module](nixos-server.md) instead.
 
 Agents get all rights of the `factory` account. Give it no `sudo` and no personal files. This unit is not a sandbox.
 

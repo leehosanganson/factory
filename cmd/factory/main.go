@@ -479,7 +479,7 @@ func printCommandHelp(out io.Writer, args []string) {
 	switch canonical {
 	case "install":
 		fmt.Fprintln(out, installUsage)
-		fmt.Fprintln(out, "Start a Docker server on this computer with sign-in and the sandbox on.\nUse --share off to stop sharing. Use --public with a domain name for public HTTPS.\nRun factory install again to start it with saved settings.")
+		fmt.Fprintln(out, "Start a Docker server on this device with sign-in and the sandbox on.\nUse --share off to stop sharing. Use --public with a domain name for public HTTPS.\nRun factory install again to start it with saved settings.")
 		return
 	case "rest":
 		title = "REST job client"
@@ -505,9 +505,9 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "worker":
 		title = "REST job worker"
 		commands = []helpCommand{
-			{"factory worker join <address> [<code>] [--certificate <fingerprint>] [--no-sandbox]", "Let this computer work for a Factory server, with the line and the code that an admin of it made. Without the code it asks for it, or reads one line of standard input."},
+			{"factory worker join <address> [<code>] [--certificate <fingerprint>] [--no-sandbox]", "Let this compute work for a Factory server, with the line and the code that an admin of it made. Without the code it asks for it, or reads one line of standard input."},
 			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service, for Compose or after factory worker join. Build with make build. Only --no-sandbox gives agents full account access."},
-			{"factory worker check [--config <absolute-path>] [--json]", "Say what this computer has and what it lacks: programs, agents and their versions, sandbox and sign-in. It changes nothing, also while the Worker runs."},
+			{"factory worker check [--config <absolute-path>] [--json]", "Say what this compute has and what it lacks: programs, agents and their versions, sandbox and sign-in. It changes nothing, also while the Worker runs."},
 			{"factory worker status [--json]", "Check the host Worker. Success means connected."},
 			{"factory worker uninstall", "Remove the user service, or what factory worker join wrote, not your projects or logins."},
 			{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
@@ -567,7 +567,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		if subcommand == "restore" {
 			title = "Restore an installed server"
 			commands = []helpCommand{{"factory server restore [--replace] FILE", "Restore a server backup. --replace sets existing data aside."}, {"factory server restore --recover", "Undo or finish an interrupted restore."}}
-			paragraphs = []string{"Use only trusted backups. Run factory install afterwards. A new server starts on this computer only."}
+			paragraphs = []string{"Use only trusted backups. Run factory install afterwards. A new server starts on this device only."}
 			break
 		}
 		if subcommand == "bundle" || strings.HasPrefix(subcommand, "bundle/") {
@@ -1119,7 +1119,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory server backup|restore", "Save or restore a server created by factory install."},
 		{"factory install", "Install or start a Docker server with sign-in and sandboxed agents."},
 		{"factory server --config <absolute-path>", "Start the REST API server."},
-		{"factory worker check", "Say what this computer lacks to work for Factory."},
+		{"factory worker check", "Say what this compute lacks to work for Factory."},
 		{"factory worker install|status|uninstall", "Manage a Linux host Worker for Docker Compose."},
 		{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."},
 		{"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."},

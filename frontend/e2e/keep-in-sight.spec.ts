@@ -517,10 +517,10 @@ for (const status of ['running', 'failed'] as const) test(`a late combine answer
 
 test('a failed Keep is said in the row and can be tried again', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const { notes } = await openNotes(page, {}, { refuse: { keep: { status: 503, json: { error: { code: 'unavailable', message: 'The computer with your notes is not connected.' } } } } });
+  const { notes } = await openNotes(page, {}, { refuse: { keep: { status: 503, json: { error: { code: 'unavailable', message: 'The compute with your notes is not connected.' } } } } });
   await press(page, keep(page));
   const error = row(page).locator('[data-message="error"]');
-  await expect(error).toHaveText('The computer with your notes is not connected.');
+  await expect(error).toHaveText('The compute with your notes is not connected.');
   await expect(error).toBeFocused();
   await expect(review(page).locator('[data-message="error"]')).toHaveCount(1);
   notes.refuse = {};

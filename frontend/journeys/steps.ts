@@ -2,12 +2,12 @@ import { expect } from '@playwright/test';
 import { owner } from './factory.js';
 import { activateAgent, board, choose, Given, review, startTicket, makeProject, openMenu, openPage, openProject, sheet, signIn, signOut, Then, When } from './shared.js';
 
-Given('a new Factory with a computer that is signed in to Claude Code', ({ factory }) => factory.startWorker('good-login'));
-Given('a new Factory with a computer that is not signed in', ({ factory }) => factory.startWorker());
-Given('a new Factory with a computer whose login has expired', ({ factory }) => factory.startWorker('expired-login'));
-Given('a computer with the code folder {string}', ({ factory }, name: string) => factory.addCodeFolder(name));
-Given('a computer with the notes folder {string}', ({ factory }, title: string) => factory.addNotesFolder(title));
-Given('a computer with two agent setups', async ({ factory, request }) => {
+Given('a new Factory with compute that is signed in to Claude Code', ({ factory }) => factory.startWorker('good-login'));
+Given('a new Factory with compute that is not signed in', ({ factory }) => factory.startWorker());
+Given('a new Factory with compute whose login has expired', ({ factory }) => factory.startWorker('expired-login'));
+Given('compute with the code folder {string}', ({ factory }, name: string) => factory.addCodeFolder(name));
+Given('compute with the notes folder {string}', ({ factory }, title: string) => factory.addNotesFolder(title));
+Given('compute with two agent setups', async ({ factory, request }) => {
   factory.startWorker('good-login', true);
   await activateAgent(request, factory.url);
 });
@@ -95,7 +95,7 @@ When('I rename the agent to {string}', async ({ page }, name: string) => {
 Then('the agent {string} is ready', async ({ page }, name: string) => {
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await expect(page.locator('.agent-state')).toHaveText('Ready');
-  await expect(page.locator('#new-compute')).toContainText('computer');
+  await expect(page.locator('#new-compute')).toContainText('studio');
 });
 Then('the agent {string} is gone', async ({ page }, name: string) => {
   await expect(page.getByRole('list', { name: 'Agents', exact: true })).toBeVisible();

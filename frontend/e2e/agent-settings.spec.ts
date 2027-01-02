@@ -354,16 +354,16 @@ for (const action of ['rename', 'pause']) test('compute errors on ' + action + '
   }
 });
 
-test('a member opening Compute stays on the board without a compute read', async ({ page }, info) => {
+test('a member opening Compute stays on the board without reading the compute', async ({ page }, info) => {
   await team(page);
   let reads = 0;
   await page.route('**/ui/api/v1/compute', route => { reads++; return route.fulfill({ status: 403 }); });
-  await page.route('**/ui/api/v1/joined-computers', route => { reads++; return route.fulfill({ status: 403 }); });
+  await page.route('**/ui/api/v1/joined-compute', route => { reads++; return route.fulfill({ status: 403 }); });
   await openAgent(page, '#settings/compute', info, 'submitter');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Board', exact: true })).toBeVisible();
   expect(reads).toBe(0);
-  await expect(page.getByRole('button', { name: 'Add a computer' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add compute' })).toHaveCount(0);
 });
 
 test('an older server still shows agents without profiles or compute links', async ({ page }, info) => {

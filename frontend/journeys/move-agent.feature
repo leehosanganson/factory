@@ -1,7 +1,7 @@
 Feature: Change an agent's setup
   Scenario: A moved agent carries on with its open ticket
-    Given a computer with the folder "garden" that Factory does not follow yet
-    And a computer with two agent setups
+    Given compute with the folder "garden" that Factory does not follow yet
+    And compute with two agent setups
     And I am signed in
     When I set up the folder "garden" in the settings
     When I open Users
@@ -25,7 +25,7 @@ Feature: Change an agent's setup
     When I open a correction after the agent moved from Birch to Alder
     Then I see the agent working on Alder with the original pull request
 
-  Scenario: The original computer retries a correction after losing project access
+  Scenario: The original compute retries a correction after losing project access
     Given a Factory that is ready for work
     And I am signed in
     When I open a correction after Birch regained project access
@@ -45,7 +45,7 @@ Feature: Change an agent's setup
     When I cancel the fresh start
     Then the ticket is still waiting for Birch
 
-  Scenario: Start afresh on the same computer after the ticket folder becomes unusable
+  Scenario: Start afresh on the same compute after the ticket folder becomes unusable
     Given a Factory that is ready for work
     And I am signed in
     When I open a correction after Birch could not use its ticket folder on a ticket with two projects
@@ -53,8 +53,8 @@ Feature: Change an agent's setup
     Then the correction starts on Birch without another confirmation
 
   Scenario: Check an agent before assigning a ticket
-    Given a computer with the folder "garden" that Factory does not follow yet
-    And a computer with two agent setups
+    Given compute with the folder "garden" that Factory does not follow yet
+    And compute with two agent setups
     And I am signed in
     When I set up the folder "garden" in the settings
     And I open Users
@@ -72,8 +72,8 @@ Feature: Change an agent's setup
     Then the agent answers "I wrote a note with three ideas."
 
   Scenario: The owner removes a tool that two agents share
-    Given a computer with the folder "garden" that Factory does not follow yet
-    And a computer with two agent setups
+    Given compute with the folder "garden" that Factory does not follow yet
+    And compute with two agent setups
     And the owner installs Visual diff
     And I am signed in
     When I open Users

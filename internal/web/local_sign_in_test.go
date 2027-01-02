@@ -58,7 +58,7 @@ func getLocalSession(t *testing.T, h http.Handler, host, peer string) (sessionRe
 	return reply, cookie
 }
 
-func TestSignInOffOpensTheUIOnlyFromThisComputer(t *testing.T) {
+func TestSignInOffOpensTheUIOnlyFromThisDevice(t *testing.T) {
 	h := signInOffHandler(t, openFront())
 	reply, cookie := getLocalSession(t, h, "localhost:8443", proxyAddress)
 	if !reply.Authenticated || !reply.SignInOff || reply.Role != "operator" || reply.CSRF == "" || cookie == nil {
@@ -162,7 +162,7 @@ func TestSignInSettingFromEnvironment(t *testing.T) {
 	}{
 		{"default stays required", "", "127.0.0.1", linux, false, false},
 		{"required", "required", "127.0.0.1", linux, false, false},
-		{"off on this computer", "off", "127.0.0.1", linux, true, false},
+		{"off on this device", "off", "127.0.0.1", linux, true, false},
 		{"off on IPv6 loopback", "off", "::1", linux, true, false},
 		{"off but published on the network", "off", "0.0.0.0", linux, false, true},
 		{"off on Docker Desktop", "off", "127.0.0.1", desktop, false, true},

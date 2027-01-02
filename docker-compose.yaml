@@ -116,7 +116,7 @@ services:
       FACTORY_UI_BIND: ${FACTORY_UI_BIND:-127.0.0.1}
       # The optional name other people use for the UI; the Controller refuses an invalid one. "localhost" means none.
       FACTORY_UI_HOSTNAME: ${FACTORY_UI_HOSTNAME:-localhost}
-      # off: browsers on this computer use Factory without signing in. The
+      # off: browsers on this device use Factory without signing in. The
       # Controller ignores it unless the UI is published on loopback, and on
       # Docker Desktop. Set FACTORY_SIGN_IN=required to always ask for a password.
       FACTORY_SIGN_IN: ${FACTORY_SIGN_IN:-off}

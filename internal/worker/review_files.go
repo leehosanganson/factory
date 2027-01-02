@@ -18,7 +18,7 @@ import (
 type ReviewFiles struct {
 	// Files holds the earlier version of each file that the build changed, under sandbox.JobBeforeDir, the names of all
 	// changed files in sandbox.JobChangedFile, and the built files that a snapshot leaves out because of ignore rules that only this
-	// computer has.
+	// compute has.
 	Files []sandbox.SourceFile
 	// Missing are the paths of the project that the check cannot see. MissingBefore are changed paths that had
 	// something before the build that it cannot see, so Git shows less than what changed.
@@ -27,7 +27,7 @@ type ReviewFiles struct {
 
 // ListReviewFiles reads project, a throw-away copy made from Git, so every file in it is the build's. HEAD must be
 // the project from before the build. The build chose the attributes of these files, so all comparing is done with a
-// private index and without the filters of the computer.
+// private index and without the filters of the compute.
 func ListReviewFiles(ctx context.Context, project, scratch string) (ReviewFiles, error) {
 	none := ReviewFiles{}
 	head, err := RemoteChangesOutput(RemoteChangesGit(ctx, project, nil, "rev-parse", "--verify", "HEAD^{commit}"))

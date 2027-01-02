@@ -176,7 +176,7 @@ func (r Request) issueInstructions() string {
 	return r.PriorInstructions + "\n\nFollow-up:\n" + r.Task
 }
 
-// WorkerTask includes the report even on a fresh computer with no earlier conversation.
+// WorkerTask includes the report even on fresh compute with no earlier conversation.
 func (r Request) WorkerTask() string {
 	if r.ReviewedTask == "" || r.Reply != nil {
 		return r.Task

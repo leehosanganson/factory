@@ -35,7 +35,7 @@ func TestAdoptRestoredGivesASandboxedCopyItsOwnNames(t *testing.T) {
 		}
 	}
 	if env["COMPOSE_PROJECT_NAME"] != "copy" || env["FACTORY_UID"] != "1234" || env["FACTORY_GID"] != "1235" || env["POSTGRES_PASSWORD"] != oldEnv["POSTGRES_PASSWORD"] {
-		t.Error("the settings were not fitted to the new computer")
+		t.Error("the settings were not fitted to the new device")
 	}
 	if _, err := os.Stat(filepath.Join(options.RuntimeDir, "gateway", "gateway.json")); err != nil {
 		t.Error(err)

@@ -34,10 +34,10 @@ assignees: ''
 
 Editable OpenPencil design (fixed revision, for new or substantially changed screens):
 
-<!-- A rough draft made in the app itself, on a branch that is never merged, with sample data. docs/development/design-tools.md, "Write a journey down", has the command that makes everything below. Say in one line why this form was picked. Show the phone and the computer, and the iPad when its layout differs. Start from the newest main. Show the way in, one picture for each check of the user stories, and the state that is hardest to get right: empty, crowded, waiting or failed. Show `journey.png` here in the issue, and `film.webp` when something moves: people understand the change by looking at them.
+<!-- A rough draft made in the app itself, on a branch that is never merged, with sample data. docs/development/design-tools.md, "Write a journey down", has the command that makes everything below. Say in one line why this form was picked. Show the phone and the desktop, and the iPad when its layout differs. Start from the newest main. Show the way in, one picture for each check of the user stories, and the state that is hardest to get right: empty, crowded, waiting or failed. Show `journey.png` here in the issue, and `film.webp` when something moves: people understand the change by looking at them.
 A small change needs one picture only. No screen? Show the command and its output, the message, or the request and its answer in a code block, and remove the rest of this part. -->
 
-| Computer | Phone |
+| Desktop | Phone |
 | --- | --- |
 | | |
 

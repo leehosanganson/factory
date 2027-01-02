@@ -315,7 +315,7 @@ func TestPublicationInputs(t *testing.T) {
 
 func TestKnownTextInALockFile(t *testing.T) {
 	dir := nestedWorktree(t)
-	const known = "made-up-text-of-this-computer"
+	const known = "made-up-text-of-this-device"
 	ctx := secretscan.WithKnown(t.Context(), []string{known})
 	rule := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
 	tip := nestedGit(t, dir, "rev-parse", "HEAD")

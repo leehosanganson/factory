@@ -1579,7 +1579,7 @@ export class LiveSession {
     this.offlineTimer = window.setTimeout(() => this.goOffline(), offlineAfterMs);
   }
 
-  // checkOffline applies the limit also when its timer is late, as on a computer that slept.
+  // checkOffline applies the limit also when its timer is late, as on a device that slept.
   private checkOffline() {
     if (this.lostAt && !this.offline && !this.gone && Date.now() - this.lostAt >= offlineAfterMs) this.goOffline();
   }

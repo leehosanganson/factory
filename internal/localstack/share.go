@@ -52,7 +52,7 @@ func planAccess(options Options, forcePublic bool) (sharePlan, error) {
 		if name != "" && name != "localhost" || bind != "" && !loopback(bind) || public != "" && public != "0" {
 			return p, errors.New("unset FACTORY_UI_HOSTNAME, FACTORY_UI_BIND and FACTORY_PUBLIC in your shell before turning sharing off")
 		}
-		p.notice = "Sharing is off. Factory is available only on this computer."
+		p.notice = "Sharing is off. Factory is available only on this device."
 		return p, nil
 	}
 	if options.Share == "localhost" || restweb.ValidateUIHostname(options.Share) != nil {

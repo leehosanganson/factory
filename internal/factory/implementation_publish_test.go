@@ -597,7 +597,7 @@ func runPublishTestGit(t *testing.T, args ...string) string {
 }
 
 // putFakeGHOnPath makes `gh` resolvable, so a test about what comes after the GitHub CLI is found
-// does not depend on the computer having it installed.
+// does not depend on the device having it installed.
 func putFakeGHOnPath(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

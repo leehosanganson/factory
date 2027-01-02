@@ -43,7 +43,7 @@ type RemoteWorkerConfig struct {
 	ClientCertFile string `json:"client_cert_file,omitempty"`
 	ClientKeyFile  string `json:"client_key_file,omitempty"`
 	// ServerCertificateFile is the only certificate this Worker trusts for the Controller. Empty means those that the
-	// computer trusts.
+	// compute trusts.
 	ServerCertificateFile string `json:"server_certificate_file,omitempty"`
 	WorkerID              string `json:"worker_id"`
 	// WorkspaceRetention is how long the files of a finished ticket stay, as a Go duration. Empty is 24 hours.

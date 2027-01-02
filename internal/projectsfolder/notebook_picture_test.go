@@ -192,7 +192,7 @@ func TestATakenPictureNameGetsANumber(t *testing.T) {
 	if after := testGit(t, dir, "rev-list", "--count", "HEAD"); after != commits {
 		t.Errorf("a picture that was there made a commit")
 	}
-	// A name with an accent, and a page that some computers hold as the same file.
+	// A name with an accent, and a page that some devices hold as the same file.
 	if first, second := add(uploadOne, "Café.png", "e"), add(uploadTwo, "CAFÉ.png", "f"); first != "Café.png" || second != "CAFÉ 2.png" {
 		t.Errorf("twins in accents = %q and %q", first, second)
 	}

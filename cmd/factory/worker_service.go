@@ -142,7 +142,7 @@ func (w workerService) run(args []string) error {
 	if args[0] == "uninstall" {
 		return w.uninstall(true)
 	}
-	// A computer that joined with a code already has its setup. Only the service is missing.
+	// Compute that joined with a code already has its setup. Only the service is missing.
 	if w.unfinished(w.pendingJoin()) {
 		return errors.New("factory worker join was stopped before it was done. Run its line again, or remove what it wrote with factory worker uninstall")
 	}
@@ -151,7 +151,7 @@ func (w workerService) run(args []string) error {
 		return err
 	}
 	if joined && (dir != "." || noSandbox) {
-		return fmt.Errorf("this computer has joined %s; run factory worker install without options", cfg.ControllerBaseURL)
+		return fmt.Errorf("this compute has joined %s; run factory worker install without options", cfg.ControllerBaseURL)
 	}
 	if !joined {
 		if noSandbox {

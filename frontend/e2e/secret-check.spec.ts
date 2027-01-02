@@ -4,7 +4,7 @@ import { openReview, requestID, result, review } from './review-mock.js';
 const title = 'Prepare sample settings';
 const held = {
   state: 'held', provider: 'github', reason: 'secret', tries: 0, at: '2026-12-21T14:05:00Z', job_id: 'run-1',
-  computer: { name: 'mac-mini', online: true }, can_allow: true, commit: 'b'.repeat(40), checked: true,
+  compute: { name: 'mac-mini', online: true }, can_allow: true, commit: 'b'.repeat(40), checked: true,
   findings_total: 2, findings: [
     { kind: 'GitHub token', path: 'config/settings.txt', line: 2 },
     { kind: 'Password', path: 'examples/local.env', line: 15 },
@@ -42,7 +42,7 @@ for (const online of [true, false]) test(`held work on the Board and in Inbox, o
   await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { notifications: [
     { id: 1, thread_id: requestID, title, status: 'done', created_at: held.at },
   ] } }));
-  await open(page, { computer: { name: 'mac-mini', online }, can_allow: online });
+  await open(page, { compute: { name: 'mac-mini', online }, can_allow: online });
   if (!online) {
     await expect(review(page)).toContainText('mac-mini is offline');
     await expect(send(page)).toHaveCount(0);

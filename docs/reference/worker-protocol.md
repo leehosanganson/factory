@@ -8,7 +8,7 @@ Keep the `owner_token` of a claim out of everything that people can read: it all
 
 | Request | Rule |
 | --- | --- |
-| Sign-in | `Authorization: Bearer` with the [shared secret or the key of this computer](worker-keys.md). Only the join call needs none |
+| Sign-in | `Authorization: Bearer` with the [shared secret or the key of this compute](worker-keys.md). Only the join call needs none |
 | JSON | One value, without unknown or repeated fields. Claims and heartbeats at most 512 KiB |
 | Claim | A new boot ID at each start and a new claim ID for each claim. All IDs: 1–128 letters, digits or `._:-`, starting with a letter or digit. Names 1–16 repositories. Repeat a claim without an answer unchanged; a changed one conflicts |
 | Which job | The oldest one that this Worker can run. For a folder project it must have reported the folder as ready in the last 60 seconds |

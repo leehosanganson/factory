@@ -1,8 +1,8 @@
 # Worker identity and credential contract
 
-Status: partly built (legacy PostgreSQL Worker has mTLS session registration/advisory heartbeat; HTTP Workers support per-computer keys alongside a shared secret; mTLS-bound job claims and mutations are unbuilt). Last checked: 2 January 2027.
+Status: partly built (legacy PostgreSQL Worker has mTLS session registration/advisory heartbeat; HTTP Workers support per-compute keys alongside a shared secret; mTLS-bound job claims and mutations are unbuilt). Last checked: 2 January 2027.
 
-Target protocol binding job claims, heartbeats, and mutations to per-Worker mTLS certificates. Shipped Worker authentication (per-computer `fwk_` keys via join codes, shared secret, and legacy PostgreSQL mTLS session listener) is in [Workers](../reference/worker-keys.md).
+Target protocol binding job claims, heartbeats, and mutations to per-Worker mTLS certificates. Shipped Worker authentication (per-compute `fwk_` keys via join codes, shared secret, and legacy PostgreSQL mTLS session listener) is in [Workers](../reference/worker-keys.md).
 
 ## Target architecture
 

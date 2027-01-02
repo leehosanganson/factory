@@ -2,12 +2,12 @@ import { signInAs } from './agents-mock.js';
 import { expect, test, type Page } from './fixture.js';
 import { visitSettings } from './navigation.js';
 
-const run = { id: 'lost', title: 'Plant herbs', thread_id: 'garden', agent: 'Robin', computer: 'Studio', updated_at: '2026-01-02T12:00:00Z' };
+const run = { id: 'lost', title: 'Plant herbs', thread_id: 'garden', agent: 'Robin', compute: 'Studio', updated_at: '2026-01-02T12:00:00Z' };
 const list = '**/ui/api/v1/jobs?interrupted=true*';
 const heading = (page: Page) => page.getByRole('heading', { name: /^Interrupted runs/ });
 
 async function details(page: Page, canClose?: boolean) {
-  await page.route('**/ui/api/v1/jobs/lost', route => route.fulfill({ json: { ...run, status: 'running', created_at: run.updated_at, recovery_state: 'needs_operator', can_close: canClose, worker: { worker_id: run.computer } } }));
+  await page.route('**/ui/api/v1/jobs/lost', route => route.fulfill({ json: { ...run, status: 'running', created_at: run.updated_at, recovery_state: 'needs_operator', can_close: canClose, worker: { worker_id: run.compute } } }));
   await page.route('**/ui/api/v1/jobs/lost/history', route => route.fulfill({ json: { events: [] } }));
   await page.route('**/ui/api/v1/jobs/lost/events', route => route.fulfill({ status: 204 }));
 }
@@ -150,13 +150,13 @@ for (const outcome of ['failed', 'stopped', 'conflict']) {
   });
 }
 
-test('retry a failed list, then inspect older runs without a known computer or permission to close', async ({ page }, info) => {
+test('retry a failed list, then inspect older runs without known compute or permission to close', async ({ page }, info) => {
   let failed = false;
   await details(page);
   await page.route(list, route => {
     if (!failed) { failed = true; return route.fulfill({ status: 500 }); }
     const more = !route.request().url().endsWith('&after=first');
-    const first = { ...run, id: 'first', title: 'X'.repeat(140), computer: 'Y'.repeat(120) };
+    const first = { ...run, id: 'first', title: 'X'.repeat(140), compute: 'Y'.repeat(120) };
     return route.fulfill({ json: { recovery_needed: 2, jobs: more ? [first] : [{ id: run.id, title: run.title, updated_at: run.updated_at }], has_more: more } });
   });
   await signInAs(page, info);
@@ -165,7 +165,7 @@ test('retry a failed list, then inspect older runs without a known computer or p
   await page.getByRole('button', { name: 'Try again' }).click();
   await heading(page).click();
   await page.getByRole('button', { name: 'Show more runs' }).click();
-  const row = page.getByRole('button', { name: /Plant herbs.*Unknown agent.*Unknown computer/ });
+  const row = page.getByRole('button', { name: /Plant herbs.*Unknown agent.*Unknown compute/ });
   await expect(row).toBeVisible();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });

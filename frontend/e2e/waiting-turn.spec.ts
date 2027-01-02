@@ -393,7 +393,7 @@ for (const width of [1280, 390]) test(`keyboard focus stays on it when the last 
   await page.keyboard.press('Enter');
   await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
   await expect(toggle(page)).toBeFocused();
-  // The tools go to a line of their own on a phone and come back beside the title on a computer.
+  // The tools go to a line of their own on a phone and come back beside the title on a desktop.
   for (const other of [width === 390 ? 1280 : 390, width]) {
     await page.setViewportSize({ width: other, height: 844 });
     await expect(page.locator('.board-tools.is-line')).toHaveCount(other === 390 ? 1 : 0);

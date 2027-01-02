@@ -24,11 +24,11 @@ type deliveryView struct {
 	CanCheck bool      `json:"can_check"`
 	Queued   bool      `json:"queued,omitempty"`
 	Checking bool      `json:"checking,omitempty"`
-	Computer struct {
+	Compute  struct {
 		Name   string     `json:"name,omitempty"`
 		Online bool       `json:"online"`
 		Seen   *time.Time `json:"last_seen,omitempty"`
-	} `json:"computer"`
+	} `json:"compute"`
 }
 
 func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deliveryView {
@@ -36,12 +36,12 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	machine := h.harness.compute[d.Worker]
-	v.Computer.Online = h.workerThereLocked(d.Worker) && h.harness.isolation[d.Worker].deliveryBoot != "" && !machine.paused
+	v.Compute.Online = h.workerThereLocked(d.Worker) && h.harness.isolation[d.Worker].deliveryBoot != "" && !machine.paused
 	if admin {
-		v.Computer.Name = machine.name
+		v.Compute.Name = machine.name
 	}
 	if !machine.seen.IsZero() {
-		v.Computer.Seen = &machine.seen
+		v.Compute.Seen = &machine.seen
 	}
 	v.allowed = d.Allowed
 	if d.State == "held" || d.Allowed {
@@ -53,7 +53,7 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 			v.Findings = []secretscan.Finding{}
 		}
 		v.Reason = "secret"
-		v.CanAllow = v.Computer.Online && h.harness.isolation[d.Worker].secretCheck
+		v.CanAllow = v.Compute.Online && h.harness.isolation[d.Worker].secretCheck
 	}
 	if d.Failure == restjobs.FailureWorkflowPermission && d.State == "refused" && d.Provider == restjobs.ProviderGitHub {
 		v.Reason = "workflows"
@@ -63,8 +63,8 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 			v.Reason = "change_missing"
 		}
 	}
-	v.CanRetry = v.Computer.Online && d.State == "refused"
-	v.CanCheck = v.Computer.Online && d.State == "uncertain"
+	v.CanRetry = v.Compute.Online && d.State == "refused"
+	v.CanCheck = v.Compute.Online && d.State == "uncertain"
 	v.Queued = d.State == "send" || d.State == "check"
 	v.Checking = d.State == "check" || d.State == "checking"
 	if d.State == "send" || v.Checking {
@@ -120,8 +120,8 @@ func deliveryRoute(check bool) func(*Handler, routeCall) {
 			writeError(c.w, 409, "secret_held", "Only the held commit can be sent with permission.")
 		case !check && !allow.Allow && d.State != "refused":
 			writeError(c.w, 409, "delivery_uncertain", "Check publication first.")
-		case !d.Computer.Online || allow.Allow && !d.CanAllow:
-			writeError(c.w, 409, "computer_offline", "Computer offline.")
+		case !d.Compute.Online || allow.Allow && !d.CanAllow:
+			writeError(c.w, 409, "compute_offline", "Compute offline.")
 		case h.queueDelivery(ctx, id, check, allow.Commit, c.caller.ID) != nil:
 			writeError(c.w, 409, "delivery_uncertain", "Delivery changed.")
 		default:

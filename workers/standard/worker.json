@@ -1,7 +1,7 @@
 {
   "name": "Standard",
   "version": "1.1.0",
-  "for": "Most people, with a Linux computer that runs Docker",
+  "for": "Most people, with Linux compute that runs Docker",
   "system": {
     "name": "Alpine Linux",
     "version": "3.25",

@@ -147,7 +147,7 @@ func (h *Handler) listInterrupted(w http.ResponseWriter, r *http.Request, v view
 		Title         string    `json:"title,omitempty"`
 		SubmitterName string    `json:"submitter_name"`
 		Agent         string    `json:"agent,omitempty"`
-		Computer      string    `json:"computer,omitempty"`
+		Compute       string    `json:"compute,omitempty"`
 		UpdatedAt     time.Time `json:"updated_at"`
 	}
 	page := struct {
@@ -174,7 +174,7 @@ func (h *Handler) listInterrupted(w http.ResponseWriter, r *http.Request, v view
 		}
 		item := row{ID: id, SubmitterName: h.PersonName(job.Submitter), Agent: h.interruptedAgent(job), UpdatedAt: job.UpdatedAt}
 		if job.Worker != nil {
-			item.Computer = job.Worker.WorkerID
+			item.Compute = job.Worker.WorkerID
 		}
 		if job.Submitter == v.caller.ID {
 			item.Title = restjobs.TaskTitle(job.Request.Task)

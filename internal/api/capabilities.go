@@ -45,7 +45,7 @@ func validCapabilities(agent harnessAgentReport) bool {
 }
 
 // Look up the current binding, never an agent's last run. A built-in agent
-// offered on several computers has no single execution environment.
+// offered on more than one compute has no single execution environment.
 func (h *Handler) capabilitiesLocked(name string) *capabilityReport {
 	agent := h.harness.agents[name]
 	binding := agent.created

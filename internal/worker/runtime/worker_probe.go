@@ -23,7 +23,7 @@ func ProbeWorker(ctx context.Context, config restserver.RemoteWorkerConfig, secr
 	return 0, err
 }
 
-// SignedInAgents says for each agent of a config whether it can run with the login of this computer. One that cannot needs a
+// SignedInAgents says for each agent of a config whether it can run with the login of this compute. One that cannot needs a
 // key that an admin saves in Factory.
 func SignedInAgents(config restserver.RemoteWorkerConfig) map[string]bool {
 	var host *hostsandbox.Sandbox

@@ -49,7 +49,7 @@ func harnessReasons(view computeView) string {
 	return strings.Join(all, " ")
 }
 
-func TestComputeShowsWhatAComputerCanDo(t *testing.T) {
+func TestComputeShowsWhatItCanDo(t *testing.T) {
 	f, w := agentMaker(t, map[string]string{"claude": "passed", "codex": "timeout", "pi": "passed"})
 	now := time.Now()
 	f.h.now = func() time.Time { return now }
@@ -91,7 +91,7 @@ func TestComputeShowsWhatAComputerCanDo(t *testing.T) {
 	}
 }
 
-func TestAComputersNameAndPauseSurviveARestart(t *testing.T) {
+func TestComputeNameAndPauseSurviveARestart(t *testing.T) {
 	f, w := agentMaker(t, map[string]string{"claude": "passed"})
 	f.join("worker-b", "boot-b", map[string]string{"claude": "passed"}).report()
 	changeCompute(t, f.h, 200, "PATCH", "worker-a", `{"name":"  Mac mini ","paused":true}`, `"name":"Mac mini"`)
@@ -141,7 +141,7 @@ func TestAStoredPauseThatCannotBeReadIsAnError(t *testing.T) {
 	}
 }
 
-func TestForgettingAComputer(t *testing.T) {
+func TestForgettingCompute(t *testing.T) {
 	f, w := agentMaker(t, map[string]string{"claude": "passed"})
 	now := time.Now()
 	f.h.now = func() time.Time { return now }
@@ -176,11 +176,11 @@ func TestOnlyAnAdminSeesCompute(t *testing.T) {
 		}
 	}
 	if f.h.harness.compute["worker-a"].paused {
-		t.Fatal("a member paused a computer")
+		t.Fatal("a member paused compute")
 	}
 }
 
-func TestManyWorkerIDsKeepTheComputersOfAnAdmin(t *testing.T) {
+func TestManyWorkerIDsKeepTheComputeOfAnAdmin(t *testing.T) {
 	f, _ := agentMaker(t, map[string]string{"claude": "passed"})
 	now := time.Now()
 	f.h.now = func() time.Time { return now }
@@ -190,17 +190,17 @@ func TestManyWorkerIDsKeepTheComputersOfAnAdmin(t *testing.T) {
 		f.join(fmt.Sprintf("worker-%d", i), "boot", map[string]string{"claude": "passed"}).report()
 	}
 	if got := computeOf(t, f.h); len(got) > maxKeptWorkers || !got["worker-a"].Paused {
-		t.Fatalf("%d computers, worker-a %+v", len(got), got["worker-a"])
+		t.Fatalf("%d compute, worker-a %+v", len(got), got["worker-a"])
 	}
 	for i := range maxKeptWorkers - 1 {
-		f.h.setComputeLocked(fmt.Sprintf("kept-%d", i), computeRecord{paused: true})
+		f.h.setComputeLocked(fmt.Sprintf("kept-%d", i), computeEntry{paused: true})
 	}
 	changeCompute(t, f.h, 409, "PATCH", fmt.Sprintf("worker-%d", 5*maxKeptWorkers-1), `{"paused":true}`, "too_many")
 	changeCompute(t, f.h, 200, "PATCH", "worker-a", `{"name":"Mac mini"}`, "")
 }
 
-// A paused computer ends the run it has, also when the answer that gave it the run got lost, and starts no other.
-func TestPostgresAPausedComputerFinishesItsRunAndStartsNoOther(t *testing.T) {
+// Paused compute ends the run it has, also when the answer that gave it the run got lost, and starts no other.
+func TestPostgresPausedComputeFinishesItsRunAndStartsNoOther(t *testing.T) {
 	f := newFilesTicket(t)
 	f.follow("widget", "codex")
 	running := f.next
@@ -227,19 +227,19 @@ func TestPostgresAPausedComputerFinishesItsRunAndStartsNoOther(t *testing.T) {
 	if got := computeOf(t, f.h)["one"]; got.Running != 0 || !got.Paused {
 		t.Fatalf("after the run: %+v", got)
 	}
-	// The next run waits for the ticket's files, although another computer works.
+	// The next run waits for the ticket's files, although another compute works.
 	f.takes("one", bothProjects, bothAgents, "")
 	f.follow("widget", "codex")
 	f.takes("one", bothProjects, bothAgents, "")
 	f.elsewhere()
-	f.says("the computer with the files is paused", computePausedWait)
+	f.says("the compute with the files is paused", computePausedWait)
 	f.pause("one", false, "")
 	f.says("it goes on", "")
 	f.takes("one", bothProjects, bothAgents, f.next)
 }
 
-// A new ticket can go anywhere. It waits only when every computer that could take it is paused.
-func TestPostgresANewTicketSaysThatEveryComputerIsPaused(t *testing.T) {
+// A new ticket can go anywhere. It waits only when every compute that could take it is paused.
+func TestPostgresANewTicketSaysThatEveryComputeIsPaused(t *testing.T) {
 	f := newFilesTicket(t)
 	f.takes("one", bothProjects, bothAgents, "")
 	f.takes("two", bothProjects, `,"ready_agents":["claude"]`, "")
@@ -250,11 +250,11 @@ func TestPostgresANewTicketSaysThatEveryComputerIsPaused(t *testing.T) {
 	f.thread, f.next = ticket.Thread.ID, ticket.Jobs[0].ID
 	f.saysOne("nothing is paused", "")
 	f.pause("one", true, "")
-	f.saysOne("the only computer with the agent is paused", computePausedWait)
+	f.saysOne("the only compute with the agent is paused", computePausedWait)
 	f.takes("three", `"other"`, bothAgents, "")
 	f.saysOne("another one lacks the project", computePausedWait)
 	f.takes("two", `"other"`, bothAgents, "")
-	// A limited project needs the sandbox, so an open computer without it does not count.
+	// A limited project needs the sandbox, so open compute without it does not count.
 	f.takes("two", `"other"`, bothAgents+`,"sandboxed":true`, "")
 	f.takes("one", bothProjects, bothAgents+`,"sandboxed":true`, "")
 	if _, err := f.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice"}, KnownAliases: []string{"other"}, ChangedBy: "admin"}); err != nil {
@@ -262,7 +262,7 @@ func TestPostgresANewTicketSaysThatEveryComputerIsPaused(t *testing.T) {
 	}
 	f.h.live.access.until = time.Time{}
 	f.takes("three", bothProjects, bothAgents, "")
-	f.saysOne("the open computer has no sandbox", computePausedWait)
+	f.saysOne("the open compute has no sandbox", computePausedWait)
 	f.pause("one", false, "")
 	f.saysOne("resumed", "")
 	f.takes("one", bothProjects, bothAgents+`,"sandboxed":true`, f.next)

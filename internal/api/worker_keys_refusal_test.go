@@ -33,9 +33,9 @@ type workerKeysFake struct {
 	prefixes  []string // of every code that was offered
 	inUse     int      // how many offered codes have a first group that is in use
 	codes     map[string]*restjobs.WorkerCode
-	owners    map[string]string // computers by the hash of their key
+	owners    map[string]string // compute by the hash of their key
 	joins     []restjobs.WorkerJoin
-	jobs      map[string][]string // what each computer ran
+	jobs      map[string][]string // what each compute ran
 	ticket    restjobs.ThreadSnapshot
 	ticketErr error
 }
@@ -139,7 +139,7 @@ func newJoinTestHandler(t *testing.T, store RemoteWorkerStore) *Handler {
 		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true},
 		restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
 	h.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}
-	return takesComputers(h)
+	return takesCompute(h)
 }
 
 func newFakeJoinFixture(t *testing.T) (*workerKeysFake, *Handler) {
@@ -155,17 +155,17 @@ func wantAnswer(t *testing.T, what string, w *httptest.ResponseRecorder, status 
 	}
 }
 
-func TestOnlyAnAdminReachesCodesAndJoinedComputers(t *testing.T) {
+func TestOnlyAnAdminReachesCodesAndJoinedCompute(t *testing.T) {
 	store, h := newFakeJoinFixture(t)
 	key := testWorkerKey("a")
-	joinTestComputer(t, h, key, "desk")
+	joinTestCompute(t, h, key, "desk")
 	made := makeWorkerCode(t, h)
 	offered := len(store.prefixes)
-	for _, call := range [][2]string{{"POST", "/v1/worker-codes"}, {"GET", "/v1/worker-codes/" + made.ID}, {"GET", "/v1/joined-computers"}, {"DELETE", "/v1/joined-computers/desk"}} {
+	for _, call := range [][2]string{{"POST", "/v1/worker-codes"}, {"GET", "/v1/worker-codes/" + made.ID}, {"GET", "/v1/joined-compute"}, {"DELETE", "/v1/joined-compute/desk"}} {
 		if w := asMember(h, call[0], call[1], ""); w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
 			t.Errorf("a member: %s %s: %d %s", call[0], call[1], w.Code, w.Body)
 		}
-		for name, token := range map[string]string{"nobody": "", "a member's token": namedPrincipalToken("alice"), "the shared secret": remoteTestSecret, "a computer's key": key} {
+		for name, token := range map[string]string{"nobody": "", "a member's token": namedPrincipalToken("alice"), "the shared secret": remoteTestSecret, "compute's key": key} {
 			if w := principalRequest(h, call[0], call[1], "", token); w.Code < 400 || w.Code >= 500 {
 				t.Errorf("%s: %s %s: %d %s", name, call[0], call[1], w.Code, w.Body)
 			}
@@ -176,21 +176,21 @@ func TestOnlyAnAdminReachesCodesAndJoinedComputers(t *testing.T) {
 	}
 }
 
-func TestAServerWithoutPostgreSQLTakesNoComputers(t *testing.T) {
+func TestAServerWithoutPostgreSQLTakesNoCompute(t *testing.T) {
 	h := newJoinTestHandler(t, &remoteWorkerStoreFake{})
 	id := strings.Repeat("a", 32)
 	wantAnswer(t, "make a code", asAdmin(h, "POST", "/v1/worker-codes", ""), http.StatusConflict, "workers_off")
 	wantAnswer(t, "read a code", asAdmin(h, "GET", "/v1/worker-codes/"+id, ""), http.StatusNotFound, "not_found")
-	wantAnswer(t, "remove a computer", asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""), http.StatusNotFound, "not_found")
+	wantAnswer(t, "remove compute", asAdmin(h, "DELETE", "/v1/joined-compute/desk", ""), http.StatusNotFound, "not_found")
 	wantAnswer(t, "join", tryJoin(h, "K7QM-2XPD-9HTV", testWorkerKey("a"), "desk"), http.StatusNotFound, "not_found")
 	wantAnswer(t, "a key", remoteRequest(h, "/v1/worker/probe", "", testWorkerKey("a")), http.StatusUnauthorized, "unauthenticated")
 	wantAnswer(t, "the shared secret", remoteRequest(h, "/v1/worker/probe", "", remoteTestSecret), http.StatusNoContent, "")
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"computers":[],"local_only":false}` {
+	if w := asAdmin(h, "GET", "/v1/joined-compute", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"can_join":false,"compute":[],"local_only":false}` {
 		t.Errorf("list: %d %s", w.Code, w.Body)
 	}
 }
 
-func TestACodeNeedsTheRepositoryThatJoinedComputersUse(t *testing.T) {
+func TestACodeNeedsTheRepositoryThatJoinedComputeUse(t *testing.T) {
 	_, h := newFakeJoinFixture(t)
 	delete(h.config.RepositoryAliases, joinedRepository)
 	wantAnswer(t, "make a code", asAdmin(h, "POST", "/v1/worker-codes", ""), http.StatusConflict, "workers_off")
@@ -348,9 +348,9 @@ func TestTooManyJoinsAreToldToWait(t *testing.T) {
 	for range maxWorkerJoinsAtOnce {
 		h.joins <- struct{}{}
 	}
-	wantBusy("a fifth computer at the same moment", tryJoin(h, code, testWorkerKey("a"), "desk"))
+	wantBusy("fifth compute at the same moment", tryJoin(h, code, testWorkerKey("a"), "desk"))
 	if len(store.joins) != 0 {
-		t.Error("a computer that must wait reached the store")
+		t.Error("compute that must wait reached the store")
 	}
 	for range maxWorkerJoinsAtOnce {
 		<-h.joins
@@ -395,7 +395,7 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 func TestTheStoreHearsWhichNamesWouldConfuse(t *testing.T) {
 	store, h := newFakeJoinFixture(t)
 	h.harness.mu.Lock()
-	h.setComputeLocked("Mac-Mini", computeRecord{name: "Studio"})
+	h.setComputeLocked("Mac-Mini", computeEntry{name: "Studio"})
 	h.harness.mu.Unlock()
 	tryJoin(h, makeWorkerCode(t, h).Code, testWorkerKey("a"), "studio")
 	for _, name := range []string{"mac-mini", "studio"} {
@@ -403,40 +403,40 @@ func TestTheStoreHearsWhichNamesWouldConfuse(t *testing.T) {
 			t.Errorf("%q is free: %v", name, store.joins[0].Taken)
 		}
 	}
-	for given, want := range map[string]string{"": "computer", "Ärger!": "rger", "My Mac.local": "my-mac", "--": "computer", strings.Repeat("x", 80): strings.Repeat("x", 60), strings.Repeat("x", 59) + "-y": strings.Repeat("x", 59)} {
+	for given, want := range map[string]string{"": "compute", "Ärger!": "rger", "My Mac.local": "my-mac", "--": "compute", strings.Repeat("x", 80): strings.Repeat("x", 60), strings.Repeat("x", 59) + "-y": strings.Repeat("x", 59)} {
 		if got := joinedName(given); got != want {
 			t.Errorf("name %q: %q, want %q", given, got, want)
 		}
 	}
 }
 
-func TestAKeySpeaksOnlyForItsComputer(t *testing.T) {
+func TestAKeySpeaksOnlyForItsCompute(t *testing.T) {
 	_, h := newFakeJoinFixture(t)
 	key := testWorkerKey("a")
-	joinTestComputer(t, h, key, "desk")
-	joinTestComputer(t, h, testWorkerKey("b"), "shelf")
+	joinTestCompute(t, h, key, "desk")
+	joinTestCompute(t, h, testWorkerKey("b"), "shelf")
 	wantAnswer(t, "probe", remoteRequest(h, "/v1/worker/probe", "", key), http.StatusNoContent, "")
 	for _, path := range workerPaths(t) {
 		if path == workerCleanupPath {
-			continue // It names a ticket: see TestAComputerHearsOnlyOfATicketThatItRan.
+			continue // It names a ticket: see TestComputeHearsOnlyOfATicketThatItRan.
 		}
 		for name, body := range map[string]string{
-			"another joined computer": `{"worker_id":"shelf"}`,
-			"a shared computer":       `{"worker_id":"worker-one"}`,
-			"other letters":           `{"worker_id":"DESK"}`,
-			"a former name":           `{"worker_id":"desk","former_worker_ids":["worker-one"]}`,
-			"no computer":             `{}`,
-			"not a name":              `{"worker_id":7}`,
+			"another joined compute": `{"worker_id":"shelf"}`,
+			"shared compute":         `{"worker_id":"worker-one"}`,
+			"other letters":          `{"worker_id":"DESK"}`,
+			"a former name":          `{"worker_id":"desk","former_worker_ids":["worker-one"]}`,
+			"no compute":             `{}`,
+			"not a name":             `{"worker_id":7}`,
 		} {
-			wantAnswer(t, path+" with "+name, remoteRequest(h, path, body, key), http.StatusForbidden, "wrong_computer")
+			wantAnswer(t, path+" with "+name, remoteRequest(h, path, body, key), http.StatusForbidden, "wrong_compute")
 		}
 	}
 	shared := func(body string) *httptest.ResponseRecorder {
 		return remoteRequest(h, folderSyncPath, body, remoteTestSecret)
 	}
-	wantAnswer(t, "the shared secret as a joined computer", shared(`{"worker_id":"desk"}`), http.StatusForbidden, "wrong_computer")
-	wantAnswer(t, "the shared secret that was a joined computer", shared(`{"worker_id":"worker-one","former_worker_ids":["desk"]}`), http.StatusForbidden, "wrong_computer")
-	wantAnswer(t, "the shared secret as its own computer", shared(`{"worker_id":"worker-one","boot_id":"boot","projects":[],"truncated":false,"results":[]}`), http.StatusOK, "")
+	wantAnswer(t, "the shared secret as joined compute", shared(`{"worker_id":"desk"}`), http.StatusForbidden, "wrong_compute")
+	wantAnswer(t, "the shared secret that was joined compute", shared(`{"worker_id":"worker-one","former_worker_ids":["desk"]}`), http.StatusForbidden, "wrong_compute")
+	wantAnswer(t, "the shared secret as its own compute", shared(`{"worker_id":"worker-one","boot_id":"boot","projects":[],"truncated":false,"results":[]}`), http.StatusOK, "")
 
 	for name, bad := range map[string]string{"nobody's key": testWorkerKey("c"), "a short key": key[:40], "capitals": strings.ToUpper(key), "no key": ""} {
 		wantAnswer(t, name, remoteRequest(h, "/v1/worker/probe", "", bad), http.StatusUnauthorized, "unauthenticated")
@@ -445,25 +445,25 @@ func TestAKeySpeaksOnlyForItsComputer(t *testing.T) {
 	wantAnswer(t, "no Worker API", remoteRequest(h, "/v1/worker/probe", "", key), http.StatusNotFound, "not_found")
 }
 
-func TestARemovedComputerLosesItsKeyAndWhatItSaid(t *testing.T) {
+func TestRemovedComputeLosesItsKeyAndWhatItSaid(t *testing.T) {
 	_, h := newFakeJoinFixture(t)
 	key := testWorkerKey("a")
-	joinTestComputer(t, h, key, "desk")
+	joinTestCompute(t, h, key, "desk")
 	report := `{"worker_id":"desk","boot_id":"boot","projects":[{"name":"garden","state":"ready","versioned":true}],"truncated":false,"results":[]}`
 	wantAnswer(t, "report", remoteRequest(h, folderSyncPath, report, key), http.StatusOK, "")
 	h.harness.mu.Lock()
-	h.setComputeLocked("desk", computeRecord{name: "Big desk", seen: time.Now()})
+	h.setComputeLocked("desk", computeEntry{name: "Big desk", seen: time.Now()})
 	h.harness.mu.Unlock()
-	var list struct{ Computers []joinedComputerView }
-	w := asAdmin(h, "GET", "/v1/joined-computers", "")
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Computers) != 1 || list.Computers[0].ID != "desk" || list.Computers[0].Name != "Big desk" || list.Computers[0].LastSeenAt == nil {
+	var list struct{ Compute []joinedComputeView }
+	w := asAdmin(h, "GET", "/v1/joined-compute", "")
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Compute) != 1 || list.Compute[0].ID != "desk" || list.Compute[0].Name != "Big desk" || list.Compute[0].LastSeenAt == nil {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
 	}
 
-	wantAnswer(t, "remove", asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""), http.StatusNoContent, "")
+	wantAnswer(t, "remove", asAdmin(h, "DELETE", "/v1/joined-compute/desk", ""), http.StatusNoContent, "")
 	wantAnswer(t, "its next report", remoteRequest(h, folderSyncPath, report, key), http.StatusUnauthorized, "unauthenticated")
-	wantAnswer(t, "remove again", asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""), http.StatusNotFound, "not_found")
-	if w := asAdmin(h, "GET", "/v1/joined-computers", ""); strings.TrimSpace(w.Body.String()) != `{"can_join":true,"computers":[],"local_only":false}` {
+	wantAnswer(t, "remove again", asAdmin(h, "DELETE", "/v1/joined-compute/desk", ""), http.StatusNotFound, "not_found")
+	if w := asAdmin(h, "GET", "/v1/joined-compute", ""); strings.TrimSpace(w.Body.String()) != `{"can_join":true,"compute":[],"local_only":false}` {
 		t.Errorf("still listed: %s", w.Body)
 	}
 	if h.folders.mu.Lock(); len(h.folders.projects) != 0 {
@@ -471,29 +471,29 @@ func TestARemovedComputerLosesItsKeyAndWhatItSaid(t *testing.T) {
 	}
 	h.folders.mu.Unlock()
 	if _, known := computeOf(t, h)["desk"]; known {
-		t.Error("the computer is still known")
+		t.Error("the compute is still known")
 	}
 }
 
 func TestAKeyEndsAlsoWhenTheNameCannotBeTakenOutOfTheSettings(t *testing.T) {
 	_, h := newFakeJoinFixture(t)
 	key := testWorkerKey("a")
-	joinTestComputer(t, h, key, "desk")
+	joinTestCompute(t, h, key, "desk")
 	h.harness.mu.Lock()
-	h.setComputeLocked("desk", computeRecord{name: "Big desk"})
+	h.setComputeLocked("desk", computeEntry{name: "Big desk"})
 	h.harness.mu.Unlock()
 	h.config.HarnessSettingsFile = filepath.Join(t.TempDir(), "missing", "harness.json")
-	wantAnswer(t, "remove", asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""), http.StatusNoContent, "")
+	wantAnswer(t, "remove", asAdmin(h, "DELETE", "/v1/joined-compute/desk", ""), http.StatusNoContent, "")
 	wantAnswer(t, "its key", remoteRequest(h, "/v1/worker/probe", "", key), http.StatusUnauthorized, "unauthenticated")
 	if got := computeOf(t, h)["desk"].Name; got != "Big desk" {
 		t.Errorf("the list and the settings file differ: the name is %q", got)
 	}
 }
 
-func TestAJoinedComputerReportsOnlyItsOwnFoldersAndRuns(t *testing.T) {
+func TestJoinedComputeTellsOnlyOfItsOwnFoldersAndRuns(t *testing.T) {
 	store, h := newFakeJoinFixture(t)
 	key := testWorkerKey("a")
-	joinTestComputer(t, h, key, "desk")
+	joinTestCompute(t, h, key, "desk")
 	store.jobs["desk"] = []string{joinTestJob}
 	h.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}})
 	body := fmt.Sprintf(`{"worker_id":"desk","boot_id":"boot","projects":[{"name":"site","state":"ready","versioned":true},{"name":"garden","state":"ready","versioned":true}],"truncated":false,"results":[],"published":[{"job_id":%q,"project":"garden"},{"job_id":%q,"project":"site"}]}`, joinTestJob, joinTestTicket)
@@ -510,7 +510,7 @@ func TestAJoinedComputerReportsOnlyItsOwnFoldersAndRuns(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), workerCallerKey{}, workerCaller{joined: "desk", store: store}))
 	request := folderSyncRequest{WorkerID: "desk", Published: []folderPublishedDTO{{JobID: joinTestJob}, {JobID: joinTestTicket}}}
 	if !h.limitFolderReport(httptest.NewRecorder(), r, &request) || len(request.Published) != 1 || request.Published[0].JobID != joinTestJob {
-		t.Errorf("another computer's run stays in the report: %+v", request.Published)
+		t.Errorf("another compute's run stays in the report: %+v", request.Published)
 	}
 	store.err = errors.New("down")
 	w := httptest.NewRecorder()
@@ -520,11 +520,11 @@ func TestAJoinedComputerReportsOnlyItsOwnFoldersAndRuns(t *testing.T) {
 	wantAnswer(t, "the store is down", w, http.StatusServiceUnavailable, "service_unavailable")
 }
 
-func TestAComputerHearsOnlyOfATicketThatItRan(t *testing.T) {
+func TestComputeHearsOnlyOfATicketThatItRan(t *testing.T) {
 	store, h := newFakeJoinFixture(t)
 	desk, shelf := testWorkerKey("a"), testWorkerKey("b")
-	joinTestComputer(t, h, desk, "desk")
-	joinTestComputer(t, h, shelf, "shelf")
+	joinTestCompute(t, h, desk, "desk")
+	joinTestCompute(t, h, shelf, "shelf")
 	store.jobs["desk"] = []string{joinTestJob}
 	done := time.Now()
 	store.ticket = restjobs.ThreadSnapshot{Thread: restjobs.Thread{ID: joinTestTicket, CompletedAt: &done}, Jobs: []restjobs.Snapshot{{
@@ -533,9 +533,9 @@ func TestAComputerHearsOnlyOfATicketThatItRan(t *testing.T) {
 	ask := func(key string) *httptest.ResponseRecorder {
 		return remoteRequest(h, workerCleanupPath, fmt.Sprintf(`{"id":%q}`, joinTestTicket), key)
 	}
-	wantAnswer(t, "the computer that ran it", ask(desk), http.StatusOK, "abc123")
+	wantAnswer(t, "the compute that ran it", ask(desk), http.StatusOK, "abc123")
 	wantAnswer(t, "the shared secret", ask(remoteTestSecret), http.StatusOK, "abc123")
-	wantAnswer(t, "another computer", ask(shelf), http.StatusNoContent, "")
+	wantAnswer(t, "another compute", ask(shelf), http.StatusNoContent, "")
 	wantAnswer(t, "not an ID", remoteRequest(h, workerCleanupPath, `{"id":"../etc"}`, desk), http.StatusBadRequest, "invalid_request")
 	store.ticket.Thread.CompletedAt = nil
 	wantAnswer(t, "a ticket that is not finished", ask(desk), http.StatusNoContent, "")
@@ -545,18 +545,18 @@ func TestAComputerHearsOnlyOfATicketThatItRan(t *testing.T) {
 	wantAnswer(t, "a ticket that cannot be read", ask(desk), http.StatusServiceUnavailable, "unavailable")
 }
 
-// A database that is away is never "wrong key" or "wrong code", or a computer would throw its good key away.
+// A database that is away is never "wrong key" or "wrong code", or compute would throw its good key away.
 func TestAStoreThatIsAwayIsNotARefusal(t *testing.T) {
 	store, h := newFakeJoinFixture(t)
 	key := testWorkerKey("a")
-	joinTestComputer(t, h, key, "desk")
+	joinTestCompute(t, h, key, "desk")
 	made := makeWorkerCode(t, h)
 	store.err = errors.New("password=hunter2 refused")
 	for name, w := range map[string]*httptest.ResponseRecorder{
 		"make a code":       asAdmin(h, "POST", "/v1/worker-codes", ""),
 		"read a code":       asAdmin(h, "GET", "/v1/worker-codes/"+made.ID, ""),
-		"list":              asAdmin(h, "GET", "/v1/joined-computers", ""),
-		"remove":            asAdmin(h, "DELETE", "/v1/joined-computers/desk", ""),
+		"list":              asAdmin(h, "GET", "/v1/joined-compute", ""),
+		"remove":            asAdmin(h, "DELETE", "/v1/joined-compute/desk", ""),
 		"join":              tryJoin(h, made.Code, testWorkerKey("b"), "shelf"),
 		"a key":             remoteRequest(h, "/v1/worker/probe", "", key),
 		"the shared secret": remoteRequest(h, folderSyncPath, `{"worker_id":"worker-one"}`, remoteTestSecret),

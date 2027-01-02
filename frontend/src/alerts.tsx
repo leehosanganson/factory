@@ -272,9 +272,9 @@ function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> })
 
 // Each line names what stops a phone from getting notifications, so the person
 // changes the address, the browser, or the Home Screen step, and not something else.
-const localLine = 'This address only works on this computer, so a phone cannot reach it for notifications.';
+const localLine = 'This address only works on this device, so a phone cannot reach it for notifications.';
 const insecureLine = "This page isn't a secure address, so your phone can't show notifications from it.";
-const insecureComputerLine = "This page isn't a secure address, so this browser can't show notifications from it.";
+const insecureDeviceLine = "This page isn't a secure address, so this browser can't show notifications from it.";
 const noPushLine = "This browser can't show notifications.";
 
 type Phone = ReturnType<typeof usePhoneAlerts>;
@@ -287,11 +287,11 @@ function phoneOptions(operator: boolean) {
     : 'To get them on your phone, open Factory at a secure address (starting with https://).';
 }
 
-// computerChoice is this computer's browser control. A browser that has the
+// deviceChoice is this device's browser control. A browser that has the
 // Notification API but no push still shows alerts while this tab is open, so it
 // keeps the control and says so.
-function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
-  if (!window.isSecureContext) return <p>{insecureComputerLine}</p>;
+function deviceChoice(alerts: ReturnType<typeof useDoneAlerts>) {
+  if (!window.isSecureContext) return <p>{insecureDeviceLine}</p>;
   if (!('Notification' in window) || alerts.allowed === 'unsupported') return <p>{noPushLine}</p>;
   if (!pushSupported()) return <>
     <AlertsControl alerts={alerts}/>
@@ -305,7 +305,7 @@ function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
 function handheldBody(alerts: ReturnType<typeof useDoneAlerts>) {
   const apple = addsToHomeScreen();
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
-  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return computerChoice(alerts);
+  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return deviceChoice(alerts);
   const text = way === 'local' ? localLine : way === 'insecure' ? insecureLine : way === 'no-push' ? noPushLine : homeScreenHint;
   return <p>{text}</p>;
 }
@@ -375,13 +375,13 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
   useAnnounce(failure, 'assertive');
   return <div className="notify">
     {failure && <ListError message={failure} retry={s.retry}/>}
-    <section className="notify-choice" aria-labelledby="notify-computer">
+    <section className="notify-choice" aria-labelledby="notify-device">
       <div className="notify-row">
-        <Icon name="notifications"/><h2 id="notify-computer">{mobile ? 'Browser alerts' : 'On this device'}</h2>
+        <Icon name="notifications"/><h2 id="notify-device">{mobile ? 'Browser alerts' : 'On this device'}</h2>
         <span className="muted">{alerts.push === 'failed' ? 'Only while open' : alerts.browserStatus}</span>
         {canToggle && <button className="secondary" onClick={alerts.enabled ? alerts.turnOff : alerts.turnOn}>{alerts.enabled ? 'Turn off' : 'Turn on'}</button>}
       </div>
-      {mobile ? handheldBody(alerts) : computerChoice(alerts)}
+      {mobile ? handheldBody(alerts) : deviceChoice(alerts)}
       <fieldset className="tab-alerts"><legend>Tab alerts</legend>
         {Object.entries(tabChoices).map(([key, label]) => <label key={key}>
           <input type="checkbox" checked={!alerts.muted.includes(key)} onChange={() => alerts.toggleTabAlert(key)}/>{label}

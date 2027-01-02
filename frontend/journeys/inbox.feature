@@ -3,7 +3,7 @@ Feature: The Inbox shows what needs me
 
   @phone
   Scenario: Answer an agent's question
-    Given a computer with the code folder "shed"
+    Given compute with the code folder "shed"
     And a Factory that is ready for work
     And I am signed in
     When I open the project "shed"
@@ -31,7 +31,7 @@ Feature: The Inbox shows what needs me
     And the ticket is done
 
   Scenario: Hear about finished work on my phone
-    Given a computer with the code folder "shed"
+    Given compute with the code folder "shed"
     And a Factory that is ready for work
     And I am signed in
     And I have a message server of my own

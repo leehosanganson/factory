@@ -515,7 +515,7 @@ func TestPostgresWorkingPinnedAgent(t *testing.T) {
 		return res.Code
 	}
 	if code := claim("other", "1"); code != 204 {
-		t.Fatal("wrong computer", code)
+		t.Fatal("wrong compute", code)
 	}
 	if code := claim("one", ""); code != 204 {
 		t.Fatal("old Worker", code)
@@ -530,7 +530,7 @@ func TestPostgresWorkingPinnedAgent(t *testing.T) {
 		t.Fatal(wait)
 	}
 	if code := claim("one", "1"); code != 200 {
-		t.Fatal("chosen computer", code)
+		t.Fatal("chosen compute", code)
 	}
 }
 

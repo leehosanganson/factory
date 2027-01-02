@@ -133,7 +133,7 @@ services:
     restart: unless-stopped
 
   # Starts each job's agent in a container of its own. The Docker socket gives
-  # it control of this computer's Docker.
+  # it control of this server's Docker.
   worker:
     image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-worker:${FACTORY_VERSION}
     # Starts as root only to find the Docker socket's group, then becomes FACTORY_UID.
@@ -194,7 +194,7 @@ services:
     restart: unless-stopped
 
 networks:
-  # A proxy in a container on this computer, or one that forwards to 127.0.0.1,
+  # A proxy in a container on this server, or one that forwards to 127.0.0.1,
   # reaches the ui's port from the .33 address.
   web:
     ipam:

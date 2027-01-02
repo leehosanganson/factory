@@ -4,7 +4,7 @@
   "for": "Projects that need a Mac",
   "system": {
     "name": "macOS",
-    "where": "directly on the computer"
+    "where": "directly on the compute"
   },
   "processors": [
     "arm64"

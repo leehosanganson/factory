@@ -55,7 +55,7 @@ func TestCheckCacheDiskError(t *testing.T) {
 	}
 	plan := remoteCheckPlan{checks: []remoteCheck{{Name: restjobs.VerificationCheckTests, Advisory: true, Argv: []string{"sh", "-c", "echo 'write: no space left on device'; exit 1"}}}}
 	evidence, err := runRemoteCheckPlan(t.Context(), t.TempDir(), plan, t.TempDir())
-	if err != nil || evidence.Checks[0].Outcome != restjobs.VerificationNotCompleted || evidence.Checks[0].Detail != "The computer has too little space to run this check." {
+	if err != nil || evidence.Checks[0].Outcome != restjobs.VerificationNotCompleted || evidence.Checks[0].Detail != "The compute has too little space to run this check." {
 		t.Fatalf("%+v %v", evidence.Checks, err)
 	}
 }

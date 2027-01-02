@@ -5,7 +5,7 @@
 1. `make e2e-up` initializes a disposable runtime under `.local/e2e` and starts the normal `docker-compose.yaml` stack as Compose project `factory-e2e` on `https://localhost:18444`. `e2e/compose.yaml` adds a `model` service.
 2. Playwright runs in the official Playwright image inside the UI container's network, so nothing is installed on the host and it works the same on Linux and Docker Desktop. The numbered specs run in order against the same stack, and each builds on the state the previous one left behind.
 3. Controller and Worker are restarted. The specs tagged `@after-restart` then check that work survived, and the spec tagged `@github` connects GitHub to a fake one. Steps 1–3 run with `FACTORY_SIGN_IN=required`, so they exercise the account and sign-in.
-4. The Controller is restarted with `FACTORY_SIGN_IN=off`, the Compose default. The spec tagged `@sign-in-off` then checks that a browser on this computer opens Factory without signing in.
+4. The Controller is restarted with `FACTORY_SIGN_IN=off`, the Compose default. The spec tagged `@sign-in-off` then checks that a browser on this device opens Factory without signing in.
 5. The stack and its runtime are removed. A failed run leaves them in place for inspection, still reachable at `https://localhost:18444`; `make e2e-down` removes them.
 
 | Spec | What a user does |
@@ -14,7 +14,7 @@
 | `02-model-setup` | Sees new work blocked until an agent is ready, then checks the agent and uses it. In the sandbox, and with OpenCode or Gemini CLI, also saves a key and chooses a model. |
 | `03-task-and-follow-up` | Starts a Thread, reads the reply, and sends a follow-up that builds on the first task. |
 | `04-after-restart` | After Controller and Worker restart, finds the earlier Thread and its replies, and runs new work. |
-| `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this computer without a password. |
+| `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this device without a password. |
 | `06-github-pull-request` (`@github`) | Connects GitHub in Settings, adds a repository, and sees a finished task open a pull request. |
 | `07-schedules` | Sets up a weekday task on the Schedules page in plain words, runs it now, waits for the run to finish, and pauses it. |
 | `09-sample-feature` (`@sample`) | Gives one ticket to two agents: one builds from the project's decision and the design on the ticket, the other finds a fault, and the person approves the corrected result. Runs only with `make e2e-sample`. |

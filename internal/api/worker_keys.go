@@ -21,9 +21,9 @@ import (
 	"github.com/leehosanganson/factory/internal/server"
 )
 
-// A computer joins with a code that an admin made, and gets a key of its own. Every Worker request with that key is tied to
-// that computer here, in one place, before a handler uses what the request says. The shared secret still works for the
-// computers that have it.
+// Compute joins with a code that an admin made, and gets a key of its own. Every Worker request with that key is tied to
+// that compute here, in one place, before a handler uses what the request says. The shared secret still works for the
+// compute that has it.
 
 const (
 	workerJoinPath    = "/v1/worker/join"
@@ -108,19 +108,19 @@ type workerCodeView struct {
 }
 
 func workerKeysAway(w http.ResponseWriter) {
-	writeError(w, http.StatusServiceUnavailable, "service_unavailable", "The computers could not be read. Try again.")
+	writeError(w, http.StatusServiceUnavailable, "service_unavailable", "The compute could not be read. Try again.")
 }
 
-// createWorkerCode makes a code with which one computer can join, and the line to run there.
+// createWorkerCode makes a code with which one compute can join, and the line to run there.
 func createWorkerCode(h *Handler, c routeCall) {
 	c.w.Header().Set("Cache-Control", "no-store")
 	store, ok := h.workerKeys()
 	if !ok {
-		writeError(c.w, http.StatusConflict, "workers_off", "This server takes no other computers. Turn on remote_worker_api in its settings first.")
+		writeError(c.w, http.StatusConflict, "workers_off", "This server takes no other compute. Turn on remote_worker_api in its settings first.")
 		return
 	}
 	if _, offered := h.config.RepositoryAliases[joinedRepository]; !offered {
-		writeError(c.w, http.StatusConflict, "workers_off", "This server has no repository \"local\" in its settings, which every computer that joins needs.")
+		writeError(c.w, http.StatusConflict, "workers_off", "This server has no repository \"local\" in its settings, which every compute that joins needs.")
 		return
 	}
 	address := serverAddress(c.r)
@@ -152,7 +152,7 @@ func createWorkerCode(h *Handler, c routeCall) {
 		}
 	}
 	if errors.Is(err, restjobs.ErrWorkerCodesFull) {
-		writeError(c.w, http.StatusConflict, "too_many", "Too many codes wait for a computer. Use one of them, or wait 15 minutes.")
+		writeError(c.w, http.StatusConflict, "too_many", "Too many codes wait for compute. Use one of them, or wait 15 minutes.")
 		return
 	}
 	if err != nil {
@@ -160,7 +160,7 @@ func createWorkerCode(h *Handler, c routeCall) {
 		return
 	}
 	shown := showWorkerCode(code)
-	// Without the code, which everybody on that computer could read in the command while it runs. The command asks for it.
+	// Without the code, which everybody on that compute could read in the command while it runs. The command asks for it.
 	command := "factory worker join " + restserver.ShellWord(address)
 	if certificate != "" {
 		command += " --certificate " + certificate
@@ -206,7 +206,7 @@ func getWorkerCode(h *Handler, c routeCall) {
 	writeJSON(c.w, http.StatusOK, view)
 }
 
-type joinedComputerView struct {
+type joinedComputeView struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	JoinedAt   time.Time  `json:"joined_at"`
@@ -214,8 +214,8 @@ type joinedComputerView struct {
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 }
 
-func listJoinedComputers(h *Handler, c routeCall) {
-	views := []joinedComputerView{}
+func listJoinedCompute(h *Handler, c routeCall) {
+	views := []joinedComputeView{}
 	store, enabled := h.workerKeys()
 	if enabled {
 		joined, err := store.JoinedWorkers(c.r.Context())
@@ -226,7 +226,7 @@ func listJoinedComputers(h *Handler, c routeCall) {
 		h.harness.mu.Lock()
 		for _, worker := range joined {
 			record := h.harness.compute[worker.ID]
-			view := joinedComputerView{ID: worker.ID, Name: cmp.Or(record.name, worker.ID), JoinedAt: worker.JoinedAt, Online: h.workerThereLocked(worker.ID)}
+			view := joinedComputeView{ID: worker.ID, Name: cmp.Or(record.name, worker.ID), JoinedAt: worker.JoinedAt, Online: h.workerThereLocked(worker.ID)}
 			if !record.seen.IsZero() {
 				seen := record.seen.UTC()
 				view.LastSeenAt = &seen
@@ -237,13 +237,13 @@ func listJoinedComputers(h *Handler, c routeCall) {
 	}
 	_, local := h.config.RepositoryAliases[joinedRepository]
 	writeJSON(c.w, http.StatusOK, map[string]any{
-		"computers": views, "can_join": enabled && local, "local_only": loopbackOrigin(serverAddress(c.r)),
+		"compute": views, "can_join": enabled && local, "local_only": loopbackOrigin(serverAddress(c.r)),
 	})
 }
 
-// removeJoinedComputer ends the key of a computer. A run it has now ends like that of any Worker that is gone: nothing of it
+// removeJoinedCompute ends the key of compute. A run it has now ends like that of any Worker that is gone: nothing of it
 // is accepted any more, and its lease runs out.
-func removeJoinedComputer(h *Handler, c routeCall) {
+func removeJoinedCompute(h *Handler, c routeCall) {
 	store, ok := h.workerKeys()
 	if !ok {
 		writeNotFound(c.w)
@@ -261,11 +261,11 @@ func removeJoinedComputer(h *Handler, c routeCall) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	h.forgetWorkerLocked(id)
-	// Its agents stay, and so does the name a person gave the computer that they belong to.
+	// Its agents stay, and so does the name a person gave the compute that they belong to.
 	if record, known := h.harness.compute[id]; known && !h.hasMadeAgentsLocked(id) {
 		delete(h.harness.compute, id)
 		if record.kept() && h.saveHarnessLocked() != nil {
-			h.setComputeLocked(id, record) // The key has ended all the same. Only the name is still in the list of computers.
+			h.setComputeLocked(id, record) // The key has ended all the same. Only the name is still in the list of compute.
 		}
 	}
 	c.w.WriteHeader(http.StatusNoContent)
@@ -327,7 +327,7 @@ func joinWorker(h *Handler, c routeCall) {
 	}
 	id, err := store.JoinWorker(c.r.Context(), restjobs.WorkerJoin{
 		Prefix: code[:workerCodeGroup], CodeHash: h.config.RemoteWorkerAPI.hashWorkerCode(code), KeyHash: hashWorkerKey(input.Key),
-		Name: joinedName(input.Name), Taken: h.knownComputerNames(), Address: address,
+		Name: joinedName(input.Name), Taken: h.knownComputeNames(), Address: address,
 	})
 	switch {
 	case errors.Is(err, restjobs.ErrWorkerCodeRefused):
@@ -341,19 +341,19 @@ func joinWorker(h *Handler, c routeCall) {
 	}
 }
 
-// joinedName makes a usable name of what a computer calls itself.
+// joinedName makes a usable name of what compute calls itself.
 func joinedName(name string) string {
 	name, _, _ = strings.Cut(strings.ToLower(name), ".")
 	name = strings.Trim(unusableNameRunes.ReplaceAllString(name, "-"), "-")
 	if len(name) > maxJoinedNameLength {
 		name = strings.TrimRight(name[:maxJoinedNameLength], "-")
 	}
-	return cmp.Or(name, "computer")
+	return cmp.Or(name, "compute")
 }
 
-// knownComputerNames are more names, in lower case, that would be confusing for a new computer: those an admin gave, and the
-// computers of agents. The IDs that Workers use are in the store, which decides.
-func (h *Handler) knownComputerNames() map[string]bool {
+// knownComputeNames are more names, in lower case, that would be confusing for new compute: those an admin gave, and the
+// compute of agents. The IDs that Workers use are in the store, which decides.
+func (h *Handler) knownComputeNames() map[string]bool {
 	known := map[string]bool{}
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
@@ -371,7 +371,7 @@ func (h *Handler) knownComputerNames() map[string]bool {
 
 // workerCaller is who sent a Worker request. It is in the request's context.
 type workerCaller struct {
-	// joined is the computer whose own key was used. It is empty for the shared secret.
+	// joined is the compute whose own key was used. It is empty for the shared secret.
 	joined string
 	store  restjobs.WorkerKeyStore
 }
@@ -384,7 +384,7 @@ func callerOf(r *http.Request) workerCaller {
 }
 
 // authenticateWorker answers a request without a good credential itself. The key is read from the store each time, so a
-// removed computer stops at its next request in every server process.
+// removed compute stops at its next request in every server process.
 func (h *Handler) authenticateWorker(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	config := h.config.RemoteWorkerAPI
 	refused := func() (*http.Request, bool) {
@@ -414,8 +414,8 @@ func (h *Handler) authenticateWorker(w http.ResponseWriter, r *http.Request) (*h
 	return r.WithContext(context.WithValue(r.Context(), workerCallerKey{}, caller)), true
 }
 
-// workerMaySay checks the computer that a Worker's request names, for decodeRemoteWorkerJSON, through which every Worker
-// request goes, except remoteCheckout, which names it in a header. With its own key a computer can only name itself. With the shared secret it cannot name one that joined.
+// workerMaySay checks the compute that a Worker's request names, for decodeRemoteWorkerJSON, through which every Worker
+// request goes, except remoteCheckout, which names it in a header. With its own key compute can only name itself. With the shared secret it cannot name one that joined.
 // It answers a refused request itself.
 func workerMaySay(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	caller := callerOf(r)
@@ -423,17 +423,17 @@ func workerMaySay(w http.ResponseWriter, r *http.Request, body []byte) bool {
 		return true
 	}
 	refused := func() bool {
-		writeError(w, http.StatusForbidden, "wrong_computer", "This key belongs to another computer.")
+		writeError(w, http.StatusForbidden, "wrong_compute", "This key belongs to another compute.")
 		return false
 	}
-	// The handler decodes the same bytes with the same rules, so it finds the same computer.
+	// The handler decodes the same bytes with the same rules, so it finds the same compute.
 	var named struct {
 		WorkerID string   `json:"worker_id"`
 		Former   []string `json:"former_worker_ids"`
 	}
 	err := json.Unmarshal(body, &named)
 	if caller.joined != "" {
-		// This one names a ticket and no computer. Its handler asks ranByCaller.
+		// This one names a ticket and no compute. Its handler asks ranByCaller.
 		if r.URL.Path == workerCleanupPath && named.WorkerID == "" {
 			return true
 		}
@@ -451,7 +451,7 @@ func workerMaySay(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	return free || refused()
 }
 
-// ranByCaller leaves those jobs that the computer of this request ran. With the shared secret it leaves all.
+// ranByCaller leaves those jobs that the compute of this request ran. With the shared secret it leaves all.
 func ranByCaller(r *http.Request, jobs []string) ([]string, error) {
 	caller := callerOf(r)
 	if caller.joined == "" {
@@ -460,8 +460,8 @@ func ranByCaller(r *http.Request, jobs []string) ([]string, error) {
 	return caller.store.JobsOfWorker(r.Context(), caller.joined, jobs)
 }
 
-// limitFolderReport takes out of a joined computer's report the results of jobs it did not run. What it says of a folder that
-// another computer has now is taken out by folderRegistry.sync. It answers a failed request itself.
+// limitFolderReport takes out of joined compute's report the results of jobs it did not run. What it says of a folder that
+// another compute has now is taken out by folderRegistry.sync. It answers a failed request itself.
 func (h *Handler) limitFolderReport(w http.ResponseWriter, r *http.Request, request *folderSyncRequest) bool {
 	caller := callerOf(r)
 	if caller.joined == "" {

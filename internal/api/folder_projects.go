@@ -402,7 +402,7 @@ type folderSyncRequest struct {
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
 	WebResearch     bool `json:"web_research,omitempty"`
-	// ownFoldersOnly leaves out the folders that another computer has now.
+	// ownFoldersOnly leaves out the folders that another compute has now.
 	ownFoldersOnly bool
 }
 
@@ -450,7 +450,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			delete(f.workers, id)
 		}
 	}
-	// Under the same lock as the record below, so of two computers that tell of a new folder at once, one has it.
+	// Under the same lock as the record below, so when two Workers tell of a new folder at once, one has it.
 	var reported []string
 	for _, p := range req.Projects {
 		reported = append(reported, p.Name)
@@ -541,7 +541,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			}
 			if !req.BranchChecks && (action.Kind == "apply" || action.Kind == "undo") {
 				action.Status = "failed"
-				action.Message = "Factory's helper for this project is an older version. Update Factory on that computer first."
+				action.Message = "Factory's helper for this project is an older version. Update Factory on that compute first."
 				continue
 			}
 			if a := action.approval; a != nil {

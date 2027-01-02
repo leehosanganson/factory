@@ -98,7 +98,7 @@ func TestClaimSaysWhatWouldRun(t *testing.T) {
 	}
 }
 
-// The agents in Docker are in another image. Nothing on this computer may answer for them.
+// The agents in Docker are in another image. Nothing on this compute may answer for them.
 func TestClaimWithDockerSandboxSaysOnlyWhatTheImageSays(t *testing.T) {
 	f := newFactsFixture(t)
 	f.config.HarnessProfiles["pi"] = restserver.RemoteHarnessConfig{Adapter: "a2a-pi", Executable: "pi"}

@@ -76,7 +76,7 @@ func providerClient() *http.Client {
 }
 
 // UseSignInTestOrigin points every provider endpoint at origin, a fake
-// provider on this computer, for browser tests. origin must be an http URL
+// provider on this device, for browser tests. origin must be an http URL
 // with a loopback host and nothing after the port.
 func UseSignInTestOrigin(origin string, providers ...*SignInProvider) error {
 	parsed, err := url.Parse(origin)

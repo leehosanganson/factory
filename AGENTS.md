@@ -2,7 +2,7 @@
 
 This file is for AI agents. People who want to know or try Factory read the [README](README.md).
 
-Factory is a self-hosted home for all of someone's projects, where people and AI agents work as one team. A Controller keeps the projects, tickets, notes and schedules in a database and serves the web app. Workers run the agents on their own computers and send the results back.
+Factory is a self-hosted home for all of someone's projects, where people and AI agents work as one team. A Controller keeps the projects, tickets, notes and schedules in a database and serves the web app. Workers run the agents on their own compute and send the results back.
 
 ## Where to look
 
@@ -18,7 +18,7 @@ Read only what your task needs.
 | How a screen must look | [Style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) |
 | The HTTP API | [OpenAPI file](docs/openapi/rest-api-v1.json); rules of [tickets](docs/reference/ticket-api.md) and [jobs](docs/reference/job-api.md) |
 | How to manage tickets, projects and goals for someone | [Connect an agent](docs/guides/connected-agents.md) |
-| How to start with Factory: install a server, then add computers | [Start with Factory](docs/guides/start.md), then [Add a computer](docs/guides/add-a-computer.md) |
+| How to start with Factory: install a server, then add compute | [Start with Factory](docs/guides/start.md), then [Add compute](docs/guides/add-compute.md) |
 | How to change or update a server | [Docker Compose](docs/guides/docker-compose.md), [Kubernetes](docs/guides/kubernetes.md), [NixOS](docs/guides/nixos-server.md) |
 | How to upgrade a Worker, or go back | [Upgrade a Worker](docs/guides/worker-upgrade.md) |
 | Which Workers there are, and what is in each | [Workers](workers/README.md), then the [contract](workers/CONTRACT.md) between a Worker and the server |
@@ -77,7 +77,7 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 - `internal/factory/` — CLI orchestration, detached local jobs, monitor, CLI-local issue work, and related local state.
 - `internal/workflow/` — shared workflow implementation, configuration, execution/state, and embedded prompts.
 - `internal/issue/` — provider-neutral issue snapshots and issue-tracker integrations; `internal/issue/poller/` admits issues to REST jobs.
-- `internal/{api,client,jobs,provider,server,web,worker,workspace}/` — current REST service responsibilities, split by package. `internal/server/runtime/` starts the Controller; `internal/worker/runtime/` is what a Worker does on its own computer.
+- `internal/{api,client,jobs,provider,server,web,worker,workspace}/` — current REST service responsibilities, split by package. `internal/server/runtime/` starts the Controller; `internal/worker/runtime/` is what a Worker does on its own compute.
 - `frontend/` — the web app (React and TypeScript), with its browser tests in `frontend/e2e/` and user journeys in `frontend/journeys/`.
 - `desktop/` — the desktop client.
 - `deploy/`, `nix/`, `packaging/` — Compose, Kubernetes and Nix setup, and packages.

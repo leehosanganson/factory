@@ -6,7 +6,7 @@ import { expectSizes } from '../e2e/sizes.js';
 
 Given('the agent updated the trip notes', async ({ factory, paper }) => {
   paper.id = factory.tripNotes();
-  const claim = await factory.workerCall('claims', { worker_id: 'computer', boot_id: 'boot-one', claim_id: 'trip', ready_agents: ['claude'], repositories: ['trails'], thread_sessions: true, folder_projects: true, execution_ready: true });
+  const claim = await factory.workerCall('claims', { worker_id: 'studio', boot_id: 'boot-one', claim_id: 'trip', ready_agents: ['claude'], repositories: ['trails'], thread_sessions: true, folder_projects: true, execution_ready: true });
   const { attempt: { job_id, ...identity } } = await claim.json();
   const call = (action: string, body: object) => factory.workerCall(`attempts/${job_id}/${action}`, { ...identity, ...body });
   const { pages } = await (await call('notes', { working: true })).json();
@@ -39,8 +39,8 @@ When('I open the trip review', async ({ page, paper }) => {
   await expect(button('Confirm')).toBeDisabled();
   await expect(button('Remove')).toHaveAttribute('aria-pressed', 'true');
   const phone = page.viewportSize()!.width < 600;
-  for (const [name, computer, mobile] of [['Accept all', 95, 100], ['Choose version for Packing list', 134, 137], ['Keep', 60, 63], ['Drop', 57, 58], ['Remove', 80, 87], ['Keep note', 95, 96], ['Confirm', 81, 186]] as const) {
-    await expectSizes(button(name), { width: phone ? mobile : computer, height: phone ? 44 : 30, radius: 7, text: phone ? 15 : 14 });
+  for (const [name, desktop, mobile] of [['Accept all', 95, 100], ['Choose version for Packing list', 134, 137], ['Keep', 60, 63], ['Drop', 57, 58], ['Remove', 80, 87], ['Keep note', 95, 96], ['Confirm', 81, 186]] as const) {
+    await expectSizes(button(name), { width: phone ? mobile : desktop, height: phone ? 44 : 30, radius: 7, text: phone ? 15 : 14 });
   }
   // The icon says new or removed; the words of a whole note stay plain.
   for (const words of ['Follow the shore.', 'Last bus at 6 pm.']) await expect(notes.locator('.review-text', { hasText: words })).toHaveCSS('text-decoration-line', 'none');

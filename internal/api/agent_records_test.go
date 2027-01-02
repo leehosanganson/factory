@@ -202,16 +202,16 @@ func TestOnlyTheLastRemovedAgentsAreKept(t *testing.T) {
 	}
 }
 
-func TestAMadeAgentWaitsForItsComputer(t *testing.T) {
+func TestAMadeAgentWaitsForItsCompute(t *testing.T) {
 	f, w := agentMaker(t, map[string]string{"claude": "passed"})
 	id := f.create("Writer", "worker-a", "claude")
 	rounds(2, w)
-	// Another computer with the same setup does not get the agent.
+	// Another compute with the same setup does not get the agent.
 	other := f.join("worker-b", "boot-b", map[string]string{"claude": "passed"})
 	other.makes = true
 	rounds(2, other)
 	other.wantOffered()
-	// The setup leaves the computer, and comes back.
+	// The setup leaves the compute, and comes back.
 	body, _ := json.Marshal(harnessReport{WorkerID: "worker-a", BootID: "boot-a2", CreatedAgents: true, Agents: []harnessAgentReport{{Name: "codex", Adapter: "codex", Result: "idle"}}})
 	if response := remoteRequest(f.h, "/v1/worker/harness", string(body), remoteTestSecret); response.Code != 200 {
 		t.Fatal(response.Body)
@@ -223,7 +223,7 @@ func TestAMadeAgentWaitsForItsComputer(t *testing.T) {
 	w.reports, w.boot = map[string]*harnessAgentReport{}, "boot-a3"
 	rounds(3, w)
 	w.wantOffered(id)
-	// The computer gets a new ID and names the old one, so its agents move with it.
+	// The compute gets a new ID and names the old one, so its agents move with it.
 	f = f.restart(w)
 	renamed := f.join("worker-new", "boot-n", map[string]string{"claude": "passed"})
 	renamed.makes = true
@@ -233,11 +233,11 @@ func TestAMadeAgentWaitsForItsComputer(t *testing.T) {
 	rounds(3, renamed)
 	renamed.wantOffered(id)
 	if f = f.restart(); f.h.harness.agents[id].created.worker != "worker-new" {
-		t.Fatal("the new computer was not saved")
+		t.Fatal("the new compute was not saved")
 	}
 }
 
-// An agent an admin made belongs to one computer, so a report from another one changes nothing.
+// An agent an admin made belongs to one compute, so a report from another one changes nothing.
 func TestAWorkerCannotSpeakForAnothersAgent(t *testing.T) {
 	f, w := agentMaker(t, map[string]string{"claude": "passed"})
 	id := f.create("Writer", "worker-a", "claude")
@@ -333,7 +333,7 @@ func TestAMadeAgentThatFailedIsUsedOnceItPasses(t *testing.T) {
 	f.admin(200, "validate", map[string]any{"agent": id, "revision": revision})
 	rounds(2, w)
 	w.wantOffered(id)
-	// The owner changed the program on the computer and restarted the Worker.
+	// The owner changed the program on the compute and restarted the Worker.
 	w.agents["claude"], w.boot = "model_unavailable", "boot-a2"
 	rounds(3, w)
 	w.wantOffered()
@@ -341,7 +341,7 @@ func TestAMadeAgentThatFailedIsUsedOnceItPasses(t *testing.T) {
 	rounds(3, w)
 	w.wantOffered(id)
 	if fmt.Sprint(f.h.harness.agents[id].created) != "{worker-a claude}" {
-		t.Fatal("the agent lost its computer")
+		t.Fatal("the agent lost its compute")
 	}
 }
 

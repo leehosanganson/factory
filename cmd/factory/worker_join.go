@@ -94,7 +94,7 @@ func parseWorkerJoin(args []string) (joinRequest, error) {
 		return join, fmt.Errorf("%s is not the address of a Factory server; it looks like https://factory.example.com", plain[0])
 	}
 	if ip := net.ParseIP(address.Hostname()); address.Scheme == "http" && address.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return join, fmt.Errorf("%s has no encryption, so this computer's key could be read on the way; use the https address of the server", plain[0])
+		return join, fmt.Errorf("%s has no encryption, so this compute's key could be read on the way; use the https address of the server", plain[0])
 	}
 	join.address = address.String()
 	join.certificate = strings.ToLower(join.certificate)
@@ -159,7 +159,7 @@ func (w workerService) keepPending(pending joining) error {
 	return errors.Join(err, file.finish(err != nil))
 }
 
-// lockJoin lets one join at a time run on this computer. The lock ends with the process, also when that is killed.
+// lockJoin lets one join at a time run on this compute. The lock ends with the process, also when that is killed.
 func (w workerService) lockJoin() (func(), error) {
 	path := filepath.Join(w.state, "factory", "worker-join.lock")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -172,14 +172,14 @@ func (w workerService) lockJoin() (func(), error) {
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.New("another factory worker join is running on this computer; wait until it is done")
+			return nil, errors.New("another factory worker join is running on this compute; wait until it is done")
 		}
 		return nil, err
 	}
 	return func() { file.Close() }, nil
 }
 
-// joined returns the setup of a computer that joined with a code. Any other setup, or none, is not an error.
+// joined returns the setup of compute that joined with a code. Any other setup, or none, is not an error.
 func (w workerService) joined() (restserver.RemoteWorkerConfig, []byte, bool, error) {
 	secret, err := restserver.LoadWebhookSecret(w.secret)
 	if err != nil || !isJoinedKey(secret.Value()) {
@@ -187,7 +187,7 @@ func (w workerService) joined() (restserver.RemoteWorkerConfig, []byte, bool, er
 	}
 	cfg, err := restserver.LoadRemoteWorkerConfig(w.config)
 	if err != nil {
-		return cfg, nil, false, fmt.Errorf("correct %s, or remove this computer's setup with factory worker uninstall and join again: %w", w.config, err)
+		return cfg, nil, false, fmt.Errorf("correct %s, or remove this compute's setup with factory worker uninstall and join again: %w", w.config, err)
 	}
 	return cfg, secret.Value(), cfg.SharedSecretFile == w.secret, nil
 }
@@ -216,29 +216,29 @@ func (w workerService) join(join joinRequest) error {
 		const wayOut = "nothing was changed. If that server is gone or has a new certificate, run factory worker uninstall and join again"
 		switch {
 		case err != nil:
-			return fmt.Errorf("this computer already joined %s as %q, which does not answer now; %s", old.ControllerBaseURL, old.WorkerID, wayOut)
+			return fmt.Errorf("this compute already joined %s as %q, which does not answer now; %s", old.ControllerBaseURL, old.WorkerID, wayOut)
 		case status == http.StatusNoContent:
 			_ = os.Remove(w.pending())
-			fmt.Fprintf(w.out, "This computer already joined %s as %q. Nothing was changed.\n", old.ControllerBaseURL, old.WorkerID)
+			fmt.Fprintf(w.out, "This compute already joined %s as %q. Nothing was changed.\n", old.ControllerBaseURL, old.WorkerID)
 			return nil
 		case status != http.StatusUnauthorized:
-			return fmt.Errorf("this computer already joined %s as %q, which answers with HTTP %d now; %s", old.ControllerBaseURL, old.WorkerID, status, wayOut)
+			return fmt.Errorf("this compute already joined %s as %q, which answers with HTTP %d now; %s", old.ControllerBaseURL, old.WorkerID, status, wayOut)
 		}
-		fmt.Fprintf(w.out, "The key of this computer for %s does not work any more. It gets a new one, and its Worker files are replaced.\n", old.ControllerBaseURL)
+		fmt.Fprintf(w.out, "The key of this compute for %s does not work any more. It gets a new one, and its Worker files are replaced.\n", old.ControllerBaseURL)
 	} else if !before.Writing {
 		for _, path := range []string{w.config, w.secret, w.certificate()} {
 			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("this computer already has another Worker setup in %s; nothing was changed. Remove it with factory worker uninstall, or move the file away, and try again", path)
+				return fmt.Errorf("this compute already has another Worker setup in %s; nothing was changed. Remove it with factory worker uninstall, or move the file away, and try again", path)
 			}
 		}
 	}
-	// All that can go wrong on this computer comes before the code, which works only once.
+	// All that can go wrong on this compute comes before the code, which works only once.
 	if join.noSandbox {
 		fmt.Fprintln(w.out, "Warning: without the sandbox, agents can read and change everything this account can.")
 	}
 	checkout := filepath.Join(w.state, "factory", "checkouts", "local")
 	cfg := restserver.RemoteWorkerConfig{
-		SourcePath: w.config, ControllerBaseURL: join.address, SharedSecretFile: w.secret, WorkerID: "computer", MaxConcurrentJobs: 1, RequireCredentials: true,
+		SourcePath: w.config, ControllerBaseURL: join.address, SharedSecretFile: w.secret, WorkerID: "compute", MaxConcurrentJobs: 1, RequireCredentials: true,
 		Repositories: map[string]string{"local": checkout}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "5m", HarnessOutputBytes: 1048576},
 	}
 	if join.certificate != "" {
@@ -282,7 +282,7 @@ func (w workerService) join(join joinRequest) error {
 	if cfg.WorkerID, lost, err = w.sendJoin(client, join, key); err != nil {
 		// The server may have this key from a try without an answer, so only a clear refusal ends it.
 		if (again || lost) && !errors.Is(err, errCodeRefused) {
-			return fmt.Errorf("%w. The server may have added this computer already, so run the same line again with the same code while that works", err)
+			return fmt.Errorf("%w. The server may have added this compute already, so run the same line again with the same code while that works", err)
 		}
 		switch {
 		case !again && before.Key != "":
@@ -292,7 +292,7 @@ func (w workerService) join(join joinRequest) error {
 			_ = os.Remove(w.pending())
 		}
 		if again || lost {
-			return fmt.Errorf("%w. If an earlier try added this computer to Factory, an admin can remove it there", err)
+			return fmt.Errorf("%w. If an earlier try added this compute to Factory, an admin can remove it there", err)
 		}
 		return err
 	}
@@ -309,7 +309,7 @@ func (w workerService) join(join joinRequest) error {
 	w.sayAgents(cfg)
 	if runtime.GOOS == "linux" {
 		if w.serviceRuns() {
-			fmt.Fprintln(w.out, "\nThe Worker service of this computer is on, so it works for this server again, with the new key. Look at it with: factory worker status")
+			fmt.Fprintln(w.out, "\nThe Worker service of this compute is on, so it works for this server again, with the new key. Look at it with: factory worker status")
 			return nil
 		}
 		fmt.Fprintln(w.out, "\nStart it now and after every restart: factory worker install")
@@ -321,13 +321,13 @@ func (w workerService) join(join joinRequest) error {
 // Only Linux can confine an agent, so elsewhere the way to the sandbox would lead nowhere.
 func sandboxAdvice(system string, err error) error {
 	if system != "linux" {
-		return errors.New("this computer cannot confine agents to their own job. Add --no-sandbox to go on. Agents can then read and change everything this account can. See \"On a Mac\" in docs/guides/add-a-computer.md")
+		return errors.New("this compute cannot confine agents to their own job. Add --no-sandbox to go on. Agents can then read and change everything this account can. See \"On a Mac\" in docs/guides/add-compute.md")
 	}
 	return fmt.Errorf("%w. See \"Turn on the host sandbox\" in docs/guides/host-sandbox.md, or add --no-sandbox to give agents full access to this account", err)
 }
 
 func (w workerService) notWritten(cfg restserver.RemoteWorkerConfig, err error) error {
-	return fmt.Errorf("Factory knows this computer as %q now, but its files could not be written: %w. Correct that, and run the same line again with the same code while that works", cfg.WorkerID, err)
+	return fmt.Errorf("Factory knows this compute as %q now, but its files could not be written: %w. Correct that, and run the same line again with the same code while that works", cfg.WorkerID, err)
 }
 
 // serviceRuns reports whether systemd runs the Worker, or starts it again and again because its old key was refused.
@@ -356,11 +356,11 @@ func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
 		needs := "needs a key. Save it in Factory under Users > Agents."
 		switch {
 		case signedIn[name]:
-			needs = "ready, with the login on this computer."
+			needs = "ready, with the login on this compute."
 		case name == "pi" && cfg.HostSandbox == nil:
-			needs = "needs a login. Run pi and then /login on this computer."
+			needs = "needs a login. Run pi and then /login on this compute."
 		case name == "claude" && cfg.HostSandbox == nil:
-			needs = "needs a login. Run claude on this computer, or save a key in Factory under Users > Agents."
+			needs = "needs a login. Run claude on this compute, or save a key in Factory under Users > Agents."
 		}
 		fmt.Fprintf(w.out, "%s: %s\n", workers.AgentName(name), needs)
 	}
@@ -400,7 +400,7 @@ func makeCheckout(path string) error {
 		output, err := exec.CommandContext(ctx, "git", append([]string{"-C", half}, args...)...).CombinedOutput()
 		cancel()
 		if errors.Is(err, exec.ErrNotFound) {
-			return errors.New("git is not installed on this computer; install it and try again")
+			return errors.New("git is not installed on this compute; install it and try again")
 		}
 		if err != nil {
 			return fmt.Errorf("git could not make %s: %s", path, strings.TrimSpace(string(output)))
@@ -473,34 +473,34 @@ func trustServer(join joinRequest) (*http.Client, []byte, error) {
 	if certificates := shown.UnverifiedCertificates; len(certificates) > 0 && restserver.Fingerprint(certificates[0]) == join.certificate {
 		return joinClient(restserver.PinnedTLS(certificates[0])), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificates[0].Raw}), nil
 	}
-	return nil, nil, fmt.Errorf("the certificate of %s is not the one in the line from Factory. Somebody could be between this computer and the server, or the certificate was renewed. Nothing was sent. Make a new line in Factory and try again", join.address)
+	return nil, nil, fmt.Errorf("the certificate of %s is not the one in the line from Factory. Somebody could be between this compute and the server, or the certificate was renewed. Nothing was sent. Make a new line in Factory and try again", join.address)
 }
 
 // notReached says why there was no answer. The error of the request can have the address in it, but never the code.
 func notReached(address string, err error) error {
 	var shown *tls.CertificateVerificationError
 	if errors.As(err, &shown) {
-		reason := "this computer does not trust it"
+		reason := "this compute does not trust it"
 		var wrongName x509.HostnameError
 		var invalid x509.CertificateInvalidError
 		if errors.As(err, &wrongName) {
 			reason = "it is for another address"
 		} else if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
-			reason = "its dates do not fit the clock of this computer"
+			reason = "its dates do not fit the clock of this compute"
 		}
-		return fmt.Errorf("the certificate of %s was refused: %s. The code was not sent. Copy the whole line from Factory with its --certificate, or add the certificate to those this computer trusts", address, reason)
+		return fmt.Errorf("the certificate of %s was refused: %s. The code was not sent. Copy the whole line from Factory with its --certificate, or add the certificate to those this compute trusts", address, reason)
 	}
 	var failed *url.Error
 	if errors.As(err, &failed) {
 		err = failed.Err
 	}
-	return fmt.Errorf("%s does not answer: %w. Check the address, and that this computer can reach the server", address, err)
+	return fmt.Errorf("%s does not answer: %w. Check the address, and that this compute can reach the server", address, err)
 }
 
 // joinTries is how often the code is sent while no clear answer comes.
 const joinTries = 4
 
-// sendJoin trades the code for the key and returns the name this computer got. lost says that the server may have done so
+// sendJoin trades the code for the key and returns the name this compute got. lost says that the server may have done so
 // although no answer came: the same code with the same key then gives the same name.
 func (w workerService) sendJoin(client *http.Client, join joinRequest, key []byte) (id string, lost bool, err error) {
 	name, _ := os.Hostname()
@@ -565,6 +565,6 @@ func postJoin(client *http.Client, address string, body []byte) (id string, agai
 	case status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout:
 		return "", true, fmt.Errorf("%s is not ready now (HTTP %d)", address, status)
 	default:
-		return "", false, fmt.Errorf("%s answered with HTTP %d. It is no Factory server that takes computers, it is an older version, or its proxy does not let /v1/worker through", address, status)
+		return "", false, fmt.Errorf("%s answered with HTTP %d. It is no Factory server that takes other compute, it is an older version, or its proxy does not let /v1/worker through", address, status)
 	}
 }

@@ -14,7 +14,7 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// filesTicket is a ticket in widget whose first run ended on the computer "one".
+// filesTicket is a ticket in widget whose first run ended on the compute "one".
 type filesTicket struct {
 	t      *testing.T
 	store  *restjobs.PostgresStore
@@ -53,7 +53,7 @@ func (f *filesTicket) follow(project, agent string) {
 	f.next = next.ID
 }
 
-// takes lets a computer ask for a run, and finishes the one it gets.
+// takes lets compute ask for a run, and finishes the one it gets.
 func (f *filesTicket) takes(worker, projects, more, want string) {
 	f.t.Helper()
 	f.claims++
@@ -92,32 +92,32 @@ func (f *filesTicket) says(when, want string) {
 	}
 }
 
-const computerAway = "The computer with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
+const computeAway = "The compute with this ticket's files is not available right now. This starts when it is back. If it is gone for good, make a new ticket."
 
-// A ticket's next run waits for the computer with the ticket's files, and says so when that one cannot take it.
-func TestPostgresTicketSaysItWaitsForTheComputerWithItsFiles(t *testing.T) {
+// A ticket's next run waits for the compute with the ticket's files, and says so when that one cannot take it.
+func TestPostgresTicketSaysItWaitsForTheComputeWithItsFiles(t *testing.T) {
 	f := newFilesTicket(t)
 	f.follow("widget", "codex")
 	f.elsewhere()
-	f.says("the computer is there", "")
+	f.says("the compute is there", "")
 	f.now = f.now.Add(filesWorkerLifetime)
 	f.elsewhere()
-	f.says("the computer is away", computerAway)
+	f.says("the compute is away", computeAway)
 	f.takes("one", bothProjects, `,"ready_agents":["claude"]`, "")
 	f.elsewhere()
-	f.says("the agent is missing there", "Codex is not available on the computer with this ticket's files. This starts when it is back.")
+	f.says("the agent is missing there", "Codex is not available on the compute with this ticket's files. This starts when it is back.")
 	f.takes("one", `"other"`, bothAgents, "")
-	f.says("the project is missing there", "This project is not available on the computer with this ticket's files. This starts when it is back.")
+	f.says("the project is missing there", "This project is not available on the compute with this ticket's files. This starts when it is back.")
 	if _, err := f.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"alice"}, KnownAliases: []string{"other"}, ChangedBy: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	f.h.live.access.until = time.Time{}
-	f.says("the sandbox is missing there", "This project's runs need the sandbox, which is not available on the computer with this ticket's files. This starts when it is.")
+	f.says("the sandbox is missing there", "This project's runs need the sandbox, which is not available on the compute with this ticket's files. This starts when it is.")
 	f.takes("one", bothProjects, bothAgents+`,"sandboxed":true`, f.next)
 }
 
-// A computer with a long run asks for no other one. It is still there, and the ticket is simply next.
-func TestPostgresTicketDoesNotCallABusyComputerAway(t *testing.T) {
+// Compute with a long run asks for no other one. It is still there, and the ticket is simply next.
+func TestPostgresTicketDoesNotCallBusyComputeAway(t *testing.T) {
 	f := newFilesTicket(t)
 	if _, _, err := f.store.AdmitSessionThreadAs("long", "alice", restjobs.Request{Repository: "other", Task: "long"}); err != nil {
 		t.Fatal(err)
@@ -139,53 +139,53 @@ func TestPostgresTicketDoesNotCallABusyComputerAway(t *testing.T) {
 		f.now = f.now.Add(filesWorkerLifetime)
 		beat()
 		f.elsewhere()
-		// The other computer reports its agents, which forgets silent ones.
+		// The other compute reports its agents, which forgets silent ones.
 		f.h.harness.mu.Lock()
 		f.h.recordWorkerLocked(harnessReport{WorkerID: "two"}, nil, f.now)
 		f.h.harness.mu.Unlock()
-		f.says("the computer is busy", "")
+		f.says("the compute is busy", "")
 	}
 	f.now = f.now.Add(filesWorkerLifetime)
 	f.elsewhere()
-	f.says("the busy computer went silent", computerAway)
+	f.says("the busy compute went silent", computeAway)
 }
 
-func TestPostgresTicketSaysNoAgentIsOnTheComputerWithItsFiles(t *testing.T) {
+func TestPostgresTicketSaysNoAgentIsOnTheComputeWithItsFiles(t *testing.T) {
 	f := newFilesTicket(t)
 	f.follow("widget", "")
 	f.takes("one", bothProjects, `,"ready_agents":[]`, "")
 	f.elsewhere()
-	f.says("no agent is there", "No agent is available on the computer with this ticket's files. This starts when one is back.")
+	f.says("no agent is there", "No agent is available on the compute with this ticket's files. This starts when one is back.")
 }
 
-// The next run can be in another project than the ticket's first one. The computer is asked about that project.
+// The next run can be in another project than the ticket's first one. The compute is asked about that project.
 func TestPostgresTicketWaitsForTheProjectOfItsLatestRun(t *testing.T) {
 	f := newFilesTicket(t)
 	f.follow("other", "codex")
 	f.takes("one", bothProjects, bothAgents, f.next)
 	f.follow("other", "codex")
 	f.takes("one", `"widget"`, bothAgents, "")
-	f.says("the latest run's project is missing there", "This project is not available on the computer with this ticket's files. This starts when it is back.")
+	f.says("the latest run's project is missing there", "This project is not available on the compute with this ticket's files. This starts when it is back.")
 }
 
-// The computer with the files can have a new ID, after a restore for example.
-func TestPostgresTicketFindsTheComputerUnderItsFormerID(t *testing.T) {
+// The compute with the files can have a new ID, after a restore for example.
+func TestPostgresTicketFindsTheComputeUnderItsFormerID(t *testing.T) {
 	const renamed = bothAgents + `,"former_worker_ids":["zero","one"]`
 	f := newFilesTicket(t)
 	f.follow("widget", "codex")
 
-	// While a computer is connected under the ID itself, that one has the files.
+	// While compute is connected under the ID itself, that one has the files.
 	f.takes("new", `"other"`, renamed, "")
-	f.says("the computer with the ID is there", "")
+	f.says("the compute with the ID is there", "")
 	f.takes("new", bothProjects, renamed, "")
 
 	f.now = f.now.Add(filesWorkerLifetime)
 	f.elsewhere()
-	f.says("no computer has or had the ID", computerAway)
+	f.says("no compute has or had the ID", computeAway)
 	f.takes("new", `"other"`, renamed, "")
-	f.says("the renamed computer has no such project", "This project is not available on the computer with this ticket's files. This starts when it is back.")
+	f.says("the renamed compute has no such project", "This project is not available on the compute with this ticket's files. This starts when it is back.")
 	f.takes("new", bothProjects, `,"ready_agents":["claude"],"former_worker_ids":["one"]`, "")
-	f.says("the renamed computer has no such agent", "Codex is not available on the computer with this ticket's files. This starts when it is back.")
+	f.says("the renamed compute has no such agent", "Codex is not available on the compute with this ticket's files. This starts when it is back.")
 	f.elsewhere()
 	f.takes("new", bothProjects, renamed, f.next)
 }

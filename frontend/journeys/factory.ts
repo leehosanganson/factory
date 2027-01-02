@@ -208,7 +208,7 @@ async function until(what: string, check: () => Promise<boolean>, log: () => str
   throw new Error([what, last, log()].join('\n'));
 }
 
-// Factory is a new installation of its own: database, server, and Workers that run on this computer.
+// Factory is a new installation of its own: database, server, and Workers that run on this compute.
 export class Factory {
   url = '';
   private controller = '';
@@ -416,7 +416,7 @@ export class Factory {
 
   private readonly joined = new Map<string, string>();
 
-  async joinComputer(name: string, code: string) {
+  async joinCompute(name: string, code: string) {
     const key = 'fwk_' + randomBytes(32).toString('hex');
     const response = await fetch(this.controller + '/v1/worker/join', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, code, key }),
@@ -425,7 +425,7 @@ export class Factory {
     this.joined.set(name, key);
   }
 
-  async probeComputer(name: string) {
+  async probeCompute(name: string) {
     const response = await fetch(this.controller + '/v1/worker/probe', { method: 'POST', headers: { Authorization: 'Bearer ' + this.joined.get(name) } });
     return response.status;
   }
@@ -493,12 +493,12 @@ export class Factory {
     return path;
   }
 
-  // Notes in a folder on that computer, which is where they all were before the database kept them.
+  // Notes in a folder on that compute, which is where they all were before the database kept them.
   addNotesFolder(title: string) {
     execFileSync('go', ['run', './frontend/journeys/testdata/folder.go', this.folder('projects'), title.toLowerCase(), title], { cwd: resolve(import.meta.dirname, '../..') });
   }
 
-  // A folder of code that its owner keeps in the projects folder of the computer.
+  // A folder of code that its owner keeps in the projects folder of the compute.
   addCodeFolder(name: string) { this.repository(join('projects', name)); }
 
   commitCode(name: string) {
@@ -509,14 +509,14 @@ export class Factory {
     return execFileSync('git', ['-C', path, 'show', '-s', '--format=%cI', 'HEAD'], { encoding: 'utf8' }).trim();
   }
 
-  // A folder like any other on that computer: Factory does not keep track of its changes yet.
+  // A folder like any other on that compute: Factory does not keep track of its changes yet.
   addPlainFolder(name: string) {
     this.folder(join('projects', name));
     this.file(join('projects', name, 'readme.md'), 'My own folder.\n');
   }
 
-  // What a file in a folder of the computer says, or nothing when it is not there.
-  fileOnComputer(folder: string, name: string) {
+  // What a file in a folder of the compute says, or nothing when it is not there.
+  fileOnCompute(folder: string, name: string) {
     const path = join(this.root, 'projects', folder, name);
     return existsSync(path) ? readFileSync(path, 'utf8') : '';
   }
@@ -536,12 +536,12 @@ export class Factory {
     }));
   }
 
-  // A Worker's login is the one its owner set up on that computer. Factory never sees it.
+  // A Worker's login is the one its owner set up on that compute. Factory never sees it.
   startWorker(login?: string, secondSetup = false) {
     const design = process.env.FACTORY_JOURNEYS_FIG;
     writeFileSync(join(this.root, 'Sign.fig'), design ? readFileSync(design) : 'fig-kiwi mock sign');
     const config = this.file('worker.json', JSON.stringify({
-      controller_base_url: this.controller, shared_secret_file: join(this.root, 'worker-secret'), worker_id: 'computer',
+      controller_base_url: this.controller, shared_secret_file: join(this.root, 'worker-secret'), worker_id: 'studio',
       ...(this.provider && { provider: this.provider, commit_name: 'Journeys', commit_email: 'journeys@example.invalid' }),
       require_harness_credentials: true, repositories: { local: this.repository('worker-local') }, projects_folder: this.folder('projects'),
       harness_profiles: {

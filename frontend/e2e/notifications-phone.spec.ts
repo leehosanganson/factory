@@ -86,13 +86,13 @@ async function checkLayout(page: Page, state: string, width: number) {
   }
 }
 
-test.describe('notifications on this computer (localhost)', () => {
-  test('the default address says it only works on this computer and offers the phone app', async ({ page }, testInfo) => {
+test.describe('notifications on this device (localhost)', () => {
+  test('the default address says it only works on this device and offers the phone app', async ({ page }, testInfo) => {
     const fixture = await runtime();
     await openNotifications(page, fixture.url, fixture.token);
     await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
-    await expect(page.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText('This address only works on this device, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'How to set this up' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
@@ -177,7 +177,7 @@ test.describe('notifications on this computer (localhost)', () => {
   });
 });
 
-test.describe('notifications from a secure address that is not this computer', () => {
+test.describe('notifications from a secure address that is not this device', () => {
   test('a phone can open this address, so the page says what to do there', async ({ page }, testInfo) => {
     const fixture = await runtime();
     await openNotifications(page, secureAddress(fixture), fixture.token);
@@ -185,7 +185,7 @@ test.describe('notifications from a secure address that is not this computer', (
     await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, open the Inbox and press its Notification settings button, then press Turn on.")).toBeVisible();
     await expect(page.getByText(phoneAddress, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toBeVisible();
-    await expect(page.getByText('This address only works on this computer.', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('This address only works on this device.', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toBeVisible();
     await checkAndShoot(page, testInfo, 'secure-address');
   });

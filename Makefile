@@ -1,6 +1,6 @@
 .PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-frontend-unit test-dashboard-e2e e2e-spec container-build test test-changed test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
-# On your own computer, every command leaves the first core free for your other work. Go and Node count only the cores they
+# On your own device, every command leaves the first core free for your other work. Go and Node count only the cores they
 # may use. Without taskset, as on a Mac, Go still uses one core less. CI uses all cores.
 ifeq ($(CI),)
 OTHER_CORES := $(shell n=$$(getconf _NPROCESSORS_ONLN); [ "$$n" -lt 2 ] || echo $$((n - 1)))
@@ -172,7 +172,7 @@ PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$(if $(filter off,$(value SHARE)),0,$$
 	1) $(if $(filter off,$(value SHARE)),echo 'Unset FACTORY_PUBLIC before turning sharing off.' >&2; exit 2;) version="$$($(COMPOSE) version --short 2>/dev/null)"; version="$${version\#v}"; \
 	   if ! printf '2.24.4\n%s\n' "$$version" | sort -V -C; then echo "Public mode needs Docker Compose 2.24.4 or later; this is $${version:-an unknown version}." >&2; exit 2; fi; \
 	   bind="$${FACTORY_UI_BIND:-$$(sed -n 's/^FACTORY_UI_BIND=//p' .env 2>/dev/null | tail -n 1)}"; bind="$(if $(value SHARE),0.0.0.0,$${bind:-127.0.0.1})"; \
-	   case "$$bind" in 127.*|localhost|::1) echo "Public mode with FACTORY_UI_BIND=$$bind is reachable only from this computer; set FACTORY_UI_BIND=0.0.0.0." >&2 ;; esac ;; \
+	   case "$$bind" in 127.*|localhost|::1) echo "Public mode with FACTORY_UI_BIND=$$bind is reachable only from this device; set FACTORY_UI_BIND=0.0.0.0." >&2 ;; esac ;; \
 	*) echo 'FACTORY_PUBLIC must be 0 or 1 (no quotes).' >&2; exit 2 ;; \
 	esac
 
@@ -569,12 +569,12 @@ workers-table:
 	FACTORY_WRITE_WORKERS_TABLE=1 go test -count=1 -run '^TestTableMatchesDescriptions$$' ./internal/workerfolder
 	go test -count=1 ./internal/workerfolder
 
-# Compares images that are already on this computer with their descriptions in workers/. It builds nothing.
+# Compares images that are already on this device with their descriptions in workers/. It builds nothing.
 WORKER_IMAGES ?= factory-sandbox-agent=$(SANDBOX_AGENT_IMAGE)
 workers-image-check:
 	FACTORY_TEST_WORKER_IMAGES='$(WORKER_IMAGES)' go test -count=1 -run '^TestImagesMatchTheirDescriptions$$' -v ./internal/workerfolder
 
-# The packages with a coverage floor take most of the time, so GitHub gives all others a computer of their own. Together
+# The packages with a coverage floor take most of the time, so GitHub gives all others a runner of their own. Together
 # the two targets test every package. The slowest come first, so that none of them runs alone at the end.
 COVERAGE_PACKAGES = internal/server/runtime internal/worker/runtime internal/jobs internal/api internal/worker
 test-coverage: $(DASHBOARD) bin/test-cores
@@ -610,7 +610,7 @@ STATICCHECK_VERSION ?= v0.8.2
 lint:
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
-# A map of which code uses which, made on this computer only: no AI service, no log of questions. flake.lock pins graphify.
+# A map of which code uses which, made on this device only: no AI service, no log of questions. flake.lock pins graphify.
 CODE_MAP := GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 GRAPHIFY_OUT=bin/code-map nix --extra-experimental-features 'nix-command flakes' run --inputs-from . nixpkgs\#graphify --
 .PHONY: code-map code-users
 code-map:
@@ -705,7 +705,7 @@ help:
 		sandbox-agent-image 'Build the per-job agent sandbox image' \
 		test-sandbox-docker 'Run the Docker sandbox integration tests against the sandbox images' \
 		workers-table 'Make the table in workers/README.md from the descriptions' \
-		workers-image-check 'Compare Worker images on this computer with their descriptions' \
+		workers-image-check 'Compare Worker images on this device with their descriptions' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
 		lint 'Run staticcheck at a pinned version' \

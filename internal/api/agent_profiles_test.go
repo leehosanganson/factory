@@ -46,7 +46,7 @@ func TestEveryoneReadsWhatAnAgentIsFor(t *testing.T) {
 		t.Fatalf("session = %s", session)
 	}
 
-	// Both are there after a restart, before the computer is back.
+	// Both are there after a restart, before the compute is back.
 	f = f.restart(w)
 	again := f.profile(id)
 	if again.Capabilities == nil || !again.Capabilities.Stale {

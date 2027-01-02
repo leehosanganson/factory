@@ -59,7 +59,7 @@ test('choose a different checker, require criteria and start both once', async (
     range.selectNodeContents(node);
     return range.getClientRects().length;
   })).toBe(1);
-  if (process.env.STEP_PICTURES && !info.repeatEachIndex) await page.screenshot({ path: '../bin/pictures/menu-computer.png', animations: 'disabled' });
+  if (process.env.STEP_PICTURES && !info.repeatEachIndex) await page.screenshot({ path: '../bin/pictures/menu-desktop.png', animations: 'disabled' });
   await tester.click();
   const start = page.getByRole('button', { name: 'Start now', exact: true });
   await picture(page, '01-new');
@@ -554,7 +554,7 @@ test('a comment on a closed issue goes through while a person checks', async ({ 
   expect(body.issue_version).toBeUndefined();
 });
 
-test('a moved checker waits for the builder’s computer without a fresh start', async ({ page }) => {
+test('a moved checker waits for the builder’s compute without a fresh start', async ({ page }) => {
   const waiting = 'Waiting for files on Birch';
   const steps = [build, { ...check, state: 'queued', wait_reason: 'worker_unavailable' }];
   const jobs = steps.map(step => result({ id: step.job_id, agent: step.agent, status: step.state, changes: undefined, pull_request: undefined, waiting: step.kind === 'check' ? waiting : undefined }));

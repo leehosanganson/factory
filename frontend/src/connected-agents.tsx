@@ -56,7 +56,7 @@ function useProjects(wanted: boolean) {
   return { projects, failed, reload: () => setAttempt(count => count + 1) };
 }
 
-// ConnectedAgents lets the signed-in person give an AI agent on their own computer a key to Factory, and take it back.
+// ConnectedAgents lets the signed-in person give an AI agent on their own device a key to Factory, and take it back.
 // It is not there on a server, or for a sign-in, that cannot keep such a key.
 export function ConnectedAgents({ csrf, children, adding = false }: { csrf: string; adding?: boolean; children: (available: boolean, content: ReactNode, count: number) => ReactNode }) {
   const [agents, setAgents] = useState<Agent[]>();

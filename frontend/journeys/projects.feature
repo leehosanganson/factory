@@ -29,7 +29,7 @@ Feature: A project is ready the moment it is made
     Then I can open the project "Allotment"
 
   Scenario: Keep the code and the notes of one plan together
-    Given a computer with the code folder "website"
+    Given compute with the code folder "website"
     And the project "Bakery"
     When I add the folder "website" to the project
     And I ask for "Write three ideas" about the folder "website"
@@ -40,7 +40,7 @@ Feature: A project is ready the moment it is made
     And "Bakery" has the ticket "Write three ideas"
 
   Scenario: Take a project apart without losing anything
-    Given a computer with the code folder "website"
+    Given compute with the code folder "website"
     And the project "Bakery"
     When I add the folder "website" to the project
     And I delete the project "Bakery"

@@ -307,7 +307,7 @@ test('moves cards from the keyboard and keeps focus on the card', async ({ page 
   await expect(page.locator('.action-toast')).toContainText('A card moves to Needs you when the work needs you.');
 });
 
-// A card shows the first one or two labels that fit, which depends on the letter widths of the computer. It counts the
+// A card shows the first one or two labels that fit, which depends on the letter widths of the device. It counts the
 // rest, and its tip names them all when it leaves out one of the first two.
 async function expectLabels(page: Page, id: string, labels: string[]) {
   const chips = card(page, id).locator('.label-chip:visible');

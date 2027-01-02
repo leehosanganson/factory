@@ -31,7 +31,7 @@ docker compose --env-file "$OLD.env" down
 
 ## If earlier tickets keep waiting after a restore
 
-A ticket says that the computer with its files is not available. This happens when the Worker got a new ID and the backup is from a Factory that did not note the old one.
+A ticket says that the compute with its files is not available. This happens when the Worker got a new ID and the backup is from a Factory that did not note the old one.
 
 1. Read the old `worker_id`: `tar -xOzf <file> runtime/worker/remote-worker.json`. The output also holds the Worker's settings; do not share it.
 2. Add it to `.local/factory-runtime/worker/remote-worker.json`, in the list that may already be there: `"former_worker_ids": ["local-worker-0123abcd"]`.

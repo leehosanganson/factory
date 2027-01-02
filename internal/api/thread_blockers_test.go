@@ -332,7 +332,7 @@ func TestTicketBlockersWake(t *testing.T) {
 	<-done
 }
 
-// After a restart the Controller knows no folder and not every agent until the computers report. A waiting start keeps
+// After a restart the Controller knows no folder and not every agent until the Workers report. A waiting start keeps
 // waiting for them, and does not hold back the starts that can go on.
 func TestTicketBlockersRestart(t *testing.T) {
 	dir := t.TempDir()
@@ -417,7 +417,7 @@ func TestTicketBlockersRestart(t *testing.T) {
 	check("both reported, again", id, false, "", 1)
 	check("both reported, second ticket", gone, false, "", 1)
 
-	// The same computer reports without the project, so now it is certain.
+	// The same compute reports without the project, so now it is certain.
 	blockers = map[string]string{}
 	later := waits("site", "after")
 	if _, err := store.CompleteThreadAs(blockers["site"], "alice", false); err != nil {
@@ -593,7 +593,7 @@ func TestTicketBlockersHistory(t *testing.T) {
 	entries("Added", "Added", "Added", "Removed", "Removed")
 }
 
-// The first report of a computer can arrive while the loop looks for a project. It never makes the project look gone.
+// The first report of compute can arrive while the loop looks for a project. It never makes the project look gone.
 func TestAssignmentProjectDuringReport(t *testing.T) {
 	h, m := ticketHandler(t)
 	defer m.Close()

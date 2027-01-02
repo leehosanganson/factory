@@ -31,7 +31,7 @@ func runCompose(args []string, out io.Writer) error {
 	}
 	flags := flag.NewFlagSet("compose init", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	share := flags.String("share", "", "share at this DNS name, or off for this computer only")
+	share := flags.String("share", "", "share at this DNS name, or off for this device only")
 	check := flags.Bool("check-share", false, "check sharing settings without writing files")
 	runtimeDir := flags.String("runtime-dir", ".local/factory-runtime", "private runtime directory")
 	envFile := flags.String("env-file", ".env", "Compose environment file")

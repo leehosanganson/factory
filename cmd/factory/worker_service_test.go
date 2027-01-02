@@ -260,7 +260,7 @@ func TestWorkerServicePreflight(t *testing.T) {
 		"from 1 to 65535": func(f *workerFixture) {
 			f.stack = strings.Replace(f.stack, `"published":"`, `"published":"9`, 1)
 		},
-		"folders on this computer": func(f *workerFixture) {
+		"folders on this server": func(f *workerFixture) {
 			f.stack = strings.Replace(f.stack, `"type":"bind","source":"`+"/", `"type":"volume","source":"`+"/", -1)
 		},
 		"update Docker Compose": func(f *workerFixture) { f.stack = "old" },

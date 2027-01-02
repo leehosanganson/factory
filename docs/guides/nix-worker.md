@@ -1,6 +1,6 @@
 # Run a Worker with Nix
 
-For a complete server use [Factory on NixOS](nixos-server.md). For a standalone Worker follow [server access and trust](add-a-computer.md#another-computer) first.
+For a complete server use [Factory on NixOS](nixos-server.md). For a standalone Worker follow [server access and trust](add-compute.md#other-compute) first.
 
 ## Configure
 

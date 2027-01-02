@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// A later move, even back to the same computer, invalidates the confirmation.
+// A later move, even back to the same compute, invalidates the confirmation.
 func freshDestination(worker, agent string, revision uint64) string {
 	return fmt.Sprintf("%s/%s/%d", worker, agent, revision)
 }

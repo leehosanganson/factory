@@ -156,7 +156,7 @@ func (w workerService) uninstall(hasUnit bool) error {
 		_ = os.Remove(filepath.Dir(p))
 	}
 	if joined {
-		fmt.Fprintln(w.out, "Removed this computer's Worker and its key. Ask an admin to remove the computer from Factory too.")
+		fmt.Fprintln(w.out, "Removed this compute's Worker and its key. Ask an admin to remove the compute from Factory too.")
 		return nil
 	}
 	fmt.Fprintln(w.out, "Removed the host Worker. Lingering is unchanged because other services may need it.\nTo start the container Worker, remove COMPOSE_FILE from .env and run docker compose up -d.")

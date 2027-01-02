@@ -355,7 +355,7 @@ func TestLimitedProjectsOnTheDashboard(t *testing.T) {
 		}
 		compare("outsider", name, ask, call.outsider)
 	}
-	compare("signed out on the server's computer", "GET /ui/preview", (*webLeakWorld).localPreview, http.StatusServiceUnavailable)
+	compare("signed out on the server's device", "GET /ui/preview", (*webLeakWorld).localPreview, http.StatusServiceUnavailable)
 }
 
 // proxied sends a call the dashboard passes on. A stream ends after its first event.

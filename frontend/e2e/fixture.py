@@ -386,7 +386,7 @@ def main() -> int:
             setup_environment = {"FACTORY_ADMIN_USERNAME": "operator", "FACTORY_ADMIN_PASSWORD_FILE": str(admin_password_file)}
         fake_provider: ProxyServer | None = None
         if os.environ.get("FACTORY_E2E_SIGN_IN_PROVIDERS") == "1":
-            # Google, GitHub and team sign-in, pointed at a fake provider on this computer; it needs the setup-directory fixture.
+            # Google, GitHub and team sign-in, pointed at a fake provider on this device; it needs the setup-directory fixture.
             if os.environ.get("FACTORY_E2E_SETUP_DIR") != "1":
                 raise SystemExit("FACTORY_E2E_SIGN_IN_PROVIDERS=1 needs FACTORY_E2E_SETUP_DIR=1")
             providers = {}

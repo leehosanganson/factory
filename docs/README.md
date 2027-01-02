@@ -15,7 +15,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Stack from a checkout](guides/checkout-stack.md): build and run Factory from its source.
 - [Share a checkout stack](guides/share-factory.md): network, certificate and internet access.
 - [Sandbox of a checkout stack](guides/checkout-sandbox.md): run agents in containers.
-- [Add a computer](guides/add-a-computer.md): let agents work on another computer.
+- [Add compute](guides/add-compute.md): let agents work on other compute.
 - [Agents on the Docker server](guides/docker-host-worker.md): run them outside containers.
 - [Host sandbox](guides/host-sandbox.md): turn it on for a Linux Worker.
 - [Keys for the service](guides/agent-keys.md): sign an agent in on a Worker.
@@ -48,7 +48,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 ## Operate
 
 - [People](features/people.md): roles, members, invites and who acts next.
-- [Agents](features/agents.md): add agents and computers, choose a model.
+- [Agents](features/agents.md): add agents and compute, choose a model.
 - [Team sign-in](guides/team-sign-in.md): Google, GitHub or Authentik.
 - [Run a server from the binary](guides/rest-server.md): build it, make keys, send a first job.
 - [Upgrade a Worker](guides/worker-upgrade.md): the steps for each Worker, and how to go back.
@@ -83,7 +83,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Schedules](reference/schedules.md): when a schedule runs, waits or skips.
 - [Workers](reference/worker.md): kinds of Workers, isolation, failures of a run.
 - [Worker settings](reference/worker-config.md): JSON, projects folder, web research, storage.
-- [Worker keys](reference/worker-keys.md): shared secret, join codes, pause and remove a computer.
+- [Worker keys](reference/worker-keys.md): shared secret, join codes, pause and remove compute.
 - [Worker protocol](reference/worker-protocol.md): rules for your own Worker program.
 - [Docker sandbox](reference/docker-sandbox.md): what it stops, settings, failures.
 - [Host sandbox](reference/host-sandbox.md): what it hides and what stays open.

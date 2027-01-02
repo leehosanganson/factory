@@ -5,7 +5,7 @@ const missing = { program: 'cmp', environment: 'sandbox' };
 const older = { program: 'go', environment: 'host', installed: '1.26.11', minimum: '1.26.12' };
 const worker = { id: 'worker-04', name: 'Spruce', online: true, sandboxed: true, running: 0, agents: [], harnesses: [{ name: 'Pi', ready: true }] };
 const output = 'sh: line 1: cmp: command not found\nmake: *** [test-changed] Error 127';
-const computer = (page: Page) => review(page).getByRole('link', { name: 'Spruce' });
+const compute = (page: Page) => review(page).getByRole('link', { name: 'Spruce' });
 const checks = (page: Page) => page.locator('section').filter({ has: page.getByRole('heading', { name: 'Project checks' }) }).getByRole('listitem');
 
 async function openCheck(page: Page, problem?: typeof missing | typeof older) {
@@ -33,14 +33,14 @@ Then('I see one setup problem and the original cmp log', async ({ page }) => {
 Then('the check shows both Go versions and links to Spruce', async ({ page }) => {
   await expect(review(page).getByText('Go 1.26.11 on Spruce')).toBeVisible();
   await expect(review(page).getByText('Needs 1.26.12 or later')).toBeVisible();
-  await expect(computer(page)).toHaveAttribute('href', '#settings/compute/worker-04');
+  await expect(compute(page)).toHaveAttribute('href', '#settings/compute/worker-04');
 });
 Then('the check still counts as failed with its original log', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: /^1 failed:/ })).toBeVisible();
   await expect(review(page).getByRole('region', { name: 'Project tests output' })).toHaveText(output);
-  await expect(computer(page)).toHaveCount(0);
+  await expect(compute(page)).toHaveCount(0);
 });
-When('I follow Spruce from the check', ({ page }) => computer(page).click());
+When('I follow Spruce from the check', ({ page }) => compute(page).click());
 Then('Spruce lists missing cmp in the sandbox and the older Go on the host', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Spruce' })).toBeVisible();
   await expect(checks(page)).toHaveText([/cmp.*Sandbox.*Missing/, /Go 1.26.11.*Host.*Needs 1.26.12 or later/]);

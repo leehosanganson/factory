@@ -262,14 +262,14 @@ func TestARestartedWorkerChecksTheModelInUseFirst(t *testing.T) {
 	m.wantSettings("it passed", "bad", "unvalidated", false, "scripted")
 }
 
-func TestAPausedComputerOrRemovedAgentGetsNoWorkWithTheOldModel(t *testing.T) {
+func TestPausedComputeOrRemovedAgentGetsNoWorkWithTheOldModel(t *testing.T) {
 	m := newModelTrial(t)
 	m.save("bad")
-	m.h.harness.compute[m.w.id] = computeRecord{paused: true}
+	m.h.harness.compute[m.w.id] = computeEntry{paused: true}
 	if got := m.claimed(m.w.boot); got != nil {
-		t.Fatalf("a paused computer got %v", got)
+		t.Fatalf("paused compute got %v", got)
 	}
-	m.h.harness.compute[m.w.id] = computeRecord{}
+	m.h.harness.compute[m.w.id] = computeEntry{}
 	m.wantWork("not paused", "scripted")
 	m.admin(200, "remove", map[string]any{"agent": "claude"})
 	rounds(2, m.w)

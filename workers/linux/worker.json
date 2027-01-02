@@ -1,10 +1,10 @@
 {
   "name": "Linux",
   "version": "1.0.0",
-  "for": "People who want agents to use the programs on their own Linux computer",
+  "for": "People who want agents to use the programs on their own Linux compute",
   "system": {
     "name": "Linux",
-    "where": "directly on the computer: NixOS, or another Linux"
+    "where": "directly on the compute: NixOS, or another Linux"
   },
   "processors": [
     "amd64",

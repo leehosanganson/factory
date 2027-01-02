@@ -18,7 +18,7 @@ Agents then run on that machine, not in the cluster, and can reach whatever it r
 
 ## On the other machine
 
-Set up a [NixOS or Mac Worker](nix-worker.md), or [any other computer](add-a-computer.md#another-computer), with these settings:
+Set up a [NixOS or Mac Worker](nix-worker.md), or [any other compute](add-compute.md#other-compute), with these settings:
 
 | Setting | Value |
 | --- | --- |

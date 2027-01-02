@@ -1,6 +1,6 @@
 # Linux Worker
 
-For people who want agents to use the programs on their own Linux computer. The agents run directly on it, without Docker.
+For people who want agents to use the programs on their own Linux compute. The agents run directly on it, without Docker.
 
 ## What is in it
 
@@ -12,7 +12,7 @@ Only the Worker program. The system, the agents and the tools are **your own pac
 - **Tools:** the ones you installed. With NixOS, bash and git are always there, and you add others with `extraPackages`.
 - **User:** with NixOS, `factory-worker`, unless you name another. Without it, your own user.
 
-To compare your computer with this, run [`factory worker check`](../../docs/reference/worker.md#check-a-computer) as the Worker's user.
+To compare your compute with this, run [`factory worker check`](../../docs/reference/worker.md#check-compute) as the Worker's user.
 
 ## What an agent can reach
 
@@ -20,7 +20,7 @@ To compare your computer with this, run [`factory worker check`](../../docs/refe
 
 - Its own job's files, and the installed programs and `/etc`, which it can read but not change.
 - Its own key or login.
-- **Your whole network**, also services that listen only on this computer.
+- **Your whole network**, also services that listen only on this compute.
 - All processor time, memory and disk space that the Worker's user may use.
 
 It cannot see your other projects, your home folder or the Worker's secret. [The full list](../../docs/reference/host-sandbox.md) has the exceptions.
@@ -34,6 +34,6 @@ You cannot [limit a project to some people](../../docs/reference/project-access.
 ## Set it up
 
 1. Install `git`, bubblewrap and at least one agent.
-2. Choose your guide. For the computer of your Docker server, it is [This Linux computer](../../docs/guides/docker-host-worker.md). For another one, it is [Another computer](../../docs/guides/add-a-computer.md#another-computer), also when that one [uses NixOS](../../docs/guides/nix-worker.md#configure).
+2. Choose your guide. For your Docker server itself, it is [Run agents on the Docker server](../../docs/guides/docker-host-worker.md). For another one, it is [Other compute](../../docs/guides/add-compute.md#other-compute), also when that one [uses NixOS](../../docs/guides/nix-worker.md#configure).
 3. [Turn on the host sandbox](../../docs/guides/host-sandbox.md), if your guide has not done it.
-4. Look for the computer in **Settings → Compute**.
+4. Look for the compute in **Settings → Compute**.

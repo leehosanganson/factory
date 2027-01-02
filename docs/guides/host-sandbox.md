@@ -1,6 +1,6 @@
 # Turn on the host sandbox
 
-Confine agents that run directly on your Linux computer. They keep full network access: read [what an agent can reach](../reference/host-sandbox.md#what-an-agent-can-reach) first.
+Confine agents that run directly on your Linux compute. They keep full network access: read [what an agent can reach](../reference/host-sandbox.md#what-an-agent-can-reach) first.
 
 1. Install bubblewrap. On Debian or Ubuntu:
 
@@ -18,7 +18,7 @@ Confine agents that run directly on your Linux computer. They keep full network 
    "host_sandbox": {"enabled": true}
    ```
 
-4. Check that the computer is connected in **Settings → Compute**.
+4. Check that the compute is connected in **Settings → Compute**.
 
 If the Worker stops with `host sandbox is not ready`, the rest of the line gives the reason. Ubuntu 24.04 and later block user namespaces through AppArmor. Allow them for `bwrap` only, in `/etc/apparmor.d/bwrap`:
 

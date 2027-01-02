@@ -1,6 +1,6 @@
 # Run agents on the Docker server
 
-Replace the container Worker of a [Docker Compose server](docker-compose.md) with one that runs directly on the same Linux computer and uses its installed programs.
+Replace the container Worker of a [Docker Compose server](docker-compose.md) with one that runs directly on the same Linux server and uses its installed programs.
 
 You need systemd user services, bubblewrap, access to Docker Compose and a supported agent on your PATH. Update Docker Engine to 28 or later first: older versions may let your network reach the Worker port. Read the [host sandbox limits and sign-in rules](../reference/host-sandbox.md).
 
@@ -15,7 +15,7 @@ You need systemd user services, bubblewrap, access to Docker Compose and a suppo
    ```
 
    With `COMPOSE_FILE` set, Docker no longer loads `compose.override.yaml` by itself. Add it to the end of the line if you use one.
-4. Run `docker compose up -d`. This stops the old Worker and the model gateway, and opens the server to this computer at `127.0.0.1:18080`. `FACTORY_WORKER_PORT` changes the port.
+4. Run `docker compose up -d`. This stops the old Worker and the model gateway, and lets programs outside the containers reach Factory at `127.0.0.1:18080`. `FACTORY_WORKER_PORT` changes the port.
 5. In the same folder, as the user who owns `data` and `projects`, run `factory worker install`. If it prints a `loginctl enable-linger` command, ask an administrator to run it, so that the Worker starts without a login.
 6. Activate the agents under **Users → Agents**. In the sandbox, Claude Code needs a key. Codex always does. Pi can use its own login. See [Keys for the service](agent-keys.md).
 

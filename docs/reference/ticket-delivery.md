@@ -33,7 +33,7 @@ See [who can merge and each answer](ticket-api.md#merge). For [HTTP API](../open
 
 ## Delivery problems
 
-Only the submitter or current owner on an open ticket can request these operations, not an operator by role alone. The computer must be online. Downloads may still work offline.
+Only the submitter or current owner on an open ticket can request these operations, not an operator by role alone. The compute must be online. Downloads may still work offline.
 
 | State | Action |
 | --- | --- |
@@ -43,11 +43,11 @@ Only the submitter or current owner on an open ticket can request these operatio
 | Send anyway | Requires an online Worker with [secret checks](publishing.md#secret-check-before-sending). Explicitly authorizes the reviewed commit only, records who and when, and can expose credentials to the host |
 | Send or check queued | Starting again or completing can cancel it before a Worker takes it. Closing does not resolve earlier external effects |
 
-## Moving work between computers
+## Moving work between compute
 
-- Leave a correction queued for the original computer to retain local work. A published GitHub change can follow the agent automatically if the branch still contains the delivered commit. Ignored and unpublished files do not follow. Confirm uncertain first delivery before sending again.
-- On PostgreSQL, **Start afresh** keeps the queued correction and history but **abandons local changes for this run**. It uses a clean copy or the current review branch, not the old edits. It does not copy or delete the old computer's files. Uncertain local folders can be set aside. No notebook support.
-- Only a holder who can read the run can confirm, for the first waiting correction and its project. Confirm each move separately. If preparation fails before the agent starts and the Worker reports it, the previous computer still holds the files. Without a report, assume possible changes on the new computer.
+- Leave a correction queued for the original compute to retain local work. A published GitHub change can follow the agent automatically if the branch still contains the delivered commit. Ignored and unpublished files do not follow. Confirm uncertain first delivery before sending again.
+- On PostgreSQL, **Start afresh** keeps the queued correction and history but **abandons local changes for this run**. It uses a clean copy or the current review branch, not the old edits. It does not copy or delete the old compute's files. Uncertain local folders can be set aside. No notebook support.
+- Only a holder who can read the run can confirm, for the first waiting correction and its project. Confirm each move separately. If preparation fails before the agent starts and the Worker reports it, the previous compute still holds the files. Without a report, assume possible changes on the new compute.
 
 ## Interrupted runs
 
@@ -58,5 +58,5 @@ Only the submitter or current owner on an open ticket can request these operatio
 | Memory | No durable startup record |
 
 1. Operator: check Settings → Activity, including older interrupted runs. Unavailable recovery data or a count of zero does not establish process exit.
-2. Inspect history, confirm the process stopped on the computer and check provider effects. Do not dispose of a run that may have published changes here.
+2. Inspect history, confirm the process stopped on the compute and check provider effects. Do not dispose of a run that may have published changes here.
 3. Mark failed or stopped only after investigation. Neither stops processes nor repeats work. On concurrent change reread first. Steps: [Interrupted work](../guides/interrupted-work.md).
