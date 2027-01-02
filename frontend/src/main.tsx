@@ -31,7 +31,7 @@ import { AgentMarks, AgentNames } from './face';
 import { AgentRoles } from './mentions';
 import { ComputePage } from './compute';
 import { agentMarks } from './face-initials';
-import { GitHubSettings, useIntakeStore } from './github-settings';
+import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { EmptyRequests } from './first-run-card';
@@ -58,7 +58,6 @@ import { ProjectPage } from './project-page';
 import { startFolder, useProjects } from './project-directory';
 import { EverythingPage } from './everything';
 import { confirmLeave } from './notebook-page';
-import { refreshNotebookRepositories } from './notebook-api';
 import { ProjectUser, recentFolders } from './repository-field';
 import { MyName } from './turn';
 import { AssetAddress } from './asset-address';
@@ -69,18 +68,15 @@ import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-pa
 import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
 import { attachTicketDetails, claimUnsentText, clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
-import { ProjectSourceContext, useProjectSource } from './project-source';
+import { ProjectSourceContext } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
 import { api, idempotency, type ApiError } from './api';
 import { limitationWords } from './limitation-words';
-import type { History } from './operations';
 import { Activity } from './activity';
 import { shorten } from './recent-requests';
 import { agentFromHash, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash, type Route } from './route';
-import type { Schedule } from './schedule-card';
-import type { ScheduleStart } from './schedule-sheet';
-import { RunSheet, TasksAndSchedules, type Loaded } from './tasks-and-schedules';
+import { RunSheet, TasksAndSchedules } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
 import { newestThreadRead, mergeThreadReads, patchThread, savedAfter, withSaved, type ThreadPage, type ThreadRead, type SavedFields } from './thread-reads';
 import { readPages, type ThreadPagination, type ThreadReadMode } from './thread-pages';
@@ -88,7 +84,10 @@ import { useLatestCallback } from './use-latest-callback';
 import { useSession, projectsOf } from './use-session';
 import { useAddress } from './use-address';
 import { useNotices } from './use-notices';
+import { useSources } from './use-sources';
 import { useInbox } from './use-inbox';
+import { useRuns } from './use-runs';
+import { useSchedules } from './use-schedules';
 import './style.css';
 
 const threadListTimeoutMs = 10_000;
@@ -128,27 +127,9 @@ function App() {
   const [providerPending, setProviderPending] = useState('');
   const clearProviderPending = useCallback(() => setProviderPending(''), []);
   const [loginHint, setLoginHint] = useState(() => setupOutcome().signedIn ? '' : setupOutcome().message);
-  const [jobs, setJobs] = useState<Loaded<Job>>({});
-  const selectionGeneration = useRef(0);
-  const activeSelection = useRef('');
-  const [detail, setDetail] = useState<{ job: Job; history: History } | null>(null);
-  const [schedules, setSchedules] = useState<Loaded<Schedule>>({});
-  const [scheduleRevision, setScheduleRevision] = useState(0);
   const [thread, setThread] = useState<Thread | null>(null);
-  // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
-  // It is read again when GitHub settings connect or disconnect, so the setup checklist on the same page shows the change.
-  const githubVersion = useIntakeStore().version;
-  const [settingsAttempt, setSettingsAttempt] = useState(0);
-  const retrySettings = () => setSettingsAttempt(value => value + 1);
-  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route === 'harness' ? hash + settingsAttempt : route}|${thread?.id ?? ''}|${githubVersion}`);
-  // Read notebook names when a request opens so a notebook job is labelled while it runs.
-  const [, setNotebookListVersion] = useState(0);
-  useEffect(() => {
-    if (!session.authenticated || !thread?.id) return;
-    let active = true;
-    void refreshNotebookRepositories().then(() => { if (active) setNotebookListVersion((version) => version + 1); });
-    return () => { active = false; };
-  }, [session.authenticated, session.role, session.csrf, thread?.id]);
+  const sources = useSources(session, address, thread?.id);
+  const { projectSource, settingsAttempt, retrySettings } = sources;
   // threadReadOnly is true while the open request is someone else's: its detail carries no controls.
   const [threadReadOnly, setThreadReadOnly] = useState(false);
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
@@ -196,27 +177,13 @@ function App() {
   const cardAction = useRef<{ id: string; action: CardAction } | null>(null);
   const threadSelection = useRef<{ id: string; action?: CardAction } | null>(null);
   const [threadFocus, setThreadFocus] = useState<typeof threadSelection.current>(null);
-  // A finished request's project and task, carried to New schedule by Repeat on a schedule.
-  const [scheduleStart, setScheduleStart] = useState<ScheduleStart | null>(null);
-  const stream = useRef<EventSource | null>(null);
-  const refreshTimer = useRef<number | undefined>(undefined);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
   const boardFollowupAttempt = useRef<{ thread: string; key: string } | null>(null);
-  const jobRefreshGeneration = useRef(0);
-  const scheduleRefreshGeneration = useRef(0);
   const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
-  const refreshJobs = useCallback(async () => {
-    const generation = ++jobRefreshGeneration.current;
-    try {
-      const page = await api<{ jobs?: Job[]; has_more?: boolean }>('/v1/jobs?newest=true&limit=50', {}, session.csrf);
-      if (generation !== jobRefreshGeneration.current || !mounted.current) return;
-      setJobs({ rows: page.jobs || [], more: page.has_more });
-      if (activeSelection.current) await inspect(activeSelection.current);
-    } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { const reason = (error as Error).message; setJobs((last) => ({ ...last, error: reason })); } }
-    // inspect is a new function each render; depending on it would rebuild this callback and restart polling every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.csrf, setNotice]);
-
+  const runs = useRuns(auth, address, setNotice);
+  const { jobs, detail, refreshJobs, inspect, closeDetail } = runs;
+  const scheduleData = useSchedules(auth);
+  const { schedules, scheduleRevision, refreshSchedules, scheduleStart, setScheduleStart, repeatOnSchedule } = scheduleData;
   // refreshThreads, loadProjectThreads and inspectThread answer true when what they read is on the page.
   const refreshThreads = useCallback(async (mode: ThreadReadMode = 'reset'): Promise<boolean> => {
     const owner = session.role === 'submitter';
@@ -284,50 +251,6 @@ function App() {
     return false;
   }, [session.csrf, session.role]);
 
-  // refreshSchedules gives the rows it read even when a later refresh is the one that shows, and null when it could not
-  // read them, so a caller can tell that from a schedule that is gone.
-  const refreshSchedules = useCallback(async (): Promise<Schedule[] | null> => {
-    const generation = ++scheduleRefreshGeneration.current;
-    const current = () => generation === scheduleRefreshGeneration.current;
-    try {
-      const page = await api<{ schedules?: Schedule[] }>('/v1/schedules', {}, session.csrf);
-      const rows = page.schedules || [];
-      if (!current() || !mounted.current) return rows;
-      setSchedules({ rows });
-      setScheduleRevision(generation);
-      return rows;
-    } catch (error) { if (current() && mounted.current) { const reason = (error as Error).message; setSchedules(({ rows }) => ({ rows, error: reason })); } return null; }
-  }, [session.csrf]);
-
-  async function inspect(id: string) {
-    const changed = activeSelection.current !== id;
-    const generation = ++selectionGeneration.current;
-    activeSelection.current = id;
-    try {
-      if (changed && stream.current) { stream.current.close(); stream.current = null; }
-      const [job, history] = await Promise.all([api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf), api<History>(`/v1/jobs/${encodeURIComponent(id)}/history`, {}, session.csrf)]);
-      if (generation !== selectionGeneration.current || activeSelection.current !== id) return;
-      setDetail({ job, history });
-      if (!stream.current && !['succeeded', 'failed', 'canceled'].includes(job.status)) {
-        const source = new EventSource(`/ui/api/v1/jobs/${encodeURIComponent(id)}/events`);
-        for (const event of ['queued', 'running', 'canceled', 'failed', 'succeeded', 'workflow_progress', 'terminal_snapshot']) source.addEventListener(event, () => { window.clearTimeout(refreshTimer.current); refreshTimer.current = window.setTimeout(() => void refreshJobs(), 200); });
-        stream.current = source;
-      }
-      if (['succeeded', 'failed', 'canceled'].includes(job.status) && stream.current) { stream.current.close(); stream.current = null; }
-    } catch (error) { if (generation === selectionGeneration.current && activeSelection.current === id) setNotice((error as Error).message); }
-  }
-
-  function closeDetail() {
-    activeSelection.current = '';
-    selectionGeneration.current++;
-    stream.current?.close();
-    stream.current = null;
-    setDetail(null);
-  }
-  useEffect(() => {
-    if (route !== 'operations' && hash !== '#settings/activity') closeDetail();
-  }, [route, hash]);
-
   useEffect(() => {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
       if (!response.ok) throw new Error('Session unavailable');
@@ -372,11 +295,6 @@ function App() {
     // inspectThread is a new function each render; depending on it would restart the session timers every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, checkSession, refreshInbox]);
-  useEffect(() => () => {
-    stream.current?.close();
-    window.clearTimeout(refreshTimer.current);
-  }, []);
-
   const historyOpen = () => !!threadPaginationRef.current.depth || boardScope === 'project' && !!projectPagination.current.depth;
   // readLists reads the loaded lists again: the newest page, or every page once older ones are loaded. It answers false
   // while the list is already being read or loaded history rests, so the caller can ask again.
@@ -455,9 +373,9 @@ function App() {
     await leavePresence();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
-      stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
+      activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++;
       moving.current.clear(); setMoves(new Map());
-      clearUnsentText(); savedFields.current.clear(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); inbox.reset(); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); notices.reset(); setFirstRequestID('');
+      clearUnsentText(); savedFields.current.clear(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); runs.reset(); scheduleData.reset(); inbox.reset(); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); notices.reset(); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -990,11 +908,6 @@ function App() {
       }
       return { ok: true };
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
-  }
-  // repeatOnSchedule opens Schedules with New schedule filled in from a finished request.
-  function repeatOnSchedule(repository: string, task: string) {
-    setScheduleStart({ repository, task });
-    window.location.hash = '#operations';
   }
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
