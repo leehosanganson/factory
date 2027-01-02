@@ -16,6 +16,7 @@ var baselines = map[string]Counts{
 	"internal/api":            {Covered: 1381, Total: 1708},
 	"internal/worker":         {Covered: 374, Total: 450},
 	"internal/server/runtime": {Covered: 559, Total: 954},
+	"internal/worker/runtime": {Covered: 5041, Total: 5969},
 }
 
 // Counts reports the number of Go statements covered in a package profile.

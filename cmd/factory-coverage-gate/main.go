@@ -63,4 +63,5 @@ var packagePaths = []string{
 	"internal/api",
 	"internal/worker",
 	"internal/server/runtime",
+	"internal/worker/runtime",
 }
